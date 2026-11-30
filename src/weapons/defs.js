@@ -93,7 +93,7 @@ export const WEAPONS = {
   }),
   glasscannon: gun({
     id: 'glasscannon', name: 'Glass Cannon', slot: 'primary', kind: 'semi', desc: 'One crystal round. 150 damage anywhere it lands.',
-    dmg: 150, head: 1, rate: 0.6, mag: 1, reserve: 0, reload: 1.5, reloadEmpty: 1.5, glass: true,
+    dmg: 150, head: 1, rate: 0.6, mag: 1, reserve: 0, reload: 1.5, reloadEmpty: 1.5, glass: true, openLock: true,
     range: 220, falloff: [999, 1000, 1], spreadHip: 0.9, spreadAds: 0, spreadMove: 0.6, bloomPer: 0, adsZoom: 1.35, adsTime: 0.22, equip: 0.45,
     recoil: { up: [5.5], side: 0.4, recover: 8 }, kick: 0.09, kickRot: 0.35, shake: 0.016,
     vm: { hip: [0.1, -0.1, -0.27], adsZ: -0.22, sightY: 0.072 },

@@ -5,7 +5,7 @@ import { startLoop } from './core/loop.js';
 import { Input, IDLE_CMD, BINDS, BIND_LABELS, setBind, resetBinds, keyName, PAD_BINDS, setPadBind, PADCFG, savePadCfg, PAD_NAMES } from './core/input.js';
 import { PadNav } from './ui/padnav.js';
 import { World, rayAABB } from './physics/world.js';
-import { WeaponSystem } from './weapons/weapons.js';
+import { WeaponSystem, OPEN_LOCK } from './weapons/weapons.js';
 import { DEFAULT_LOADOUT, WEAPONS, SLOTS, byslot } from './weapons/defs.js';
 import { Projectiles } from './game/projectiles.js';
 import { Viewmodel } from './fps/viewmodel.js';
@@ -900,7 +900,7 @@ function onMatchEvent(type, d) {
   }
   if (type === 'roundStart') { endFlowUI(); hud.big(`ROUND ${d.round}`, match.mode.ffa ? 'First to ' + match.mode.goal : scoreLine()); sfx.countdown(false); }
   if (type === 'tick') { hud.big(String(d.n), ''); sfx.countdown(false); }
-  if (type === 'go') { hud.big('FIGHT', ''); sfx.countdown(true); }
+  if (type === 'go') { hud.big('FIGHT', ''); sfx.countdown(true); ws.openLock = OPEN_LOCK; }
   if (type === 'roundEnd') {
     const won = d.team === player.team;
     if (won && !match.mode.ffa) matchXP.rounds++;

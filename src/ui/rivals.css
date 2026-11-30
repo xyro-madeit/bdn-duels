@@ -181,3 +181,9 @@
 }
 
 body.flow #hud { visibility: hidden; }
+
+/* Glass Cannon opening lockout: grey bar under the crosshair that drains right to left */
+#lockBar { position: absolute; left: 50%; top: calc(50% + 52px); width: 132px; margin-left: -66px; opacity: 0; transition: opacity .12s; pointer-events: none; text-align: center; }
+#lockBar i { display: block; height: 7px; border-radius: 4px; background: #9aa3ad; transform-origin: left center; box-shadow: 0 0 0 1px rgba(0,0,0,.55), 0 0 0 3px rgba(255,255,255,.14); }
+#lockBar span { display: block; margin-top: 6px; font: 800 10px/1 "Exo 2", sans-serif; letter-spacing: .18em; color: rgba(255,255,255,.75); text-shadow: 0 1px 2px rgba(0,0,0,.7); }
+#hud.dead #lockBar { opacity: 0 !important; }

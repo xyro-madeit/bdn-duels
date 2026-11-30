@@ -4,6 +4,7 @@ import { WEAPONS } from './defs.js';
 const D2R = Math.PI / 180;
 // global feel knobs: how hard guns climb and how wide shots scatter (tuned for hittable fights)
 const RECOIL = 0.5, SPREAD = 0.6, BLOOM = 0.5;
+export const OPEN_LOCK = 2; // seconds after FIGHT before an openLock weapon (Glass Cannon) can fire
 const _f = new THREE.Vector3(), _r = new THREE.Vector3(), _u = new THREE.Vector3();
 
 // Owns the 4-slot loadout (primary, secondary, melee, utility): ammo, fire cadence, ADS,
@@ -12,6 +13,7 @@ const _f = new THREE.Vector3(), _r = new THREE.Vector3(), _u = new THREE.Vector3
 export class WeaponSystem {
   constructor(loadout, hooks = {}) {
     this.hooks = hooks;
+    this.openLock = 0; // counts down from OPEN_LOCK when a round goes live
     this.setLoadout(loadout);
   }
 
@@ -93,6 +95,7 @@ export class WeaponSystem {
   tick(dt, c, mover, look) {
     const d0 = this.def;
     this.cd = Math.max(0, this.cd - dt);
+    this.openLock = Math.max(0, this.openLock - dt);
     this.sinceShot += dt;
     this.semiBuf = c.firePressed ? 0.12 : Math.max(0, this.semiBuf - dt);
     for (const s of this.slots) s.abilityCd = Math.max(0, s.abilityCd - dt);
@@ -199,6 +202,10 @@ export class WeaponSystem {
       else if (d.kind === 'spin') want = c.fireHeld && this.spinT >= d.spinUp;
       else if (d.kind === 'burst') { if (this.burstLeft === 0 && this.semiBuf > 0 && this.cd <= 1e-4) this.burstLeft = Math.min(d.burst, s.mag); want = this.burstLeft > 0; }
       else want = this.semiBuf > 0;
+      if (want && d.openLock && this.openLock > 0) { // opening lockout: no shot yet (a click tells you so)
+        if (c.firePressed) this.hooks.onDry && this.hooks.onDry(d);
+        this.semiBuf = 0; want = false;
+      }
       if (want && this.cd <= 1e-4) {
         if (s.mag > 0) this.fire(mover, look);
         else if (c.firePressed) { this.hooks.onDry && this.hooks.onDry(d); this.startReload(); }

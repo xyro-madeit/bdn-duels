@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { OPEN_LOCK } from '../weapons/weapons.js';
 
 // Combat HUD: dynamic crosshair (gap = real spread), hitmarker, kill X, damage numbers,
 // ammo + weapon slots. Sticker-style panels from the art direction.
@@ -12,6 +13,7 @@ export class Hud {
       <div id="dmgs"></div>
       <div id="ammoBox" class="sticker"><div id="wname"></div><div id="ammo"><b id="mag">30</b><span id="res">/ 120</span></div><div id="rbar"><i></i></div><div id="abil"><span class="n"></span><span class="cd"></span></div></div>
       <div id="slots"></div>
+      <div id="lockBar"><i></i><span>ARMING</span></div>
       <div id="toast"></div>
       <div id="hp"><div class="hpn"><span class="plus"></span><b>100</b><small>/ 150</small></div><div class="hpbar"><i></i><u></u></div></div>
       <div id="ping"></div>
@@ -166,6 +168,11 @@ export class Hud {
       n.el.style.transform = `translate(${(v.x * 0.5 + 0.5) * innerWidth + n.dx * k}px, ${(-v.y * 0.5 + 0.5) * innerHeight - 40 * k}px) translate(-50%,-50%) scale(${k < 0.12 ? 1.4 - k * 3 : 1})`;
       n.el.style.opacity = k < 0.7 ? 1 : 1 - (k - 0.7) / 0.3;
     }
+
+    // opening lockout bar: grey fill drains right to left, then the weapon is live
+    const lb = this.root.querySelector('#lockBar'), lk = d.openLock && ws.openLock > 0 ? ws.openLock / OPEN_LOCK : 0;
+    lb.style.opacity = lk > 0 ? 1 : 0;
+    if (lk > 0) lb.firstElementChild.style.transform = `scaleX(${lk})`;
 
     // ammo
     const s = ws.slot;
