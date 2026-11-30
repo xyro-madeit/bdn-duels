@@ -10,7 +10,7 @@ import { addDetail } from '../fx/detail.js';
 // Node names the game reads: mag / pump / bolt / spin / string (animated parts), muzzle and
 // left_hand (anchor markers). Material names map to cosmetic roles so wraps still apply.
 export const MODEL_IDS = ['striker', 'triburst', 'wasp', 'breacher', 'twinfang', 'longshot', 'quill', 'buzzsaw', 'glasscannon',
-  'sidekick', 'judge', 'hornet', 'boomer', 'signal',
+  'sidekick', 'judge', 'hornet', 'signal',
   'knife', 'karambit', 'rapier', 'bat', 'shard', 'katana', 'doubleedge', 'scythe', 'hammer', 'axe'];
 const cache = {};
 export const ROLE_BY_MATERIAL = { M_Body: 'body', M_Furniture: 'wrap', M_Accent: 'accent', M_Blade: 'steel' };

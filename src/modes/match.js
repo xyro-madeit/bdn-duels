@@ -4,6 +4,7 @@ export const MODES = {
   range: { id: 'range', name: 'Practice Range', desc: 'Dummies and free time to test weapons.', range: true },
   duel: { id: 'duel', name: 'Duel 1v1', desc: 'You vs one bot. First to 5 rounds.', teams: [1, 1], goal: 5, rounds: true },
   '2v2': { id: '2v2', name: '2v2', desc: 'You + a bot vs two bots. First to 5 rounds.', teams: [2, 2], goal: 5, rounds: true },
+  '1v1v1': { id: '1v1v1', name: '1v1v1', desc: 'You and two bots, every one for themselves. Last one standing wins the round. First to 5 rounds.', teams: [1, 1, 1], goal: 5, rounds: true, spread: true },
   '3v3': { id: '3v3', name: '3v3', desc: 'Your squad vs theirs. First to 5 rounds.', teams: [3, 3], goal: 5, rounds: true },
   online: { id: 'online', name: 'Online 1v1', desc: 'A real opponent over the internet. First to 5 rounds.', teams: [1, 1], goal: 5, rounds: true, online: true },
   ffa: { id: 'ffa', name: 'Free-for-All', desc: '6 players, respawns. First to 15 eliminations.', ffa: 6, goal: 15, respawn: 3 },
@@ -27,10 +28,7 @@ export class Match {
       this.actors.push(ctx.makeRemote());
       this.score = { 0: 0, 1: 0 };
     } else if (this.mode.teams) {
-      const [a, b] = this.mode.teams;
-      for (let i = 1; i < a; i++) this.actors.push(ctx.makeBot(0, 0));
-      for (let i = 0; i < b; i++) this.actors.push(ctx.makeBot(1, 1));
-      this.score = { 0: 0, 1: 0 };
+      this.mode.teams.forEach((n, t) => { for (let i = t === 0 ? 1 : 0; i < n; i++) this.actors.push(ctx.makeBot(t, t)); this.score[t] = 0; });
     } else if (this.mode.ffa) {
       for (let i = 1; i < this.mode.ffa; i++) this.actors.push(ctx.makeBot(i, i));
       for (const a of this.actors) a.kills = 0;
@@ -39,7 +37,7 @@ export class Match {
   }
 
   get live() { return this.state === 'live'; }
-  get frozen() { return this.state === 'countdown'; }
+  get frozen() { return this.state === 'countdown' || this.state === 'idle'; }
   enemiesOf(a) { return this.actors.filter((b) => b !== a && b.alive && (this.mode.ffa || b.team !== a.team)); }
   alliesOf(a) { return this.actors.filter((b) => b !== a && b.alive && !this.mode.ffa && b.team === a.team); }
 
@@ -49,13 +47,25 @@ export class Match {
     return side[i % side.length];
   }
 
+  // k spawn points as far apart as possible (for 3-way fights), starting from a random one each round
+  spreadSpawns(k) {
+    const all = this.ctx.map.ffaSpawns, out = [all[Math.floor(Math.random() * all.length)]];
+    while (out.length < k) {
+      let best = null, bd = -1;
+      for (const s of all) { if (out.includes(s)) continue; const d = Math.min(...out.map((o) => Math.hypot(o.x - s.x, o.z - s.z))); if (d > bd) { bd = d; best = s; } }
+      out.push(best);
+    }
+    return out;
+  }
+
   startRound() {
     this.round++;
     const counts = {};
+    const spread = this.mode.spread ? this.spreadSpawns(this.mode.teams.length) : null;
     for (const a of this.actors) {
       const t = this.mode.ffa ? 0 : a.team;
       const i = counts[t] = (counts[t] || 0) + 1;
-      const sp = this.mode.ffa ? this.ctx.map.ffaSpawns[this.actors.indexOf(a) % this.ctx.map.ffaSpawns.length] : this.spawnsFor(a.side ?? a.team, i - 1);
+      const sp = spread ? spread[a.team] : this.mode.ffa ? this.ctx.map.ffaSpawns[this.actors.indexOf(a) % this.ctx.map.ffaSpawns.length] : this.spawnsFor(a.side ?? a.team, i - 1);
       this.ctx.respawnActor(a, sp);
     }
     this.state = 'countdown';

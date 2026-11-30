@@ -115,7 +115,7 @@ GUNM = {
   'gun_sidekick': {'blast_tau': 0.011, 'blast_band': (1000, 8000), 'push_db': -2, 'tail_tau': 0.22, 'tail_db': -7, 'length': 0.55, 'seed': 7},
   'gun_judge':    {'blast_tau': 0.02, 'blast_band': (600, 6500), 'push_tau': 0.07, 'tail_tau': 0.38, 'length': 0.95, 'seed': 8},
   'gun_buzzsaw':  {'blast_tau': 0.006, 'blast_band': (1000, 9000), 'push_db': -6, 'tail_tau': 0.07, 'tail_db': -12, 'length': 0.18, 'seed': 9},
-  'gun_boomer':   {'blast_tau': 0.035, 'blast_band': (200, 4000), 'push_tau': 0.12, 'tail_tau': 0.5, 'length': 1.2, 'seed': 10},
+  'gun_rpg':      {'blast_tau': 0.035, 'blast_band': (200, 4000), 'push_tau': 0.12, 'tail_tau': 0.5, 'length': 1.2, 'seed': 10},
 }
 _tune = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'gun_tune.json')
 if os.path.exists(_tune):  # per-gun seed/drive picked by tools/gun_tune.py

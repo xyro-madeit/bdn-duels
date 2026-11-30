@@ -6,7 +6,7 @@
   <title>BDN Duels</title>
   <link rel="icon" type="image/svg+xml" href="/logo.svg">
   <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=Exo+2:ital,wght@1,700;1,800;1,900&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
 </head>
 <body>
   <canvas id="c"></canvas>
@@ -26,18 +26,38 @@
       <header class="lhead">
         <div class="brand"><img src="/logo.svg" alt="BDN Duels"></div>
         <nav id="ltabs">
-          <button data-tab="loadout" class="on">Loadout</button>
+          <button data-tab="home" class="on">Home</button>
+          <button data-tab="loadout">Loadout</button>
           <button data-tab="locker">Locker</button>
           <button data-tab="settings">Settings</button>
           <button data-tab="controls">Keybinds</button>
         </nav>
         <div id="lvl"></div>
         <button id="resume" class="ghostbtn hidden">Resume</button>
-        <button id="play" class="playbtn"><span>Play</span><small id="playSub">Duel 1v1 · Crate Yard</small></button>
       </header>
-      <div class="lmodes"><div class="seg" id="lmodes"></div><div class="seg" id="ldiff"></div><div class="seg" id="lmap"></div></div>
 
-      <section id="tab-loadout" class="ltab on">
+      <section id="tab-home" class="ltab on">
+        <div class="hm">
+          <div class="hm-title"><i></i><b>BDN DUELS</b><i></i></div>
+          <button id="play" class="bigplay"><span>Play</span><small id="playSub">Duel 1v1 · Arena</small></button>
+          <div class="hm-block"><div class="hm-h">Game mode</div><div class="modegrid" id="lmodes"></div></div>
+          <div class="hm-row">
+            <div class="hm-block"><div class="hm-h">Map</div><div class="seg" id="lmap"></div></div>
+            <div class="hm-block" id="ldiffBox"><div class="hm-h">Bots</div><div class="seg" id="ldiff"></div></div>
+          </div>
+          <div class="hm-block online">
+            <div class="hm-h">Play online <small id="homeBackend"></small></div>
+            <div class="onhome">
+              <label class="nmf"><span>Name</span><input id="homeName" maxlength="16" spellcheck="false" autocomplete="off"></label>
+              <button id="homeQuick" class="ghostbtn hot">Quick match</button>
+              <button id="homeCreate" class="ghostbtn">Create room</button>
+              <div class="codef"><input id="homeCode" placeholder="ENTER CODE" maxlength="6" spellcheck="false" autocomplete="off"><button id="homeJoin" class="ghostbtn">Join</button></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="tab-loadout" class="ltab">
         <div class="lslots" id="lslots"></div>
         <div class="lpicker">
           <div class="lph" id="ptitle"></div>
@@ -90,6 +110,9 @@
     </div>
   </div>
   <div id="padHints"><span><b>A</b> Select</span><span><b>B</b> Back</span><span><b>LB</b><b>RB</b> Tabs</span><span><b>START</b> Play</span></div>
+  <div id="loading" class="ov hidden"></div>
+  <div id="pick" class="ov hidden"></div>
+  <div id="enter" class="ov hidden"><button id="enterBtn" class="bigplay"><span>Click to enter</span><small>The match is about to start</small></button></div>
   <div id="online" class="ov hidden">
     <div class="rcard panel oncard">
       <div class="ont">ONLINE 1V1</div>
@@ -102,6 +125,8 @@
       <div id="onBusy" class="hidden">
         <div id="onCode" class="oncode"></div>
         <div class="onspin"></div>
+        <div id="onWait" class="onnote"></div>
+        <button id="onBot" class="ghostbtn hidden">Play a bot instead</button>
         <button id="onCancel" class="ghostbtn">Cancel</button>
       </div>
       <div id="onStatus" class="onstat"></div>

@@ -21,7 +21,7 @@ export class Projectiles {
     const obj = buildProjectile(p.model);
     obj.position.copy(origin);
     this.scene.add(obj);
-    const glow = p.model === 'flare' ? new THREE.PointLight(0xff8a2a, 3, 8) : null;
+    const glow = p.model === 'flare' ? new THREE.PointLight(0xff8a2a, 3, 8) : p.model === 'rocket' ? new THREE.PointLight(0xff8a2a, 5, 12) : null;
     if (glow) obj.add(glow);
     this.list.push({ type: 'proj', def, obj, pos: origin.clone(), vel: dir.clone().multiplyScalar(p.speed), g: p.gravity, life: 4, ...extra, cfg: p });
   }

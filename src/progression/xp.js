@@ -13,7 +13,7 @@ export const STARTER = new Set(['w:striker', 'w:sidekick', 'w:fists', 'w:frag', 
 export const UNLOCKS = {
   2: 'w:wasp', 3: 'w:knife', 4: 'w:flash', 5: 'w:judge', 6: 'w:breacher', 7: 'wrap:neon', 8: 'w:smoke', 9: 'w:katana',
   10: 'wrap:arctic', 11: 'w:triburst', 12: 'wrap:cheetah', 13: 'w:hornet', 14: 'wrap:jungle', 15: 'w:longshot', 16: 'fin:ghost',
-  17: 'w:axe', 18: 'wrap:carbon', 19: 'w:twinfang', 20: 'w:glasscannon', 21: 'w:doubleedge', 22: 'wrap:candy', 23: 'w:boomer',
+  17: 'w:axe', 18: 'wrap:carbon', 19: 'w:twinfang', 20: 'w:glasscannon', 21: 'w:doubleedge', 22: 'wrap:candy', 23: 'w:rpg',
   24: 'fin:confetti', 25: 'w:quill', 26: 'wrap:chrome', 27: 'w:scythe', 28: 'fin:lightning', 29: 'w:signal', 30: 'wrap:galaxy',
   31: 'w:hammer', 32: 'fin:ember', 33: 'w:buzzsaw', 34: 'wrap:lilac', 35: 'color:crimson', 36: 'fin:pixel', 37: 'hat:beanie',
   38: 'color:violet', 39: 'hat:cap', 40: 'wrap:lava', 41: 'hat:headset', 42: 'fin:balloon', 43: 'hat:bucket', 44: 'color:sunset',

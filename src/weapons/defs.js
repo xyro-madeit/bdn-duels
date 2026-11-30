@@ -83,6 +83,14 @@ export const WEAPONS = {
   }),
 
   // ---------------- secondaries
+  rpg: gun({
+    id: 'rpg', name: 'RPG', slot: 'primary', kind: 'proj', desc: 'Rocket launcher. 70 direct, big splash, and the blast throws you up and forward.',
+    dmg: 70, head: 1, rate: 0.9, mag: 1, reserve: 8, reload: 2.4, reloadEmpty: 2.4, autoReload: true,
+    proj: { speed: 42, gravity: 1.5, model: 'rocket', splash: { r: 3.4, dmg: 70, kb: 15 } }, spreadHip: 0.5, spreadAds: 0, bloomPer: 0, adsZoom: 1.2, adsTime: 0.3,
+    recoil: { up: [4.0], side: 0.3, recover: 9 }, kick: 0.1, kickRot: 0.26, shake: 0.02, equip: 0.55,
+    vm: { hip: [0.17, -0.17, -0.46], adsZ: -0.2, sightY: 0.1 },
+    inspect: { axis: 'z', turns: 1, height: 0.3 },
+  }),
   glasscannon: gun({
     id: 'glasscannon', name: 'Glass Cannon', slot: 'primary', kind: 'semi', desc: 'One crystal round. 150 damage anywhere it lands.',
     dmg: 150, head: 1, rate: 0.6, mag: 1, reserve: 0, reload: 1.5, reloadEmpty: 1.5, glass: true,
@@ -115,13 +123,6 @@ export const WEAPONS = {
     recoil: { up: [0.35], side: 0.5, recover: 12 }, kick: 0.025, kickRot: 0.05,
     vm: { hip: [0.095, -0.1, -0.25], adsZ: -0.2, sightY: 0.07 },
     inspect: { axis: 'z', turns: 2, height: 0.35 },
-  }),
-  boomer: gun({
-    id: 'boomer', name: 'Boomer', slot: 'secondary', kind: 'proj', desc: 'Hand cannon. Heavy ball with drop and a small blast.',
-    dmg: 80, head: 1.4, rate: 0.3, mag: 2, reserve: 16, reload: 1.6, reloadEmpty: 1.6,
-    proj: { speed: 60, gravity: 14, model: 'ball', splash: { r: 1.6, dmg: 25 } }, spreadHip: 0.8, spreadAds: 0, bloomPer: 0, adsZoom: 1.15,
-    recoil: { up: [4.5], side: 0.5, recover: 10 }, kick: 0.08, kickRot: 0.3, shake: 0.014, equip: 0.4,
-    vm: { hip: [0.1, -0.1, -0.26], adsZ: -0.22, sightY: 0.097 },
   }),
   signal: gun({
     id: 'signal', name: 'Signal', slot: 'secondary', kind: 'proj', desc: 'Flare gun. Sets targets on fire and lights them up.',
@@ -165,7 +166,7 @@ const ABILITIES = {
   sidekick: { key: 'hotmag', name: 'Hot Mag', desc: 'Instant reload and +20% damage for 3 s.', cd: 10, dur: 3 },
   judge: { key: 'fan', name: 'Fan the Hammer', desc: 'Empties the cylinder in under half a second.', cd: 10 },
   hornet: { key: 'drum', name: 'Drum Mag', desc: 'Uses no ammo for 3 s.', cd: 14, dur: 3 },
-  boomer: { key: 'rocketjump', name: 'Cannon Jump', desc: 'A blast at your feet launches you high.', cd: 10 },
+  rpg: { key: 'rocketjump', name: 'Rocket Jump', desc: 'A blast at your feet throws you high and forward.', cd: 8 },
   signal: { key: 'flarefan', name: 'Flare Spread', desc: 'Fires three flares in a fan.', cd: 12 },
   fists: { key: 'uppercut', name: 'Uppercut', desc: 'Launches the target into the air for 40 damage.', cd: 6 },
   knife: { key: 'lunge', name: 'Lunge', desc: 'Lunge 5 m into a 50-damage stab.', cd: 4, dist: 5, dmg: 50 },
@@ -186,7 +187,7 @@ for (const id in ABILITIES) WEAPONS[id].ability = ABILITIES[id];
 const WEIGHT = {
   striker: [0.93, 0.97], triburst: [0.93, 0.97], wasp: [0.97, 1], breacher: [0.91, 0.96], twinfang: [0.92, 0.97],
   longshot: [0.86, 0.94], quill: [0.92, 0.97], buzzsaw: [0.7, 0.86], glasscannon: [0.95, 0.98],
-  sidekick: [0.99, 1], judge: [0.98, 1], hornet: [0.99, 1], boomer: [0.95, 0.98], signal: [0.98, 1],
+  sidekick: [0.99, 1], judge: [0.98, 1], hornet: [0.99, 1], rpg: [0.88, 0.95], signal: [0.98, 1],
   hammer: [0.92, 0.97], scythe: [0.97, 1],
 };
 for (const w of Object.values(WEAPONS)) { const k = WEIGHT[w.id] || [1, 1]; w.moveMul = k[0]; w.jumpMul = k[1]; }

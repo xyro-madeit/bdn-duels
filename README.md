@@ -1,8 +1,12 @@
 # BDN Duels
 
 A fast, round-based arena shooter that runs in the browser. Duel a real opponent online, or play 1v1, 2v2,
-3v3 and Free-for-All against bots, with 20 weapons (each with its own ability on **E**), frag/flash/smoke
+1v1v1, 3v3 and Free-for-All against bots, with 20+ weapons (each with its own ability on **E**), frag/flash/smoke/molotov
 utilities, slide-jumps and bhops, killcams, finishers and a 50-level unlock track.
+
+**Every match starts the same way:** a loading screen (mode, map, who is playing: names for players, BOT badges for
+bots), then 10 seconds to pick your primary, secondary, melee and utility. Pick all four (finishing with the utility)
+to lock in, or let the timer run out. Your loadout is fixed for the match.
 
 Built with Three.js and Vite. Online play uses Supabase Realtime (broadcast + presence only, no database).
 
@@ -43,8 +47,14 @@ If you add the variables after the first deploy, redeploy (Vite bakes them in at
 
 ## How online play works
 
-- **Matchmaking:** Quick match puts everyone searching in one presence channel; the two who have waited the
-  longest pair up. Rooms are channels named by a 6-character code; the first two people in a room play.
+- **Matchmaking:** Quick match puts everyone searching in one channel. A newer player sends an invite to the
+  longest-waiting free player, who answers yes or no; only on a yes do both hop into a private match channel.
+  Unanswered invites expire, so a closed tab or a missed update can't strand anyone. Rooms are channels named by a
+  6-character code; the first two people in a room play.
+- **Start sync:** both clients build the match and show the loading screen until each has told the other it is
+  ready; then both run the same 10 s loadout pick. The host starts round 1 once both loadouts are locked (or 3 s
+  after the timer). The host also sends its round/score state every 1.5 s so a missed message self-heals, and a
+  ping readout (top right) shows the round-trip time.
 - **Sync:** each client sends its position and aim 20 times a second; the opponent is drawn about 110 ms in
   the past and interpolated, so movement looks smooth even with jittery connections.
 - **Hits:** the shooter detects hits on their screen and sends them; each client owns its own health and

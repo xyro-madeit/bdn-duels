@@ -13,7 +13,9 @@ export class Hud {
       <div id="ammoBox" class="sticker"><div id="wname"></div><div id="ammo"><b id="mag">30</b><span id="res">/ 120</span></div><div id="rbar"><i></i></div><div id="abil"><span class="n"></span><span class="cd"></span></div></div>
       <div id="slots"></div>
       <div id="toast"></div>
-      <div id="hp" class="panel"><div class="hpn"><b>100</b><small>HP</small></div><div class="hpbar"><i></i><u></u></div></div>
+      <div id="hp"><div class="hpn"><span class="plus"></span><b>100</b><small>/ 150</small></div><div class="hpbar"><i></i><u></u></div></div>
+      <div id="ping"></div>
+      <div id="keyHints"></div>
       <div id="feed"></div>
       <div id="roundBar"></div>
       <div id="bigMsg"><b></b><small></small></div>
@@ -54,7 +56,7 @@ export class Hud {
     const r = this.root.querySelector('#hp');
     r.style.opacity = alive ? 1 : 0.35;
     this.maxHpV = max;
-    r.querySelector('b').textContent = Math.ceil(hp);
+    r.querySelector('b').textContent = Math.ceil(hp); r.querySelector('small').textContent = '/ ' + max;
     r.querySelector('i').style.width = (hp / max) * 100 + '%';
     r.classList.toggle("low", hp <= max * 0.3);
     if (hp < this.lastHp) { r.querySelector('u').style.width = (this.lastHp / max) * 100 + '%'; this.trailT = 0.6; }
@@ -116,10 +118,15 @@ export class Hud {
       html = `<div class="ffa"><span>${match.mode.name}</span><b>${player.kills || 0}</b><small>/ ${match.mode.goal} · leader ${top.name} ${top.kills || 0}</small></div>`;
     } else {
       const pips = (t) => match.actors.filter((a) => a.team === t).map((a) => `<i class="${a.alive ? '' : 'dead'} ${a.isPlayer ? 'me' : ''}"></i>`).join('');
-      html = `<div class="tm ally">${pips(0)}</div><div class="sc"><b class="ally">${match.score[0]}</b><small>ROUND ${match.round} · FIRST TO ${match.mode.goal}</small><b class="enemy">${match.score[1]}</b></div><div class="tm enemy">${pips(1)}</div>`;
+      const banner = (t, left) => `<div class="bn ${t === 0 ? 'ally' : 'enemy'} t${t}">${left ? `<div class="tm">${pips(t)}</div><b>${match.score[t]}</b>` : `<b>${match.score[t]}</b><div class="tm">${pips(t)}</div>`}</div>`;
+      html = banner(0, true) + `<div class="clock"><small>ROUND ${match.round}</small><b>FIRST TO ${match.mode.goal}</b></div>` + match.mode.teams.map((_, t) => (t ? banner(t, false) : '')).join('');
     }
     if (html !== this.roundKey) { el.innerHTML = html; this.roundKey = html; }
   }
+
+  // small readouts: ping chip (online) and the key hints under the ammo
+  ping(ms) { const el = this.root.querySelector('#ping'); if (ms == null) { if (el.textContent) el.textContent = ''; return; } const t = `ONLINE · ${Math.round(ms)} ms`; if (el.textContent !== t) { el.textContent = t; el.dataset.q = ms < 70 ? 'good' : ms < 130 ? 'ok' : 'bad'; } }
+  hints(L) { const el = this.root.querySelector('#keyHints'), h = `<span><kbd>${L('ability')}</kbd>Ability</span><span><kbd>${L('util')}</kbd>Utility</span><span><kbd>${L('inspect')}</kbd>Inspect</span>`; if (el.innerHTML !== h) el.innerHTML = h; }
 
   toast(text) { const t = this.root.querySelector('#toast'); t.textContent = text; t.style.opacity = 1; this.toastT = 1.4; }
 
@@ -191,6 +198,7 @@ export class Hud {
       ab.classList.toggle('wait', cd > 0);
     } else ab.style.display = 'none';
 
+    if (this.label) this.hints(this.label);
     const key = ws.cur + ':' + ws.slots.map((x) => x.def.id + x.charges + (x.gone ? 'x' : '')).join(',');
     if (key !== this.slotKey) {
       this.slotKey = key;

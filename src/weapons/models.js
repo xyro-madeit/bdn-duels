@@ -189,15 +189,22 @@ const BUILDERS = {
     o.muzzle.set(0, 0.045, -0.22);
     o.left = [V(-0.03, -0.08, -0.02), V(-0.2, -0.25, 0.24)];
   },
-  boomer(g, o) {
-    part(g, 0.09, 0.09, 0.26, P.dark, 0, 0.045, -0.14);
-    part(g, 0.1, 0.1, 0.04, P.wrap, 0, 0.045, -0.27);
-    part(g, 0.06, 0.08, 0.12, P.body, 0, 0.01, 0.01);
-    part(g, 0.046, 0.12, 0.06, P.dark, 0, -0.065, 0.03, 0.3);
-    o.ball = part(g, 0.06, 0.06, 0.06, P.accent, 0, 0.045, -0.26, 0, { outline: false });
-    irons(g, 0.096, 0.0, -0.24);
-    o.muzzle.set(0, 0.045, -0.3);
-    o.left = [V(-0.03, -0.075, 0.02), V(-0.2, -0.24, 0.26)];
+  rpg(g, o) {
+    // launcher tube with a flared rear, front collar, a grip + foregrip and the rocket's warhead poking out the front
+    part(g, 0.095, 0.095, 0.5, P.body, 0, 0.055, -0.17);
+    part(g, 0.122, 0.122, 0.07, P.dark, 0, 0.055, 0.1);
+    part(g, 0.108, 0.108, 0.045, P.dark, 0, 0.055, -0.42);
+    part(g, 0.045, 0.11, 0.06, P.dark, 0, -0.055, 0.02, 0.25);
+    part(g, 0.036, 0.09, 0.045, P.dark, 0, -0.04, -0.24);
+    part(g, 0.026, 0.05, 0.036, P.mag, 0, 0.13, -0.32, 0, { outline: false });
+    irons(g, 0.108, 0.0, -0.36);
+    const rocket = new THREE.Group();
+    part(rocket, 0.062, 0.062, 0.1, P.wrap, 0, 0, 0.0);
+    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.046, 0.12, 4), mat(P.accent)); tip.rotation.x = -Math.PI / 2; tip.rotation.y = Math.PI / 4; tip.position.set(0, 0, -0.105); tip.castShadow = true; tip.userData.hex = P.accent; rocket.add(tip);
+    rocket.position.set(0, 0.055, -0.52); g.add(rocket);
+    o.ball = rocket;
+    o.muzzle.set(0, 0.055, -0.62);
+    o.left = [V(-0.03, -0.045, -0.24), V(-0.2, -0.24, 0.26)];
   },
   signal(g, o) {
     part(g, 0.06, 0.06, 0.22, P.accent, 0, 0.045, -0.12);
@@ -401,6 +408,13 @@ export function buildProjectile(kind) {
   const g = new THREE.Group();
   if (kind === 'bolt') { part(g, 0.02, 0.02, 0.5, P.steel, 0, 0, 0); part(g, 0.05, 0.05, 0.06, P.pink, 0, 0, 0.22, 0, { outline: false }); }
   else if (kind === 'ball') part(g, 0.14, 0.14, 0.14, P.accent, 0, 0, 0);
+  else if (kind === 'rocket') {
+    part(g, 0.1, 0.1, 0.34, 0x5c6b3a, 0, 0, 0);
+    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.072, 0.18, 4), mat(0xd9482b)); tip.rotation.x = -Math.PI / 2; tip.rotation.y = Math.PI / 4; tip.position.z = -0.26; g.add(tip);
+    for (const [x, y] of [[0.07, 0], [-0.07, 0], [0, 0.07], [0, -0.07]]) part(g, x ? 0.08 : 0.02, y ? 0.08 : 0.02, 0.1, 0x2a2d33, x, y, 0.18, 0, { outline: false });
+    const flame = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.4, 6), new THREE.MeshBasicMaterial({ color: 0xffa23a })); flame.rotation.x = Math.PI / 2; flame.position.z = 0.46; g.add(flame);
+    const core = new THREE.Mesh(new THREE.ConeGeometry(0.035, 0.25, 6), new THREE.MeshBasicMaterial({ color: 0xfff1c4 })); core.rotation.x = Math.PI / 2; core.position.z = 0.4; g.add(core);
+  }
   else if (kind === 'flare') { part(g, 0.08, 0.08, 0.08, 0xffe066, 0, 0, 0, 0, { mat: { emissive: 0xff7a1a, emissiveIntensity: 3 } }); }
   else { const b = BUILDERS[kind]; if (b) b(g, { muzzle: new THREE.Vector3() }); g.scale.setScalar(1.6); }
   return g;

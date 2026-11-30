@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import './ui/ui.css';
+import './ui/rivals.css';
 import { startLoop } from './core/loop.js';
 import { Input, IDLE_CMD, BINDS, BIND_LABELS, setBind, resetBinds, keyName, PAD_BINDS, setPadBind, PADCFG, savePadCfg, PAD_NAMES } from './core/input.js';
 import { PadNav } from './ui/padnav.js';
@@ -29,6 +30,7 @@ import { renderThumbs } from './ui/thumbs.js';
 import { HoverPreview } from './ui/hoverpreview.js';
 import { drawSwatch } from './progression/wraps.js';
 import { Turntable } from './ui/turntable.js';
+import { LoadingScreen, PickScreen } from './ui/flow.js';
 import { finImg } from './ui/finIcons.js';
 import { tickCosmetics } from './progression/cosmetics.js';
 import { prepareGlass, releaseGlass } from './fx/glass.js';
@@ -213,10 +215,17 @@ let hudXh = () => {};
 // ---------- start overlay
 const start = $('start');
 // Play starts a fresh match of the chosen mode; Resume returns to the one in progress.
-$('play').onclick = () => { if (settings.mode === 'online') { openOnline(); return; } startMatch(settings.mode); input.lock(); };
+let flowActive = false, flowToken = 0;   // true while the loading screen / loadout pick is up (the lobby stays hidden)
+const loading = new LoadingScreen($('loading'));
+$('play').onclick = () => {
+  if (settings.mode === 'online') { startSearch('quick'); return; }
+  if (MODES[settings.mode].range) { startMatch(settings.mode); input.lock(); return; }
+  offlineFlow(settings.mode);
+};
 $('resume').onclick = () => input.lock();
 input.onLockChange = (locked) => {
-  start.classList.toggle('hidden', locked);
+  start.classList.toggle('hidden', locked || flowActive);
+  if (locked) $('enter').classList.add('hidden');
   if (locked) { turntable.stop(); gridTT.stop(); detailTT.stop(); }
   else if ($('tab-locker').classList.contains('on')) turntable.start();
   else if ($('tab-loadout').classList.contains('on')) { gridTT.start(); detailTT.start(); }
@@ -351,6 +360,22 @@ function splash(point, r, maxDmg, skip, attacker = player, weapon) {
   if (pd < r * 2.5) fcam.shake(0.02 * (1 - pd / (r * 2.5)), 0.3);
 }
 
+// Rocket blast knockback: everyone near the explosion (you included) is thrown away from it, biased up and forward.
+function blast(point, r, kb, attacker = player) {
+  const list = targetsFor(attacker).slice(); if (attacker && attacker.alive && !list.includes(attacker)) list.push(attacker);
+  for (const dm of list) {
+    if (!dm.alive) continue;
+    const c = chest(dm), d = c.distanceTo(point);
+    if (d > r + 0.5) continue;
+    const k = 1 - Math.min(1, Math.max(0, d - 0.3) / (r + 0.2));
+    const v = c.clone().sub(point); v.y = Math.max(v.y, 0) + 0.7; v.normalize();
+    const mag = kb * (0.4 + 0.6 * k);
+    const flat = new THREE.Vector3(v.x, 0, v.z).multiplyScalar(mag * 0.85);
+    if (dm === player) { me.vel.add(flat); me.launch(Math.min(16, mag * (0.55 + v.y))); }
+    else { dm.knock(flat); dm.launch(Math.min(14, mag * (0.45 + v.y * 0.8))); }
+  }
+}
+
 function flashPlayer(point, r) {
   if (player.alive) {
     eyePos(_o);
@@ -462,8 +487,8 @@ function useAbility(def, a) {
     }
     case 'rocketjump': {
       const d = moveDirOrForward();
-      me.launch(15); me.vel.x += d.x * 4; me.vel.z += d.z * 4;
-      sfx.boom(0.7); fcam.shake(0.02, 0.3); fxNet(me.pos.clone(), 0xff8a3d, 1.6); splash(me.pos.clone(), 2.5, 40); vm.shot(); break;
+      me.launch(17.5); me.vel.x += d.x * 9; me.vel.z += d.z * 9;
+      sfx.boom(0.9); fcam.shake(0.025, 0.3); fxNet(me.pos.clone(), 0xff8a3d, 2.0); splash(me.pos.clone(), 2.5, 40); vm.shot(); break;
     }
     case 'ping': for (const dm of targetsFor(player)) if (dm.alive) dm.mark(a.dur); sfx.pad(); break;
     case 'grapple': eyePos(_o); shootP(def, _o.clone().addScaledVector(lookDir(), 0.5), lookDir(), { proj: { speed: 140, gravity: 0, model: 'bolt' }, grapple: true }); vm.shot(); sfx.fire(def); break;
@@ -521,7 +546,7 @@ const proj = new Projectiles(scene, world, {
     const def = p.def;
     if (p.ghost) { // the opponent's projectile: visuals only (their client sends the damage)
       if (hit.kind === 'world') impacts.puff(point, hit.normal, def.proj && def.proj.model === 'flare' ? 0xff8a2a : undefined);
-      if (def.proj && def.proj.splash) { proj.explosion(point, 0xff8a3d, def.proj.splash.r * 0.5); sfx.boom(0.5); }
+      if (def.proj && def.proj.splash) { proj.explosion(point, 0xff8a3d, def.proj.splash.r * 0.5); sfx.boom(def.proj.splash.r > 2.5 ? 1 : 0.5); }
       return;
     }
     if (p.grapple) { // Quill grapple: pull the player to the impact point
@@ -537,7 +562,7 @@ const proj = new Projectiles(scene, world, {
       dealDamage(hit.dummy, def.dmg * (head ? def.head : 1), head, point);
       if (def.proj.burn) { hit.dummy.burn(def.proj.burn.dps, def.proj.burn.time); hit.dummy.mark(def.proj.burn.time); sfx.burn(); }
     }
-    if (def.proj.splash) { splash(point, def.proj.splash.r, def.proj.splash.dmg, hit.kind === 'dummy' ? hit.dummy : null); sfx.boom(0.5); }
+    if (def.proj.splash) { splash(point, def.proj.splash.r, def.proj.splash.dmg, hit.kind === 'dummy' ? hit.dummy : null); if (def.proj.splash.kb) blast(point, def.proj.splash.r, def.proj.splash.kb); sfx.boom(def.proj.splash.r > 2.5 ? 1 : 0.5); }
   },
   onExplode(kind, point, def, p) {
     if (kind === 'frag' && p && p.ghost) { sfx.boom(1); const pd = point.distanceTo(me.pos); if (pd < def.radius * 2.5) fcam.shake(0.02 * (1 - pd / (def.radius * 2.5)), 0.3); return; }
@@ -692,19 +717,19 @@ function statsOf(w) {
 const FIN_ICON = { ghost: '⚰', lightning: 'ϟ', confetti: '✦', shatter: '◆', ember: '♨', pixel: '▦', balloon: '●', spotlight: '✧' };
 const lockTag = (id) => (progress.has(id) ? '' : `<span class="lock">🔒 LV ${progress.levelFor(id)}</span>`);
 function renderModes() {
-  $('lmodes').innerHTML = Object.values(MODES).map((m) => `<button class="${settings.mode === m.id ? 'on' : ''}" data-m="${m.id}" title="${m.desc}">${m.name}</button>`).join('');
+  $('lmodes').innerHTML = Object.values(MODES).map((m) => `<button class="mcard ${settings.mode === m.id ? 'on' : ''}" data-m="${m.id}"><b>${m.name}</b><small>${m.desc}</small>${m.online ? '<span class="tag">ONLINE</span>' : m.range ? '<span class="tag">FREE PLAY</span>' : m.teams && m.teams.length === 3 ? '<span class="tag">NEW</span>' : ''}</button>`).join('');
   $('ldiff').innerHTML = ['easy', 'normal', 'hard'].map((d) => `<button class="${settings.diff === d ? 'on' : ''}" data-d="${d}">${d}</button>`).join('');
   $('lmodes').querySelectorAll('button').forEach((b) => b.onclick = () => { settings.mode = b.dataset.m; applySettings(); sfx.ui(); renderModes(); });
   $('ldiff').querySelectorAll('button').forEach((b) => b.onclick = () => { settings.diff = b.dataset.d; applySettings(); sfx.ui(); renderModes(); });
   $('lmap').innerHTML = [['random', 'Random map'], ...Object.values(MAPS).map((m) => [m.id, m.name])].map(([id, n]) => `<button class="${settings.map === id ? 'on' : ''}" data-map="${id}">${n}</button>`).join('');
   $('lmap').querySelectorAll('button').forEach((b) => b.onclick = () => { settings.map = b.dataset.map; applySettings(); sfx.ui(); renderModes(); });
   const rng = MODES[settings.mode].range, onl = MODES[settings.mode].online;
-  const mapName = rng ? 'Crate Yard' : settings.map === 'random' ? 'Random map' : MAPS[settings.map].name;
+  const mapName = rng ? 'Crate Yard' : settings.map === 'random' ? 'Random map' : (MAPS[settings.map] || { name: 'Random map' }).name;
   const labPlay = lab && rng; // in the lab, Practice Range means "enter the lab"; any other pick plays normally
   $('play').querySelector('span').textContent = labPlay ? 'Enter Ledge Lab' : 'Play';
   if (labPlay) { $('playSub').textContent = 'Local test map · ledge snap'; } else $('playSub').textContent = `${MODES[settings.mode].name}${rng || onl ? '' : ' · ' + settings.diff + ' bots'} · ${mapName}`;
-  $('ldiff').style.visibility = rng || onl ? 'hidden' : 'visible';
-  $('lmap').style.visibility = rng ? 'hidden' : 'visible';
+  $('ldiffBox').style.visibility = rng || onl ? 'hidden' : 'visible';
+  $('lmap').closest('.hm-block').style.visibility = rng ? 'hidden' : 'visible';
 }
 function renderLobby() {
   $('lslots').innerHTML = SLOTS.map((s, i) => { const w = WEAPONS[loadout[i]]; return `<button class="lslot ${i === pickSlot ? 'on' : ''}" data-i="${i}"><div class="k">${i + 1} · ${SLOT_NAMES[i]}</div><img src="${THUMBS[w.id]}" alt=""><b>${w.name}</b></button>`; }).join('')
@@ -742,7 +767,7 @@ function renderDetail(id) {
 }
 document.querySelectorAll('#ltabs button').forEach((b) => b.onclick = () => {
   if (b.dataset.tab === 'locker') renderLocker(); else turntable.stop();
-  if (b.dataset.tab === 'loadout') { gridTT.start(); detailTT.start(); } else { gridTT.stop(); detailTT.stop(); }
+  if (b.dataset.tab === 'loadout') { renderLobby(); gridTT.start(); detailTT.start(); } else { gridTT.stop(); detailTT.stop(); }
   document.querySelectorAll('#ltabs button').forEach((x) => x.classList.toggle('on', x === b));
   document.querySelectorAll('.ltab').forEach((t) => t.classList.toggle('on', t.id === 'tab-' + b.dataset.tab));
 });
@@ -838,13 +863,14 @@ function respawnActor(a, sp) {
 }
 
 function clearMatch() {
+  flowToken++; loading.cancel(); pickScreen.stop(); document.body.classList.remove('flow'); flowActive = false;
   leaveOnline();
   for (const b of bots) scene.remove(b.model);
   bots = []; match = null; spectate = null; killcam.stop(); killcam.frames.length = 0; hud.killcam(null); hud.round(null);
   for (const s of [...shields]) { s.t = 0; } updateShields(0);
 }
 
-function startMatch(modeId) {
+function startMatch(modeId, { defer = false } = {}) {
   clearMatch();
   matchXP = { kills: 0, heads: 0, rounds: 0 };
   player.kills = 0; player.deaths = 0; player.dmgDealt = 0;
@@ -861,7 +887,7 @@ function startMatch(modeId) {
     emit: onMatchEvent,
   });
   player.side = undefined;
-  if (range) { player.alive = true; player.hp = player.maxHp; respawn(); ws.setLoadout(loadout); } else match.startRound();
+  if (range) { player.alive = true; player.hp = player.maxHp; respawn(); ws.setLoadout(loadout); } else if (!defer) match.startRound();
   matchTime = 0;
   hud.feedClear();
 }
@@ -872,7 +898,7 @@ function onMatchEvent(type, d) {
     if (type === 'roundEnd') nsend('re', { win: sideOf(d.team), sc: sideScore(), final: d.final });
     if (type === 'matchOver') nsend('over', { win: sideOf(d.winner) });
   }
-  if (type === 'roundStart') { hud.big(`ROUND ${d.round}`, match.mode.ffa ? 'First to ' + match.mode.goal : scoreLine()); sfx.countdown(false); }
+  if (type === 'roundStart') { endFlowUI(); hud.big(`ROUND ${d.round}`, match.mode.ffa ? 'First to ' + match.mode.goal : scoreLine()); sfx.countdown(false); }
   if (type === 'tick') { hud.big(String(d.n), ''); sfx.countdown(false); }
   if (type === 'go') { hud.big('FIGHT', ''); sfx.countdown(true); }
   if (type === 'roundEnd') {
@@ -904,7 +930,7 @@ function showResults(won, note = '') {
     <div class="rb"><button id="rAgain" class="playbtn"><span>Play again</span></button><button id="rLobby" class="ghostbtn">Lobby</button></div></div>`;
   $('results').classList.remove('hidden');
   document.exitPointerLock && document.exitPointerLock();
-  $('rAgain').onclick = () => { $('results').classList.add('hidden'); if (match.mode.online) { clearMatch(); startMatch('range'); start.classList.remove('hidden'); openOnline(); return; } startMatch(match.mode.id); input.lock(); };
+  $('rAgain').onclick = () => { $('results').classList.add('hidden'); if (match.mode.online) { clearMatch(); startMatch('range'); start.classList.remove('hidden'); startSearch('quick'); return; } offlineFlow(match.mode.id); };
   $('rLobby').onclick = () => { $('results').classList.add('hidden'); clearMatch(); startMatch('range'); start.classList.remove('hidden'); };
 }
 
@@ -932,6 +958,75 @@ function applyKillcamFrame(frame) {
   }
 }
 
+
+// ---------- pre-match flow: loading screen -> 10 s loadout pick -> round countdown
+const PICK_SECONDS = 10;
+const pickScreen = new PickScreen($('pick'), { thumbs: () => THUMBS, has: (id) => progress.has('w:' + id), levelFor: (id) => progress.levelFor('w:' + id), sfx });
+const MODE_BADGE = { duel: '1V1 DUELS', '2v2': '2V2 DUELS', '1v1v1': '1V1V1 DUELS', '3v3': '3V3 DUELS', ffa: 'FREE FOR ALL', online: '1V1 ONLINE' };
+
+// who is playing, from the match that was just built (names and levels for players, BOT badges for bots)
+function loadingInfo() {
+  const m = match.mode, you = { name: settings.name, lvl: progress.level, you: true, color: TEAM_COLORS[0] };
+  const row = (a) => (a.isPlayer ? you : a.isRemote ? { name: a.name, lvl: (net && net.opp && net.opp.lvl) || 1, color: TEAM_COLORS[1] } : { name: a.name, bot: true, color: TEAM_COLORS[a.team] ?? 0x9aa3ad });
+  let teams, grid = false;
+  if (m.ffa) { grid = true; teams = [{ title: 'FREE FOR ALL', color: TEAM_COLORS[2], rows: match.actors.map((a, i) => ({ ...row(a), color: TEAM_COLORS[i % 8] })) }]; }
+  else { const solo = m.teams.every((n) => n === 1); teams = m.teams.map((_, t) => ({ title: solo ? `PLAYER ${t + 1}` : `TEAM ${t + 1}`, color: TEAM_COLORS[t], rows: match.actors.filter((a) => a.team === t).map(row) })); }
+  return { modeName: MODE_BADGE[m.id] || m.name.toUpperCase(), mapName: map.name.toUpperCase(), teams, grid };
+}
+const pickOthers = () => match.actors.filter((a) => !a.isPlayer).slice(0, 5).map((a) => ({ name: a.name, bot: !!a.isBot, lvl: a.isRemote && net && net.opp ? net.opp.lvl : 1, color: TEAM_COLORS[a.isRemote ? 1 : a.team] ?? 0x9aa3ad, locked: !!a.isBot }));
+
+function showPick(onLocked) {
+  pickScreen.show({
+    loadout: savedLoadout(), seconds: PICK_SECONDS,
+    me: { name: settings.name, lvl: progress.level, color: TEAM_COLORS[0] }, others: pickOthers(),
+    onLock(lo) {
+      loadout = lo; try { localStorage.setItem(LOADOUT_KEY, JSON.stringify(loadout)); } catch (e) {}
+      ws.setLoadout(loadout);
+      try { input.lock(); } catch (e) {} // runs inside the click that picked the last item, so the browser allows it
+      onLocked(lo);
+    },
+    onLeave: () => leaveFlow(),
+  });
+}
+function closeFlowUI() { flowToken++; flowActive = false; document.body.classList.remove('flow'); loading.cancel(); pickScreen.stop(); pickScreen.hide(); loading.hide(); }
+// the round is starting: put the loading / pick screens away (locking in whatever is selected if the pick was still open)
+function endFlowUI() {
+  if (!flowActive) return;
+  if (!pickScreen.done) pickScreen.lock();
+  closeFlowUI();
+  setTimeout(() => { if (!input.locked && match && match.state !== 'over' && !match.mode.range && start.classList.contains('hidden')) $('enter').classList.remove('hidden'); }, 350);
+}
+function leaveFlow() { clearMatch(); startMatch('range'); closeFlowUI(); $('enter').classList.add('hidden'); start.classList.remove('hidden'); }
+$('enterBtn').onclick = () => { input.lock(); $('enter').classList.add('hidden'); };
+
+async function offlineFlow(modeId) {
+  start.classList.add('hidden'); $('results').classList.add('hidden'); $('enter').classList.add('hidden');
+  startMatch(modeId, { defer: true }); // builds the map and bots behind the loading screen
+  const token = ++flowToken; flowActive = true; document.body.classList.add('flow');
+  const ok = await loading.run(loadingInfo(), { min: 2300 });
+  if (token !== flowToken || !ok) return;
+  loading.hide();
+  showPick(() => { if (match) match.startRound(); });
+}
+
+// Online: both clients show loading until BOTH have built the match ('lr' handshake), then pick for 10 s;
+// each side sends 'lo' when locked in, and the host starts the round once both are (or 3 s after the timer).
+async function onlineFlow(n) {
+  const token = ++flowToken; flowActive = true; document.body.classList.add('flow'); start.classList.add('hidden'); $('enter').classList.add('hidden');
+  n.loadedIv = setInterval(() => nsend('lr', {}), 500); nsend('lr', {});
+  const t0 = performance.now();
+  const ok = await loading.run(loadingInfo(), { min: 2400, until: () => n.peerLoaded || performance.now() - t0 > 14000 });
+  setTimeout(() => clearInterval(n.loadedIv), 1500);
+  if (token !== flowToken || !ok || net !== n) return;
+  loading.hide();
+  n.pickDeadline = performance.now() + PICK_SECONDS * 1000;
+  showPick(() => { n.meLocked = true; const send = () => nsend('lo', {}); send(); setTimeout(send, 250); setTimeout(send, 700); maybeStartRound(); });
+  if (n.oppLocked) pickScreen.setOther(0, true);
+}
+function maybeStartRound() {
+  const n = net; if (!n || !n.host || n.roundStarted || !match || !n.meLocked) return;
+  if (n.oppLocked || performance.now() > n.pickDeadline + 3000) { n.roundStarted = true; setTimeout(() => { if (net === n && match) match.startRound(); }, n.oppLocked ? 500 : 0); }
+}
 
 // ---------- online 1v1
 // Each client owns its own health: the shooter detects hits and sends them, the victim applies them
@@ -974,11 +1069,9 @@ function startOnlineMatch(mapId) {
   // effects we cause on them are applied by their client
   r.knock = (v) => nsend('knock', v3(v)); r.launch = (vy) => nsend('launch', vy); r.burn = (dps, t) => nsend('burn', [dps, t]);
   match = new Match('online', { map, player, makeRemote: () => r, respawnActor, emit: onMatchEvent, passive: !n.host });
-  n.started = true; matchTime = 0; hud.feedClear();
+  n.started = true; matchTime = 0; hud.feedClear(); n.meLocked = false; n.roundStarted = false; n.stT = n.pgT = 0;
   closeOnline();
-  $('resume').textContent = 'Enter the match'; $('resume').classList.remove('hidden');
-  hud.toast(`VS ${r.name}`);
-  if (n.host) match.startRound();
+  onlineFlow(n);
 }
 
 function onNetMsg(k, d) {
@@ -987,6 +1080,10 @@ function onNetMsg(k, d) {
   switch (k) {
     case 'ready': if (n.host) { const ids = Object.keys(MAPS); const m = n.map || (n.map = settings.map === 'random' || !MAPS[settings.map] ? ids[Math.floor(Math.random() * ids.length)] : settings.map); nsend('start', { map: m }); if (!n.started) startOnlineMatch(m); } break;
     case 'start': if (!n.host && !n.started) startOnlineMatch(d.map); break;
+    case 'lr': n.peerLoaded = true; break;
+    case 'lo': n.oppLocked = true; pickScreen.setOther(0, true); maybeStartRound(); break;
+    case 'pg': nsend('po', d); break;
+    case 'po': n.rtt = performance.now() - d.t; break;
   }
   if (!n.started) return;
   switch (k) {
@@ -1028,6 +1125,11 @@ function onNetMsg(k, d) {
     case 'rs': if (!n.host) match.applyRoundStart(d.round, localScore(d.sc)); break;
     case 're': if (!n.host) match.applyRoundEnd(localTeam(d.win), localScore(d.sc), d.final); break;
     case 'over': if (!n.host) match.applyOver(localTeam(d.win)); break;
+    case 'st': if (!n.host && match) { // host's heartbeat: catch up if we missed a round start or the end
+      if (d.r > match.round && (d.s === 'countdown' || d.s === 'live')) match.applyRoundStart(d.r, localScore(d.sc));
+      else if (d.s === 'over' && match.state !== 'over') match.applyOver(localTeam(d.w));
+      else if (match.state !== 'over') match.score = localScore(d.sc);
+    } break;
     case 'bye': opponentLeft(); break;
   }
 }
@@ -1035,6 +1137,9 @@ function onNetMsg(k, d) {
 function netStep(dt) {
   const n = net;
   n.remote.update(dt);
+  if (n.host && n.meLocked && !n.roundStarted) maybeStartRound();
+  n.pgT += dt; if (n.pgT >= 1.5) { n.pgT = 0; nsend('pg', { t: performance.now() }); }
+  n.stT += dt; if (n.host && n.stT >= 1.5) { n.stT = 0; nsend('st', { r: match.round, s: match.state, sc: sideScore(), w: match.winner === null ? -1 : sideOf(match.winner) }); }
   n.snapT += dt;
   if (n.snapT >= 1 / SNAP_HZ) {
     n.snapT = 0;
@@ -1047,6 +1152,7 @@ function opponentLeft() {
   const n = net; if (!n || !n.ch) return;
   n.ch.leave(); n.ch = null;
   if (!n.started) { onlineStatus('Your opponent left before the match started.'); return; }
+  closeFlowUI();
   if (match && match.state !== 'over') {
     match.winner = 0; match.state = 'over';
     hud.big('OPPONENT LEFT', 'You win by forfeit');
@@ -1054,35 +1160,54 @@ function opponentLeft() {
   }
 }
 
-// ---- lobby panel
-function onlineStatus(t) { $('onStatus').textContent = t; }
+// ---- search panel
+let searchT0 = 0, waitIv = 0, searchInfo = { waiting: 1 };
+function onlineStatus(t, info) { $('onStatus').textContent = t; if (info && info.waiting) searchInfo.waiting = info.waiting; }
+function tickWait() {
+  const sec = Math.floor((performance.now() - searchT0) / 1000);
+  $('onWait').textContent = `${searchInfo.waiting} searching · ${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+  $('onBot').classList.toggle('hidden', lastKind !== 'quick' || sec < 20); // nobody around: offer a bot
+}
+const stopWait = () => { clearInterval(waitIv); waitIv = 0; };
 function openOnline() {
   $('online').classList.remove('hidden');
   $('onName').value = settings.name;
   $('onBackend').textContent = backend === 'supabase' ? '' : 'Local test mode: no server keys are set, so only other tabs in this browser can find you. See README to go online.';
   showOnlineIdle();
 }
-function closeOnline() { $('online').classList.add('hidden'); }
-function showOnlineIdle() { $('onIdle').classList.remove('hidden'); $('onBusy').classList.add('hidden'); onlineStatus(''); }
+function closeOnline() { stopWait(); $('online').classList.add('hidden'); }
+function showOnlineIdle() { stopWait(); $('onIdle').classList.remove('hidden'); $('onBusy').classList.add('hidden'); onlineStatus(''); }
 function startSearch(kind, code) {
-  settings.name = ($('onName').value || '').trim().slice(0, 16) || settings.name; applySettings();
-  lastKind = kind;
+  const nm = ($('homeName').value || settings.name || '').trim().slice(0, 16); if (nm) settings.name = nm; applySettings();
+  $('homeName').value = settings.name;
+  lastKind = kind; searchInfo = { waiting: 1 };
   if (search) search.cancel();
-  $('onIdle').classList.add('hidden'); $('onBusy').classList.remove('hidden');
+  $('online').classList.remove('hidden'); $('onName').value = settings.name;
+  $('onBackend').textContent = backend === 'supabase' ? '' : 'Local test mode: no server keys are set, so only other tabs in this browser can find you. See README to go online.';
+  $('onIdle').classList.add('hidden'); $('onBusy').classList.remove('hidden'); $('onBot').classList.add('hidden');
   $('onCode').textContent = kind === 'room' ? code : '';
-  const s = search = findMatch(kind, { name: settings.name, hat: settings.hat, finisher: settings.finisher }, onlineStatus, code);
-  s.promise.then((found) => { if (search !== s) { found.ch.leave(); return; } search = null; sfx.unlock(); beginOnline(found); })
-    .catch((e) => { if (search !== s) return; search = null; if (e.message !== 'cancelled') { showOnlineIdle(); onlineStatus(e.message); } });
+  searchT0 = performance.now(); stopWait(); waitIv = setInterval(tickWait, 500); tickWait();
+  const s = search = findMatch(kind, { name: settings.name, hat: settings.hat, finisher: settings.finisher, lvl: progress.level }, onlineStatus, code);
+  s.promise.then((found) => { stopWait(); if (search !== s) { found.ch.leave(); return; } search = null; sfx.unlock(); beginOnline(found); })
+    .catch((e) => { stopWait(); if (search !== s) return; search = null; if (e.message !== 'cancelled') { showOnlineIdle(); onlineStatus(e.message); } });
 }
-$('onQuick').onclick = () => { sfx.ui(); startSearch('quick'); };
-$('onCreate').onclick = () => { sfx.ui(); startSearch('room', newCode()); };
-$('onJoin').onclick = () => {
-  const c = ($('onJoinCode').value || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
-  if (c.length !== 6) { onlineStatus('Room codes are 6 characters.'); return; }
-  sfx.ui(); startSearch('room', c);
-};
-$('onCancel').onclick = () => { if (search) { search.cancel(); search = null; } if (net && !net.started) leaveOnline(); showOnlineIdle(); };
-$('onClose').onclick = () => { if (search) { search.cancel(); search = null; } if (net && !net.started) leaveOnline(); closeOnline(); };
+const cleanCode = (v) => (v || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+const joinWith = (v) => { const c = cleanCode(v); if (c.length !== 6) { onlineStatus('Room codes are 6 characters.'); $('homeCode').placeholder = '6 CHARACTERS'; $('homeCode').focus(); return; } sfx.ui(); startSearch('room', c); };
+$('onQuick').onclick = () => { sfx.ui(); $('homeName').value = $('onName').value || $('homeName').value; startSearch('quick'); };
+$('onCreate').onclick = () => { sfx.ui(); $('homeName').value = $('onName').value || $('homeName').value; startSearch('room', newCode()); };
+$('onJoin').onclick = () => { $('homeName').value = $('onName').value || $('homeName').value; joinWith($('onJoinCode').value); };
+const cancelSearch = () => { if (search) { search.cancel(); search = null; } if (net && !net.started) leaveOnline(); };
+$('onCancel').onclick = () => { cancelSearch(); showOnlineIdle(); };
+$('onClose').onclick = () => { cancelSearch(); closeOnline(); };
+$('onBot').onclick = () => { cancelSearch(); closeOnline(); settings.mode = 'duel'; applySettings(); renderModes(); offlineFlow('duel'); };
+// Home: name, quick match, rooms
+$('homeName').value = settings.name;
+$('homeName').oninput = () => { const v = $('homeName').value.trim().slice(0, 16); if (v) { settings.name = v; applySettings(); } };
+$('homeBackend').textContent = backend === 'supabase' ? '' : 'Local test mode: only tabs of this browser can find each other';
+$('homeQuick').onclick = () => { sfx.ui(); startSearch('quick'); };
+$('homeCreate').onclick = () => { sfx.ui(); startSearch('room', newCode()); };
+$('homeJoin').onclick = () => joinWith($('homeCode').value);
+$('homeCode').onkeydown = (e) => { if (e.key === 'Enter') joinWith($('homeCode').value); };
 input.onLockChange = ((prev) => (locked) => { prev(locked); if (locked) $('resume').textContent = 'Resume'; })(input.onLockChange);
 
 
@@ -1143,7 +1268,7 @@ const padnav = new PadNav(input, {
   back: () => {
     if (!$('online').classList.contains('hidden')) { $('onClose').click(); return; }
     if (listening) { captureBind('Escape'); return; }
-    const t = document.querySelector('#ltabs button[data-tab=loadout]'); if (t && !t.classList.contains('on')) t.click();
+    const t = document.querySelector('#ltabs button[data-tab=home]'); if (t && !t.classList.contains('on')) t.click();
   },
   tab: (d) => {
     const tabs = [...document.querySelectorAll('#ltabs button')], i = tabs.findIndex((t) => t.classList.contains('on'));
@@ -1367,6 +1492,7 @@ const LOOP = {
     impacts.update(dt);
     hud.update(dt, ws, camera);
     hud.health(player.hp, player.maxHp, player.alive);
+    hud.ping(net && net.started && net.rtt != null ? net.rtt : null);
     hud.root.classList.toggle('dead', !player.alive);
     if (match && !match.mode.range) hud.round(match, player); else hud.round(null);
     const hs = me.hSpeed;
@@ -1402,7 +1528,7 @@ function skyTexture(cols = ['#4f86b8', '#93b6d2', '#d7e1e8']) {
 // returns a trace. Used to verify the movement numbers.
 window.BDN = { sfx, renderer, scene, sun, PR,
   me, input, MOVE, respawn, ws, dummies, WEAPONS, hitscan, debug, proj, vm, camera,
-  get loadout() { return loadout; },
+  get loadout() { return loadout; }, offlineFlow, startSearch, pickScreen, loading,
   get match() { return match; }, get net() { return net; }, fcam, progress, renderLevel, get bots() { return bots; }, player, startMatch, get nav() { return nav; }, killcam, settings, loadMap, get map() { return map; }, world,
   set god(v) { godMode = v; }, botCtx,
   // headless: run the full game step for `sec` seconds of game time

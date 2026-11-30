@@ -8,7 +8,7 @@ export class PadNav {
 
   roots() {
     const vis = (el) => el && !el.classList.contains('hidden') && getComputedStyle(el).display !== 'none'; // overlays are position:fixed (no offsetParent)
-    for (const id of ['online', 'results']) { const el = document.getElementById(id); if (vis(el)) return [el]; }
+    for (const id of ['pick', 'online', 'results']) { const el = document.getElementById(id); if (vis(el)) return [el]; }
     const start = document.getElementById('start');
     return vis(start) ? [start] : [];
   }
