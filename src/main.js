@@ -26,13 +26,15 @@ import { LEDGE_LAB } from './world/maps/ledgelab.js';
 import { FPSCamera } from './fps/camera.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { renderThumbs } from './ui/thumbs.js';
+import { HoverPreview } from './ui/hoverpreview.js';
+import { drawSwatch } from './progression/wraps.js';
 import { Turntable } from './ui/turntable.js';
 import { finImg } from './ui/finIcons.js';
 import { tickCosmetics } from './progression/cosmetics.js';
 import { prepareGlass, releaseGlass } from './fx/glass.js';
 import { preloadModels } from './weapons/glb.js';
 import { Progress, XP_RULES, xpToNext, MAX_LEVEL, UNLOCKS, BONUS } from './progression/xp.js';
-import { WRAPS, SKINS, COLORS, HATS, rewardInfo } from './progression/cosmetics.js';
+import { WRAPS, COLORS, HATS, rewardInfo } from './progression/cosmetics.js';
 import { findMatch, newCode } from './net/lobby.js';
 import { RemotePlayer, SNAP_HZ } from './net/remote.js';
 import { backend } from './net/net.js';
@@ -542,10 +544,18 @@ const proj = new Projectiles(scene, world, {
     if (kind === 'frag') { sfx.boom(1); splash(point, def.radius, def.dmg, null, (p && p.owner) || player, def); }
     if (kind === 'flash') { sfx.flashbang(); flashPlayer(point, def.radius); }
     if (kind === 'smoke') sfx.smoke();
+    if (kind === 'molotov' && p && !p.ghost && def.hit) { // the shattering bottle: flat impact damage to anyone within 1.6 m
+      const att = p.owner || player, list = targetsFor(att).slice(); if (att.alive && !list.includes(att)) list.push(att);
+      for (const dm of list) { if (!dm.alive) continue; const c = chest(dm); if (c.distanceTo(point) < def.hitRadius) dealDamage(dm, def.hit * (dm === att ? 0.5 : 1), false, c, true, att, def); }
+    }
     if (kind === 'molotov') { sfx.ignite && sfx.ignite(); if (p && !p.ghost) proj.fires[proj.fires.length - 1].owner = (p && p.owner) || player; else if (p && p.ghost) proj.fires[proj.fires.length - 1].ghost = true; }
     if (kind === 'pad') sfx.pad();
   },
   onBounce() { sfx.bounce(); },
+  hitActor(p) { // a thrown molotov bursts on contact with an opponent too, not only on walls
+    const att = p.owner || player;
+    return targetsFor(att).some((dm) => dm.alive && dm !== att && Math.hypot(dm.pos.x - p.pos.x, dm.pos.z - p.pos.z) < 0.5 && p.pos.y > dm.pos.y && p.pos.y < dm.pos.y + 1.8);
+  },
 });
 
 const LOADOUT_KEY = 'bdn_duels_loadout';
@@ -616,9 +626,9 @@ const debug = { ads: false, strafe: false }; // automation-only overrides (windo
 
 initFinishers(scene, camera);
 // equipped cosmetics must be unlocked (e.g. after a progress reset)
-for (const [k, pre, def] of [['finisher', 'fin', 'shatter'], ['wrap', 'wrap', 'none'], ['skin', 'skin', 'none'], ['color', 'color', 'graphite'], ['hat', 'hat', 'none']]) if (!progress.has(pre + ':' + settings[k])) settings[k] = def;
+for (const [k, pre, def] of [['finisher', 'fin', 'shatter'], ['wrap', 'wrap', 'none'], ['color', 'color', 'graphite'], ['hat', 'hat', 'none']]) if (!progress.has(pre + ':' + settings[k])) settings[k] = def;
 function applyCosmetics() {
-  vm.setCosmetics({ wrap: settings.wrap, skin: settings.skin, cuff: COLORS[settings.color].hex });
+  vm.setCosmetics({ wrap: settings.wrap, cuff: COLORS[settings.color].hex });
   setSoldierLook(playerSoldier, { color: COLORS[settings.color].hex, hat: settings.hat });
   applySettings();
 }
@@ -667,6 +677,8 @@ preloadModels().then(() => {
   hud.slotKey = null;
 });
 const SLOT_NAMES = ['Primary', 'Secondary', 'Melee', 'Utility'];
+// Your loadout is fixed once a real match (not the practice range) has started: no swapping to refill ammo or reset cooldowns.
+const loadoutLocked = () => !!(match && !match.mode.range && match.state !== 'over');
 const KIND_NAMES = { auto: 'Automatic', semi: 'Semi-auto', burst: 'Burst', pump: 'Pump-action', spin: 'Heavy', proj: 'Projectile', melee: 'Melee', util: 'Throwable' };
 let pickSlot = 0, hoverId = null;
 const pct = (v) => Math.round(Math.max(0.04, Math.min(1, v)) * 100);
@@ -708,12 +720,14 @@ function renderLobby() {
   $('ptitle').textContent = `Choose ${SLOT_NAMES[pickSlot]}`;
   $('lgrid').innerHTML = byslot(SLOTS[pickSlot]).map((w) => `<button class="wcard ${loadout[pickSlot] === w.id ? 'on' : ''} ${progress.has('w:' + w.id) ? '' : 'locked'}" data-id="${w.id}"><canvas class="tt" width="280" height="150"></canvas><b>${w.name}</b><small>${KIND_NAMES[w.kind]}${w.ability ? ' · ' + w.ability.name : ''}</small>${lockTag('w:' + w.id)}</button>`).join('');
   // every weapon card is a live model, turning slowly
-  gridTT.set([...$('lgrid').querySelectorAll('.wcard')].map((b) => ({ canvas: b.querySelector('canvas'), def: WEAPONS[b.dataset.id], cos: { wrap: settings.wrap, skin: settings.skin } })));
+  gridTT.set([...$('lgrid').querySelectorAll('.wcard')].map((b) => ({ canvas: b.querySelector('canvas'), def: WEAPONS[b.dataset.id], cos: { wrap: settings.wrap } })));
   if (!input.active) gridTT.start();
   renderDetail(hoverId || loadout[pickSlot]);
   $('lslots').querySelectorAll('.lslot').forEach((b) => b.onclick = () => { pickSlot = +b.dataset.i; hoverId = null; sfx.ui(); renderLobby(); });
   $('lgrid').querySelectorAll('.wcard').forEach((b) => {
-    b.onclick = () => { if (!progress.has('w:' + b.dataset.id)) { sfx.dry(); return; } loadout[pickSlot] = b.dataset.id; try { localStorage.setItem(LOADOUT_KEY, JSON.stringify(loadout)); } catch (e) {} ws.setLoadout(loadout); sfx.ui(); renderLobby(); };
+    b.onclick = () => { if (!progress.has('w:' + b.dataset.id)) { sfx.dry(); return; }
+      if (loadoutLocked()) { sfx.dry(); hud.toast('LOADOUT LOCKED DURING A MATCH'); return; } // swapping mid-match would refill ammo (molotov spam)
+      loadout[pickSlot] = b.dataset.id; try { localStorage.setItem(LOADOUT_KEY, JSON.stringify(loadout)); } catch (e) {} ws.setLoadout(loadout); sfx.ui(); renderLobby(); };
     b.onmouseenter = () => { hoverId = b.dataset.id; renderDetail(hoverId); };
     b.onmouseleave = () => { hoverId = null; renderDetail(loadout[pickSlot]); };
   });
@@ -723,7 +737,7 @@ function renderDetail(id) {
   $('ldetail').innerHTML = `<canvas class="tt big" width="520" height="260"></canvas><div class="type">${SLOT_NAMES[SLOTS.indexOf(w.slot)]} · ${KIND_NAMES[w.kind]}</div><h2>${w.name}</h2><p>${w.desc}</p>
     ${statsOf(w).map(([n, v, t]) => `<div class="stat"><span>${n}</span><i><u style="width:${pct(v)}%"></u></i><em>${t}</em></div>`).join('')}
     ${w.ability ? `<div class="abilitybox"><div class="t">${w.ability.name}<span>${w.ability.passive ? 'Passive' : 'E · ' + w.ability.cd + 's'}</span></div><p>${w.ability.desc}</p></div>` : ''}`;
-  detailTT.set([{ canvas: $('ldetail').querySelector('canvas'), def: w, cos: { wrap: settings.wrap, skin: settings.skin } }]);
+  detailTT.set([{ canvas: $('ldetail').querySelector('canvas'), def: w, cos: { wrap: settings.wrap } }]);
   if (!input.active) detailTT.start();
 }
 document.querySelectorAll('#ltabs button').forEach((b) => b.onclick = () => {
@@ -737,32 +751,32 @@ function renderLevel() {
   const need = xpToNext(progress.level);
   $('lvl').innerHTML = `<b>LV ${progress.level}</b><i><u style="width:${progress.level >= MAX_LEVEL ? 100 : (progress.xp / need) * 100}%"></u></i><small>${progress.level >= MAX_LEVEL ? 'MAX' : progress.xp + ' / ' + need + ' XP'}</small>`;
 }
-const turntable = new Turntable(280, 150);
+const turntable = new HoverPreview();
 function renderLocker() {
   const sec = (title, kind, items, cur, img) => `<div class="lsec"><div class="lph">${title}</div><div class="lgrid small">${Object.entries(items).map(([k, it]) => {
     const id = kind + ':' + k, ok = progress.has(id);
-    const vis = img ? `<canvas class="tt" width="280" height="150" data-tt="${id}"></canvas>` : kind === 'color' ? `<div class="swatch" style="background:#${it.hex.toString(16).padStart(6, '0')}"></div>` : `<div class="ficon">${{ none: '⛑', beanie: '◗', cap: '◖', headset: '◎', bucket: '◒', crown: '♛', halo: '◯' }[k]}</div>`;
+    const vis = img ? `<canvas class="sw" width="256" height="256" data-tt="${id}"></canvas>` : kind === 'color' ? `<div class="swatch" style="background:#${it.hex.toString(16).padStart(6, '0')}"></div>` : `<div class="ficon">${{ none: '⛑', beanie: '◗', cap: '◖', headset: '◎', bucket: '◒', crown: '♛', halo: '◯' }[k]}</div>`;
     return `<button class="wcard ${cur === k ? 'on' : ''} ${ok ? '' : 'locked'}" data-kind="${kind}" data-k="${k}">${vis}<b>${it.name}</b>${it.desc ? `<small>${it.desc}</small>` : ''}${lockTag(id)}</button>`;
   }).join('')}</div></div>`;
-  $('tab-locker').innerHTML = sec('Gun wrap · applies to every gun', 'wrap', WRAPS, settings.wrap, true) + sec('Melee skin · applies to every blade', 'skin', SKINS, settings.skin, true)
+  $('tab-locker').innerHTML = sec('Wrap · applies to every gun and blade', 'wrap', WRAPS, settings.wrap, true) 
     + sec('Avatar color · glove cuffs, visor and armbands', 'color', COLORS, settings.color, false) + sec('Headwear · seen in killcams', 'hat', HATS, settings.hat, false)
     + `<div class="lsec"><div class="lph">Level track</div><div class="track">${Object.entries(UNLOCKS).map(([l, id]) => { const nm = (x) => { const r = rewardInfo(x); return r.kind === 'w' ? WEAPONS[r.key].name : r.kind === 'fin' ? FINISHERS[r.key].name : r.name; }; return `<div class="ti ${progress.level >= +l ? 'got' : ''}"><b>${l}</b><span>${nm(id)}${BONUS[l] ? ' + ' + nm(BONUS[l]) : ''}</span></div>`; }).join('')}</div></div>`;
-  // live spinning previews: wraps on the revolver, skins on the katana
-  turntable.set([...$('tab-locker').querySelectorAll('canvas.tt')].map((cv) => {
+  // every wrap card shows its animated 1:1 image; hovering spins weapons wearing it
+  turntable.set([...$('tab-locker').querySelectorAll('canvas.sw')].map((cv) => {
     const [kind, k] = cv.dataset.tt.split(':');
-    return { canvas: cv, def: kind === 'wrap' ? WEAPONS.judge : WEAPONS.katana, cos: kind === 'wrap' ? { wrap: k } : { skin: k } };
+    return { canvas: cv, kind, key: k, swatch: (ctx, t, size) => drawSwatch(ctx, k, t, size) };
   }));
   turntable.start();
   $('tab-locker').querySelectorAll('.wcard').forEach((b) => b.onclick = () => {
     const kind = b.dataset.kind, k = b.dataset.k;
     if (!progress.has(kind + ':' + k)) { sfx.dry(); return; }
-    settings[{ wrap: 'wrap', skin: 'skin', color: 'color', hat: 'hat' }[kind]] = k;
+    settings[{ wrap: 'wrap', color: 'color', hat: 'hat' }[kind]] = k;
     applyCosmetics(); sfx.ui(); renderLocker();
   });
 }
 // sandbox switch for testing everything without grinding
 $('sUnlock').checked = progress.unlockAll;
-$('sUnlock').onchange = () => { progress.unlockAll = $('sUnlock').checked; progress.save(); loadout = savedLoadout(); ws.setLoadout(loadout); renderLobby(); renderLocker(); };
+$('sUnlock').onchange = () => { progress.unlockAll = $('sUnlock').checked; progress.save(); loadout = savedLoadout(); if (!loadoutLocked()) ws.setLoadout(loadout); renderLobby(); renderLocker(); };
 renderLevel();
 applyCosmetics();
 renderLobby();

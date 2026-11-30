@@ -261,6 +261,8 @@ kbd { display: inline-block; min-width: 28px; padding: 3px 8px; border: 1px soli
 @keyframes bpulse { 50% { background: rgba(54,214,176,.12); } }
 
 .wcard canvas.tt { width: 100%; height: auto; aspect-ratio: 280 / 150; display: block; }
+.wcard canvas.sw { width: 100%; height: auto; aspect-ratio: 1 / 1; display: block; border-radius: 10px; margin-bottom: 6px; background: #0d0f14; }
+.lgrid.small:has(canvas.sw) { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); }
 
 .brand img { height: 64px; width: auto; display: block; margin: -8px 0; filter: drop-shadow(0 4px 10px rgba(0,0,0,.35)); }
 

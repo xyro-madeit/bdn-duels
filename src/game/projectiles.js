@@ -89,6 +89,7 @@ export class Projectiles {
       const sdt = dt / n;
       for (let s = 0; s < n; s++) {
         p.pos.addScaledVector(p.vel, sdt);
+        if (p.def.impact && !p.ghost && this.cb.hitActor && this.cb.hitActor(p)) { this.detonate(p); this.scene.remove(p.obj); return true; } // molotov: shatters on a direct hit
         for (const b of this.world.near(p.pos.x, p.pos.y, p.pos.z, 1)) {
           if (p.pos.x + r <= b.min[0] || p.pos.x - r >= b.max[0] || p.pos.y + r <= b.min[1] || p.pos.y - r >= b.max[1] || p.pos.z + r <= b.min[2] || p.pos.z - r >= b.max[2]) continue;
           // push out along the axis of least penetration
@@ -144,7 +145,11 @@ export class Projectiles {
       g.fillStyle = gr; g.beginPath(); g.moveTo(32, 2); g.quadraticCurveTo(60, 40, 32, 62); g.quadraticCurveTo(4, 40, 32, 2); g.fill();
       this.fireTex = new THREE.CanvasTexture(c); this.fireTex.colorSpace = THREE.SRGBColorSpace;
     }
-    const obj = new THREE.Group(); obj.position.copy(pos); obj.position.y = Math.round(pos.y * 10) / 10;
+    // The pool always sits on the surface below the impact: a wall hit or a mid-air burst drops to the floor
+    // (or the ramp / platform that is directly under it).
+    const down = this.world.raycast([pos.x, pos.y + 0.3, pos.z], [0, -1, 0], 60);
+    const gy = down ? pos.y + 0.3 - down.t + 0.02 : pos.y;
+    const obj = new THREE.Group(); obj.position.set(pos.x, Math.round(gy * 10) / 10, pos.z);
     const flames = [];
     for (let i = 0; i < 26; i++) {
       const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.fireTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));

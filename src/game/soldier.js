@@ -29,7 +29,7 @@ function mergeChildren(grp, keep) {
 }
 
 export function buildSoldier(teamColor) {
-  const C = { fatigue: 0x3e4349, vest: 0x2c3036, skin: 0x23262a, boot: 0x1a1b1d, helmet: 0x4a5058 };
+  const C = { fatigue: 0x3e4349, vest: 0x2c3036, skin: 0x23262a, hand: 0x8b8f97, boot: 0x1a1b1d, helmet: 0x4a5058 };
   const team = new THREE.MeshStandardMaterial({ color: teamColor, emissive: teamColor, emissiveIntensity: 0.35, roughness: 0.5 });
   const g = new THREE.Group();
   const hips = new THREE.Group(); hips.position.y = 0.9; g.add(hips);
@@ -58,8 +58,8 @@ export function buildSoldier(teamColor) {
   }
   box(arms, 0.12, 0.12, 0.42, C.fatigue, 0.3, -0.12, -0.2);          // right forearm forward
   box(arms, 0.12, 0.12, 0.46, C.fatigue, -0.22, -0.12, -0.28);       // left forearm forward
-  box(arms, 0.1, 0.1, 0.1, C.skin, 0.2, -0.13, -0.42);
-  box(arms, 0.1, 0.1, 0.1, C.skin, -0.06, -0.12, -0.55);
+  box(arms, 0.1, 0.1, 0.1, C.hand, 0.2, -0.13, -0.42);
+  box(arms, 0.1, 0.1, 0.1, C.hand, -0.06, -0.12, -0.55);
   const gunMount = new THREE.Group(); gunMount.position.set(0.16, -0.08, -0.42); arms.add(gunMount);
   // merge each animated group's boxes by material (~30 draw calls -> ~10 per soldier)
   for (const grp of [...legs, torso, head, arms]) mergeChildren(grp, helmet);

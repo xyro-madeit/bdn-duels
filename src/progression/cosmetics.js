@@ -1,20 +1,13 @@
 import * as THREE from 'three';
 
-// Cosmetics: gun wraps (painted over the gun body/handguard), melee blade skins,
+// Cosmetics: wraps (painted over guns and melee blades),
 // avatar colors (glove cuffs in first person, visor/armband in third person) and hats.
-import { WRAPS, tickWraps } from './wraps.js';
+import { WRAPS, tickWraps, wrapMaterialFor } from './wraps.js';
 export { WRAPS };
 
 // Animated cosmetics: tickCosmetics(t) is called once per frame by the game and the locker preview.
 export function tickCosmetics(t) { tickWraps(t); }
 
-export const SKINS = {
-  none: { name: 'Steel', desc: 'Standard blade.', mat: null },
-  obsidian: { name: 'Obsidian', desc: 'Volcanic black glass.', mat: () => new THREE.MeshStandardMaterial({ color: 0x121216, metalness: 0.4, roughness: 0.08 }) },
-  ruby: { name: 'Ruby', desc: 'Deep red gemstone.', mat: () => new THREE.MeshStandardMaterial({ color: 0x9b111e, emissive: 0x3a0008, metalness: 0.4, roughness: 0.15 }) },
-  plasma: { name: 'Plasma', desc: 'A blade of pure energy.', mat: () => new THREE.MeshStandardMaterial({ color: 0x7ff9ff, emissive: 0x2ee6ff, emissiveIntensity: 1.6, roughness: 0.2 }) },
-  gold: { name: 'Gilded', desc: 'Polished gold edge.', mat: () => new THREE.MeshStandardMaterial({ color: 0xd4a93a, metalness: 0.95, roughness: 0.2 }) },
-};
 
 export const COLORS = {
   graphite: { name: 'Graphite', hex: 0x2b2e33 },
@@ -36,8 +29,7 @@ export const HATS = {
 };
 
 const cache = {};
-export const wrapMaterial = (id) => (WRAPS[id] && WRAPS[id].mat ? (cache['w' + id] || (cache['w' + id] = WRAPS[id].mat())) : null);
-export const skinMaterial = (id) => (SKINS[id] && SKINS[id].mat ? (cache['s' + id] || (cache['s' + id] = SKINS[id].mat())) : null);
+export const wrapMaterial = wrapMaterialFor;
 
 // Hat meshes sit on the soldier's head group (head origin = neck, top of head ~ y 0.32).
 export function buildHat(id, color = 0x36d6b0) {
@@ -55,6 +47,6 @@ export function buildHat(id, color = 0x36d6b0) {
 
 export function rewardInfo(id) {
   const [kind, key] = id.split(':');
-  const map = { wrap: WRAPS, skin: SKINS, color: COLORS, hat: HATS }[kind];
+  const map = { wrap: WRAPS, color: COLORS, hat: HATS }[kind];
   return { kind, key, name: map && map[key] ? map[key].name : key };
 }

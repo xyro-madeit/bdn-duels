@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { wrapMaterial, skinMaterial } from '../progression/cosmetics.js';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { wrapMaterial } from '../progression/cosmetics.js';
 import { cloneModel, ROLE_BY_MATERIAL } from './glb.js';
 
 // Procedural toy-box models for every weapon + blocky arms. Origin = where the right hand
@@ -9,7 +10,7 @@ import { cloneModel, ROLE_BY_MATERIAL } from './glb.js';
 export const PALETTE = {
   body: 0x34383f, dark: 0x1c1e22, wrap: 0x5f6b4e, mag: 0x2b2d31, accent: 0x7d5a3c, wood: 0x6e4428,
   steel: 0xbfc5cd, gold: 0xa8843c, pink: 0xa83232, purple: 0x474b63,
-  sleeve: 0x3a414b, cuff: 0x1a1c1f, skin: 0x26292e,
+  sleeve: 0x3a414b, cuff: 0x1a1c1f, skin: 0x8b8f97,
 };
 const SURF = {
   [PALETTE.body]: { metalness: 0.75, roughness: 0.38 }, [PALETTE.steel]: { metalness: 0.9, roughness: 0.22 },
@@ -209,7 +210,23 @@ const BUILDERS = {
   },
 
   // ---- melee: held in the right hand, blade up (+y); the viewmodel tilts it forward
-  fists(g, o) { o.left = [V(-0.3, 0.0, -0.05), V(-0.36, -0.25, 0.25)]; o.melee = true; },
+  fists(g, o) {
+    o.left = [V(-0.17, 0.0, -0.05), V(-0.46, -0.66, 0.5)]; o.melee = true;
+    // locker / third-person model: two rounded dark fists with a taped tan band. Hidden in first person,
+    // where the arms are the fists. Tagged as blade so the equipped wrap covers them.
+    const pv = new THREE.Group(); o.previewOnly = pv; g.add(pv);
+    const dark = new THREE.MeshStandardMaterial({ color: 0x1d1f29, roughness: 0.55, metalness: 0.1 });
+    const tan = new THREE.MeshStandardMaterial({ color: 0xd9b48b, roughness: 0.8 });
+    const fist = (x, y, z, rx, ry, rz) => {
+      const f = new THREE.Group(); f.position.set(x, y, z); f.rotation.set(rx, ry, rz);
+      const c = new THREE.Mesh(new RoundedBoxGeometry(0.11, 0.11, 0.11, 3, 0.022), dark); c.userData.hex = P.steel; c.castShadow = true;
+      const band = new THREE.Mesh(new RoundedBoxGeometry(0.114, 0.036, 0.114, 2, 0.012), tan); band.position.y = 0.012; band.castShadow = true;
+      const tip = new THREE.Mesh(new RoundedBoxGeometry(0.06, 0.1, 0.116, 2, 0.014), tan); tip.position.set(0.028, -0.004, 0); // tape over the knuckles
+      f.add(c, band, tip); pv.add(f);
+    };
+    fist(0.0, 0.065, 0.0, 0.35, 0.65, 0.25);
+    fist(0.025, -0.06, 0.03, -0.25, 0.4, -0.35);
+  },
   knife(g, o) {
     part(g, 0.032, 0.1, 0.036, P.dark, 0, 0.0, 0);
     part(g, 0.065, 0.014, 0.045, P.gold, 0, 0.056, 0);
@@ -315,7 +332,7 @@ const BUILDERS = {
   dash(g, o) { part(g, 0.09, 0.05, 0.11, P.dark, 0, -0.02, 0.08); part(g, 0.05, 0.03, 0.05, 0x7ff9ff, 0, 0.01, 0.08, 0, { mat: { emissive: 0x2ee6c5, emissiveIntensity: 2 } }); o.left = null; o.util = true; },
 };
 
-// cos: { wrap, skin } cosmetic ids (optional)
+// cos: { wrap } cosmetic id (optional)
 export function buildGun(def, cos = null) {
   const g = new THREE.Group();
   const out = { group: g, mag: null, muzzle: new THREE.Vector3(), right: [V(0.005, -0.055, 0.03), V(0.12, -0.2, 0.3)], left: null };
@@ -339,17 +356,18 @@ export function buildGun(def, cos = null) {
     // hold pose: blade up, tip leaning a little forward and in toward the screen center
     out.pose = { x: -0.28, y: 0.1, z: def.id === 'scythe' ? 0.18 : def.id === 'hammer' ? 0.25 : 0.38 };
   }
-  if (def.id === 'fists') out.right = [V(0.04, 0.0, -0.05), V(0.2, -0.24, 0.26)];
+  if (def.id === 'fists') out.right = [V(0.17, 0.0, -0.05), V(0.46, -0.66, 0.5)];
+  out.thickArms = !!(out.melee || out.util); // one-handed items and fists: Rivals-style thick, long sleeves
   if (cos) applyCosmetics(out, cos);
   return out;
 }
 
-// Gun wraps paint the body/handguard/accents; melee skins replace the blade.
+// Wraps paint gun bodies/handguards/accents and melee blades.
 export function applyCosmetics(out, cos) {
   const gunParts = new Set([P.body, P.wrap, P.accent, P.purple]);
   const bladeParts = new Set([P.steel, P.purple]);
   const wm = !out.melee && !out.util ? wrapMaterial(cos.wrap) : null;
-  const sm = out.melee ? skinMaterial(cos.skin) : null;
+  const sm = out.melee ? wrapMaterial(cos.wrap) : null;
   out.group.traverse((o) => {
     if (!o.isMesh || o.userData.hex === undefined) return;
     if (wm && gunParts.has(o.userData.hex)) o.material = wm;
@@ -359,17 +377,20 @@ export function applyCosmetics(out, cos) {
 
 // Hand box at `hand` + forearm sleeve reaching toward `elbow` (parent-local coordinates).
 // cuff = avatar color band at the wrist.
-export function buildArm(hand, elbow, cuff = P.cuff) {
+export function buildArm(hand, elbow, cuff = P.cuff, thick = false) {
   const arm = new THREE.Group();
-  const h = part(arm, 0.07, 0.085, 0.1, P.skin, 0, 0, 0);
+  // thick: the sleeve is ~0.11 m across on screen (about 2x), the hand is just a short skin-tone cap, and the cuff is a wide band
+  const w = thick ? 0.15 : 0.088;
+  const h = thick ? new THREE.Group() : part(arm, 0.07, 0.085, 0.1, P.skin, 0, 0, 0);
   const dir = new THREE.Vector3().subVectors(elbow, hand);
   const len = dir.length() + 0.12;
   dir.normalize();
   const fore = new THREE.Group();
   fore.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir);
   arm.add(fore);
-  part(fore, 0.088, 0.088, len, P.sleeve, 0, 0, len / 2 + 0.03);
-  part(fore, 0.092, 0.092, 0.014, cuff, 0, 0, 0.075); // thin avatar-color band at the wrist
+  if (thick) { part(fore, w * 0.94, w * 0.94, 0.1, P.skin, 0, 0, 0.03); arm.add(h); } // skin-tone cap, lined up with the arm
+  part(fore, w, w, len, thick ? 0x17181c : P.sleeve, 0, 0, len / 2 + (thick ? 0.07 : 0.03));
+  part(fore, w + 0.012, w + 0.012, thick ? 0.07 : 0.014, cuff, 0, 0, thick ? 0.11 : 0.075); // avatar-color band at the wrist
   arm.position.copy(hand);
   arm.userData.hand = h;
   return arm;

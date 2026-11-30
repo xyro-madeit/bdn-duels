@@ -55,6 +55,7 @@ export class Viewmodel {
     this.def = def;
     if (!this.rigs[def.id]) {
       const gun = buildGun(def, this.cos);
+      if (gun.previewOnly) gun.previewOnly.visible = false; // e.g. the fists' locker model: in first person the arms are the fists
       const rig = new THREE.Group();
       const holder = new THREE.Group();
       holder.scale.setScalar(VM_SCALE);
@@ -70,14 +71,14 @@ export class Viewmodel {
       // hands follow the pose; elbows always hang down and back (camera space) so sleeves come from below
       const toHolder = (v) => v.clone().applyMatrix4(pose.matrix);
       const rh = toHolder(gun.right[0]);
-      const re = gun.pose || !gun.right[1] ? rh.clone().add(new THREE.Vector3(0.17, -0.38, 0.22)) : toHolder(gun.right[1]);
+      const re = gun.pose || !gun.right[1] ? rh.clone().add(gun.thickArms ? new THREE.Vector3(0.32, -0.62, 0.5) : new THREE.Vector3(0.17, -0.38, 0.22)) : toHolder(gun.right[1]);
       const cuff = this.cos && this.cos.cuff;
-      gun.rightArm = buildArm(rh, re, cuff);
+      gun.rightArm = buildArm(rh, re, cuff, gun.thickArms);
       holder.add(gun.rightArm);
       if (gun.left) {
         const lh = toHolder(gun.left[0]);
         const le = gun.pose ? lh.clone().add(new THREE.Vector3(-0.24, -0.34, 0.24)) : toHolder(gun.left[1]);
-        gun.leftArm = buildArm(lh, le, cuff); holder.add(gun.leftArm); gun.leftHome = gun.leftArm.position.clone();
+        gun.leftArm = buildArm(lh, le, cuff, gun.thickArms); holder.add(gun.leftArm); gun.leftHome = gun.leftArm.position.clone();
       }
       gun.rightHome = gun.rightArm.position.clone();
       gun.magHome = gun.mag ? gun.mag.position.clone() : null;
