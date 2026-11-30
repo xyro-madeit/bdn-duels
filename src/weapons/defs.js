@@ -133,7 +133,7 @@ export const WEAPONS = {
   }),
 
   // ---------------- melee (LMB swing; RMB special where listed)
-  fists: melee({ id: 'fists', name: 'Fists', desc: 'Fast jabs.', vm: { hip: [0.0, -0.02, -0.4], adsZ: -0.3, sightY: 0 }, dmg: 18, swing: 0.32, hitAt: 0.45, range: 2.2, arc: 60, inspect: { axis: 'none', turns: 0, height: 0 } }),
+  fists: melee({ id: 'fists', name: 'Fists', desc: 'Fast, heavy jabs.', vm: { hip: [0.0, -0.02, -0.4], adsZ: -0.3, sightY: 0 }, dmg: 35, swing: 0.32, hitAt: 0.45, range: 2.8, arc: 80, inspect: { axis: 'none', turns: 0, height: 0 } }),
   knife: melee({ id: 'knife', vm: { hip: [0.15, -0.17, -0.34], adsZ: -0.3, sightY: 0 },  name: 'Butterfly Knife', desc: 'Balisong. Quick slash, flashy flips.', dmg: 30, swing: 0.4, hitAt: 0.4, range: 2.3, arc: 70, inspect: { axis: 'x', turns: 3, height: 0.5, style: 'balisong', dur: 2.2 } }),
   katana: melee({ id: 'katana', name: 'Katana', desc: 'Fast, long reach.', dmg: 42, swing: 0.55, hitAt: 0.42, range: 2.8, arc: 90, inspect: { axis: 'z', turns: 1, height: 0.55 } }),
   doubleedge: melee({ id: 'doubleedge', name: 'Double-Edge', desc: 'Two-sided blade, heavy swing.', dmg: 52, swing: 0.62, hitAt: 0.45, range: 2.7, arc: 110, inspect: { axis: 'y', turns: 2, height: 0.5 } }),

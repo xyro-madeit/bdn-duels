@@ -183,7 +183,7 @@ kbd { display: inline-block; min-width: 28px; padding: 3px 8px; border: 1px soli
 .abilitybox .t { display: flex; justify-content: space-between; font: 700 15px "Chakra Petch", sans-serif; }
 .abilitybox .t span { color: var(--accent); font-size: 12px; letter-spacing: .12em; }
 .abilitybox p { margin: 6px 0 0; }
-#tab-settings, #tab-controls { place-items: start; }
+#tab-settings, #tab-controls { place-items: start; align-content: start; overflow-y: auto; }
 .settings { display: grid; gap: 16px; padding: 20px 24px; width: min(560px, 100%); }
 .settings label { display: grid; grid-template-columns: 140px 1fr 60px; align-items: center; gap: 14px; font-weight: 600; font-size: 14px; }
 .settings b { font: 700 16px "Chakra Petch", sans-serif; text-align: right; }
@@ -269,10 +269,11 @@ kbd { display: inline-block; min-width: 28px; padding: 3px 8px; border: 1px soli
 /* crosshair styles: cross (dynamic), static, dot, crossdot, circle, tee */
 #xh b, .xhp b { position: absolute; width: 4px; height: 4px; left: -2px; top: -2px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.55); display: none; }
 #xh u, .xhp u { position: absolute; left: 50%; top: 50%; width: calc(var(--gap) * 2 + 4px); height: calc(var(--gap) * 2 + 4px); transform: translate(-50%, -50%); border: 2px solid #fff; border-radius: 50%; box-shadow: 0 0 0 1px rgba(0,0,0,.4), inset 0 0 0 1px rgba(0,0,0,.4); display: none; }
-[data-style="dot"] i { display: none; } [data-style="dot"] b { display: block; }
-[data-style="crossdot"] b { display: block; }
-[data-style="circle"] i { display: none; } [data-style="circle"] u, [data-style="circle"] b { display: block; }
-[data-style="tee"] i:nth-child(3) { display: none; }
+/* the id selector on #xh b / u (display: none) outranks a bare attribute selector, so the style rules carry the id/class too */
+#xh[data-style="dot"] i, .xhp[data-style="dot"] i { display: none; } #xh[data-style="dot"] b, .xhp[data-style="dot"] b { display: block; }
+#xh[data-style="crossdot"] b, .xhp[data-style="crossdot"] b { display: block; }
+#xh[data-style="circle"] i, .xhp[data-style="circle"] i { display: none; } #xh[data-style="circle"] u, #xh[data-style="circle"] b, .xhp[data-style="circle"] u, .xhp[data-style="circle"] b { display: block; }
+#xh[data-style="tee"] i:nth-child(3), .xhp[data-style="tee"] i:nth-child(3) { display: none; }
 .xrow { display: grid; grid-template-columns: 140px 1fr 70px; align-items: center; gap: 12px; padding: 8px 0; }
 .xrow .seg button { text-transform: capitalize; }
 #xhPrev { width: 60px; height: 44px; position: relative; border-radius: 8px; background: #6b8aa6; }

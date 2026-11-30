@@ -136,7 +136,7 @@ export const WRAPS = {
   none: { name: 'Factory', desc: 'Plain finish.', mat: null },
   neon: { name: 'Neon Runner', desc: 'Teal and pink light trails race along the gun.', mat: () => wrapMat('neon', {
     scale: 5, scroll: [0.22, 0.22], rough: 0.35, metal: 0.25,
-    glow: { col: 0xffffff, k: 1.2, pow: 2.6 }, rim: { col: 0x40f0ff, k: 0.35, pow: 3 }, pulse: { speed: 6, amt: 0.25 }, sweep: { col: 0x7ff6ff, k: 0.35, speed: 0.6, width: 0.05 } }) },
+    glow: { col: 0xffffff, k: 1.2, pow: 2.6 }, rim: { col: 0x40f0ff, k: 0.18, pow: 3 }, pulse: { speed: 6, amt: 0.25 }, sweep: { col: 0x7ff6ff, k: 0.35, speed: 0.6, width: 0.05 } }) },
   arctic: { name: 'Arctic Camo', desc: 'Snow-field camo with drifting frost glints.', mat: () => wrapMat('arctic', {
     scale: 4.5, scroll: [0.01, 0.015], rough: 0.6,
     spark: { col: 0xd7efff, k: 2.2, scale: 5, drift: [0.03, 0.05] }, sweep: { col: 0xbfe6ff, k: 0.18, speed: 0.15, width: 0.12 } }) },
@@ -181,7 +181,7 @@ export function drawSwatch(ctx, id, t, size) {
   }
   const scroll = cfg.scroll || [0, 0], rep = 2, cell = size / rep;
   const ox = (((scroll[0] * t) % 1) + 1) % 1 * cell, oy = (((scroll[1] * t) % 1) + 1) % 1 * cell;
-  const paint = () => { for (let y = -1; y < rep; y++) for (let x = -1; x < rep; x++) ctx.drawImage(tile.image, x * cell + ox, y * cell - oy, cell + 1, cell + 1); };
+  const paint = () => { for (let y = -1; y <= rep; y++) for (let x = -1; x <= rep; x++) ctx.drawImage(tile.image, x * cell + ox, y * cell - oy, cell + 1, cell + 1); };
   paint();
   if (cfg.glow) { ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = Math.min(0.55, cfg.glow.k * 0.16 * (1 + Math.sin(t * (cfg.pulse?.speed || 0)) * (cfg.pulse?.amt || 0))); paint(); }
   ctx.globalAlpha = 1;
