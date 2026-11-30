@@ -22,6 +22,7 @@ import { Mover, MOVE } from './physics/move.js';
 import { buildMap } from './world/build.js';
 import { CRATE_YARD } from './world/maps/crateyard.js';
 import { MAPS } from './world/maps/index.js';
+import { LEDGE_LAB } from './world/maps/ledgelab.js';
 import { FPSCamera } from './fps/camera.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { renderThumbs } from './ui/thumbs.js';
@@ -112,7 +113,7 @@ let map = CRATE_YARD;
 let mapGroup = buildMap(scene, world, map);
 // Swap the arena: rebuild geometry + colliders, nav graph, sky and fog for the map's mood.
 function loadMap(id) {
-  const m = MAPS[id] || CRATE_YARD;
+  const m = MAPS[id] || (id === 'ledgelab' ? LEDGE_LAB : null) || CRATE_YARD;
   if (m === map && mapGroup) return;
   scene.remove(mapGroup);
   mapGroup.traverse((o) => { if (o.geometry) o.geometry.dispose(); });
@@ -254,6 +255,7 @@ function falloff(def, t) { const [a, b, k] = def.falloff; return t <= a ? 1 : t 
 
 // ---------- match state
 let match = null;          // current Match (null before the first Play)
+let lab = null;            // Ledge Lab test map state (?lab=ledge)
 let net = null;            // online session: { ch, host, opp, remote, started } (see "online 1v1")
 const nsend = (k, d) => { if (net && net.ch) net.ch.send(k, d); };
 let matchXP = { kills: 0, heads: 0, rounds: 0 };
@@ -686,7 +688,9 @@ function renderModes() {
   $('lmap').querySelectorAll('button').forEach((b) => b.onclick = () => { settings.map = b.dataset.map; applySettings(); sfx.ui(); renderModes(); });
   const rng = MODES[settings.mode].range, onl = MODES[settings.mode].online;
   const mapName = rng ? 'Crate Yard' : settings.map === 'random' ? 'Random map' : MAPS[settings.map].name;
-  $('playSub').textContent = `${MODES[settings.mode].name}${rng || onl ? '' : ' · ' + settings.diff + ' bots'} · ${mapName}`;
+  const labPlay = lab && rng; // in the lab, Practice Range means "enter the lab"; any other pick plays normally
+  $('play').querySelector('span').textContent = labPlay ? 'Enter Ledge Lab' : 'Play';
+  if (labPlay) { $('playSub').textContent = 'Local test map · ledge snap'; } else $('playSub').textContent = `${MODES[settings.mode].name}${rng || onl ? '' : ' · ' + settings.diff + ' bots'} · ${mapName}`;
   $('ldiff').style.visibility = rng || onl ? 'hidden' : 'visible';
   $('lmap').style.visibility = rng ? 'hidden' : 'visible';
 }
@@ -1184,7 +1188,71 @@ $('padAxes').querySelectorAll('button').forEach((b) => b.onclick = () => { PADCF
 addEventListener('gamepadconnected', () => { renderPadCfg(); hud.toast && hud.toast('CONTROLLER CONNECTED'); });
 renderPadCfg();
 
+
+// ---------- Ledge Lab (local test map for ledge snap): open the game with ?lab=ledge
+function onLedgeSnap(rise) {
+  sfx.land(3);
+  if (!lab) return;
+  lab.snaps++; lab.last = rise;
+  hud.toast(`LEDGE SNAP · ${rise.toFixed(2)} m`);
+  renderLab();
+}
+function renderLab() {
+  if (!lab) return;
+  $('labPanel').innerHTML = `<b>LEDGE LAB</b>
+    <div>Ledge snap: <span class="${me.ledgeSnap ? 'on' : 'off'}">${me.ledgeSnap ? 'ON' : 'OFF'}</span> <kbd>L</kbd></div>
+    <div>Forgiveness: <b>${(me.ledgeForgive ?? MOVE.ledgeForgive).toFixed(2)} m</b> <kbd>[</kbd> <kbd>]</kbd></div>
+    <div>Snaps: <b>${lab.snaps}</b>${lab.last ? ` · last lifted ${lab.last.toFixed(2)} m` : ''}</div>
+    <div class="muted">Jump peaks at 1.40 m · <kbd>P</kbd> back to start</div>`;
+}
+function labelSprite(text) {
+  const c = document.createElement('canvas'); c.width = 512; c.height = 96; const g = c.getContext('2d');
+  g.fillStyle = 'rgba(16,18,22,.78)'; g.beginPath(); g.roundRect(4, 8, 504, 80, 18); g.fill();
+  g.fillStyle = '#fff'; g.font = '600 40px Inter, system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, 256, 50);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: true, transparent: true })); sp.scale.set(3.8, 0.71, 1);
+  return sp;
+}
+function enterLabMap() {
+  if (match && !match.mode.range) startMatch('range');
+  loadMap('ledgelab');
+  for (const d of dummies) { d.model.visible = false; d.alive = false; }
+  respawn();
+}
+function enterLab() {
+  enterLabMap();
+  me.ledgeSnap = true; me.ledgeForgive = MOVE.ledgeForgive;
+  lab = { snaps: 0, last: 0, group: new THREE.Group() };
+  for (const [x, y, z, text] of LEDGE_LAB.labels) { const sp = labelSprite(text); sp.position.set(x, y, z); lab.group.add(sp); }
+  scene.add(lab.group);
+  const el = document.createElement('div'); el.id = 'labPanel'; document.body.appendChild(el);
+  // in the lab, Play (and Resume) drop you into the lab instead of starting a match on another map
+  $('play').querySelector('span').textContent = 'Enter Ledge Lab';
+  $('playSub').textContent = 'Local test map · ledge snap';
+  // Play enters the lab only with Practice Range picked; any other mode leaves the lab and plays normally
+  const normalPlay = $('play').onclick, normalResume = $('resume').onclick;
+  $('play').onclick = () => {
+    if (settings.mode !== 'range') { exitLab(); $('play').onclick = normalPlay; $('resume').onclick = normalResume; normalPlay(); return; }
+    if (map.id !== 'ledgelab') enterLabMap(); respawn(); input.lock();
+  };
+  $('resume').onclick = () => { if (lab && map.id !== 'ledgelab') enterLabMap(); input.lock(); };
+  renderLab();
+  addEventListener('keydown', (e) => {
+    if (!lab || listening) return;
+    if (e.code === 'KeyL') { me.ledgeSnap = !me.ledgeSnap; sfx.ui(); renderLab(); hud.toast(me.ledgeSnap ? 'LEDGE SNAP ON' : 'LEDGE SNAP OFF'); }
+    if (e.code === 'BracketRight') { me.ledgeForgive = Math.min(1, +(me.ledgeForgive + 0.05).toFixed(2)); renderLab(); }
+    if (e.code === 'BracketLeft') { me.ledgeForgive = Math.max(0.05, +(me.ledgeForgive - 0.05).toFixed(2)); renderLab(); }
+  });
+}
+
+function exitLab() {
+  if (!lab) return;
+  scene.remove(lab.group); $('labPanel')?.remove();
+  me.ledgeSnap = false; lab = null;
+}
+
 startMatch('range'); // boot into the practice range behind the lobby
+if (new URLSearchParams(location.search).get('lab') === 'ledge') enterLab();
 
 // ---------- loop
 const LOOP = {
@@ -1222,7 +1290,7 @@ const LOOP = {
     // footsteps: one per stride while running on the ground (quiet when crouched, none while sliding)
     if (me.onGround && !me.sliding && me.hSpeed > 2.2) { stepT -= dt * me.hSpeed; if (stepT <= 0) { stepT = 2.6; sfx.step(me.crouched); } } else stepT = 0.4;
     fcam.onEvents(me.events);
-    for (const e of me.events) { if (e.type === 'land') sfx.land(e.v); if (e.type === 'slide') sfx.slide(); }
+    for (const e of me.events) { if (e.type === 'land') sfx.land(e.v); if (e.type === 'slide') sfx.slide(); if (e.type === 'ledge') onLedgeSnap(e.v); }
     if (!floaty && me.events.some((e) => e.type === 'fell')) { if (isRange()) respawn(); else { player.hp = 0; player.alive = false; player.deaths++; onKilled(player, null, null, false); } }
     // scythe dash: damages everything it passes through, once each
     if (dashHits) {
@@ -1237,7 +1305,7 @@ const LOOP = {
     if (pad) { me.launch(pad.launch); me.vel.x *= 1.15; me.vel.z *= 1.15; pad.cool = 0.4; sfx.pad(); fcam.shake(0.006, 0.15); }
     proj.update(dt);
     burnFires(dt);
-    if (isRange()) for (const d of dummies) d.update(dt, me.pos, (dm, n) => dealDamage(dm, n, false, chest(dm), true));
+    if (isRange() && !lab) for (const d of dummies) d.update(dt, me.pos, (dm, n) => dealDamage(dm, n, false, chest(dm), true));
   },
   render(alpha, dt) {
     input.pollPad(dt);

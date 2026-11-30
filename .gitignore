@@ -11,3 +11,5 @@ tools/gun_trials
 tools/blender/review
 BDN-Duels-offline.html
 .claude/
+# local-only: texture sheets exported for editing
+exports/

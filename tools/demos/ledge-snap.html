@@ -1,0 +1,108 @@
+<!doctype html>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ledge snap demo</title>
+<style>
+  :root { color-scheme: light dark; --bg:#0f1318; --fg:#e8edf2; --muted:#93a0ae; --accent:#36d6b0; --warn:#ff6a9c; }
+  @media (prefers-color-scheme: light) { :root { --bg:#f2f4f7; --fg:#14181d; --muted:#5b6673; --accent:#0e9c7e; --warn:#d6336c; } }
+  body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.5 system-ui,sans-serif; padding:16px; }
+  .wrap { max-width:980px; margin:0 auto; display:grid; gap:12px; }
+  h1 { font-size:20px; margin:0; } p { margin:0; color:var(--muted); }
+  canvas { width:100%; height:auto; border-radius:10px; display:block; background:#9ed0f5; }
+  .row { display:flex; flex-wrap:wrap; gap:10px 18px; align-items:center; }
+  button { font:inherit; padding:7px 14px; border-radius:8px; border:1px solid var(--muted); background:transparent; color:var(--fg); cursor:pointer; }
+  button:hover { border-color:var(--accent); color:var(--accent); }
+  label { display:flex; gap:8px; align-items:center; }
+  #out { font:600 14px ui-monospace,monospace; min-height:20px; }
+  .ok { color:var(--accent); } .bad { color:var(--warn); }
+</style>
+<div class="wrap">
+  <h1>Ledge snap</h1>
+  <p>Side view. Jump a little early so you reach the block on the way down, feet just under the top edge: ledge snap lifts you onto it. Turn it off and the same jump fails. Use the replay buttons for exact cases.</p>
+  <canvas id="c" width="960" height="420"></canvas>
+  <div class="row">
+    <label><input type="checkbox" id="snap" checked> Ledge snap</label>
+    <label>Forgiveness <input type="range" id="fg" min="0.1" max="0.8" step="0.05" value="0.4"> <b id="fgv">0.40 m</b></label>
+    <button id="r1">Replay: 0.28 m under the edge</button>
+    <button id="r2">Replay: 0.60 m under the edge</button>
+    <button id="rs">Reset</button>
+  </div>
+  <div id="out"></div>
+  <p>Keys: <b>A / D</b> or arrows to move, <b>Space</b> to jump. Shaded strip = the forgiveness zone under the edge.</p>
+</div>
+<script>
+const cv = document.getElementById('c'), g = cv.getContext('2d');
+const PPM = 62, X0 = 40, GY = 360;              // pixels per metre, screen origin, ground line
+const RUN = 7.4, GRAV = 27, JUMP = 9, W = 0.8, H = 1.8, DT = 1 / 120;  // same numbers as the game
+const P = { x0: 5, x1: 8.5, top: 1.4 };          // the block (solid from the ground up); a full jump peaks at ~1.5 m
+const S = { x: 1, y: 0, vx: 0, vy: 0, grounded: true, trail: [], flash: 0, hit: false, msg: '' };
+const keys = {}, script = { on: false, jumpAt: 0, jumped: false };
+const $ = (id) => document.getElementById(id);
+const snapOn = () => $('snap').checked, forgive = () => +$('fg').value;
+$('fg').oninput = () => ($('fgv').textContent = forgive().toFixed(2) + ' m');
+
+function reset(x = 1) { Object.assign(S, { x, y: 0, vx: 0, vy: 0, grounded: true, trail: [], flash: 0, hit: false, msg: '' }); script.on = false; $('out').textContent = ''; }
+function overlapsX(x) { return x + W / 2 > P.x0 && x - W / 2 < P.x1; }
+
+function step() {
+  let dir = (keys.ArrowRight || keys.KeyD ? 1 : 0) - (keys.ArrowLeft || keys.KeyA ? 1 : 0);
+  if (script.on) { dir = S.grounded && S.y > 0 ? 0 : 1;   // run, jump, then stop once we're standing on the block
+ if (!script.jumped && S.x >= script.jumpAt && S.grounded) { S.vy = JUMP; S.grounded = false; script.jumped = true; } }
+  S.vx = dir * RUN; S.vy -= GRAV * DT;
+  if (S.grounded) { S.vy = 0; if (S.y > 0 && !overlapsX(S.x)) S.grounded = false; }
+
+  // ---- horizontal move: this is where ledge snap happens
+  const nx = S.x + S.vx * DT;
+  if (overlapsX(nx) && S.y < P.top) {                  // we'd be inside the block's side
+    const under = P.top - S.y;                         // how far our feet are below the edge
+    if (snapOn() && under <= forgive() && S.vy > -7) { // close enough to the edge, and not plummeting
+      S.y = P.top; S.vy = 0; S.x = nx; S.grounded = true; S.flash = 0.6;
+      S.msg = `SNAP: feet were ${under.toFixed(2)} m under the edge, lifted onto the block`;
+    } else {
+      S.x = S.vx > 0 ? P.x0 - W / 2 : P.x1 + W / 2;    // otherwise: hit the wall, stop dead
+      if (!S.hit && !S.grounded) { S.hit = true; S.msg = `MISS: feet were ${under.toFixed(2)} m under the edge` + (snapOn() ? ' (more than the forgiveness)' : ' (snap is off)'); }
+    }
+  } else S.x = nx;
+
+  // ---- vertical move
+  if (!S.grounded) {
+    const prev = S.y; S.y += S.vy * DT;
+    if (S.vy <= 0 && overlapsX(S.x) && prev >= P.top - 1e-6 && S.y < P.top) { S.y = P.top; S.vy = 0; S.grounded = true; }
+    else if (S.y <= 0) { S.y = 0; S.vy = 0; S.grounded = true; }
+  }
+  if (S.flash > 0) S.flash -= DT;
+  if (S.trail.length === 0 || (performance.now() | 0) % 3 === 0) S.trail.push([S.x, S.y + H / 2]);
+  if (S.trail.length > 160) S.trail.shift();
+  if (S.msg) $('out').textContent = S.msg, $('out').className = S.msg.startsWith('SNAP') ? 'ok' : 'bad';
+}
+
+const sx = (m) => X0 + m * PPM, sy = (m) => GY - m * PPM;
+function draw() {
+  g.clearRect(0, 0, 960, 420);
+  const sky = g.createLinearGradient(0, 0, 0, GY); sky.addColorStop(0, '#5aa6e0'); sky.addColorStop(1, '#cfe8fa'); g.fillStyle = sky; g.fillRect(0, 0, 960, GY);
+  g.fillStyle = '#c9c4b8'; g.fillRect(0, GY, 960, 60);                                   // ground
+  g.fillStyle = '#e2553b'; g.fillRect(sx(P.x0), sy(P.top), (P.x1 - P.x0) * PPM, P.top * PPM); // block
+  g.fillStyle = 'rgba(255,255,255,.35)'; g.fillRect(sx(P.x0), sy(P.top), (P.x1 - P.x0) * PPM, 4); // lip highlight
+  // forgiveness zone: the strip below the lip where feet get lifted
+  g.fillStyle = 'rgba(54,214,176,.55)'; g.fillRect(sx(P.x0) - 14, sy(P.top), 14, forgive() * PPM);
+  g.fillStyle = '#0b3d33'; g.font = '12px system-ui'; g.fillText(`${forgive().toFixed(2)} m`, sx(P.x0) - 52, sy(P.top - forgive() / 2) + 4);
+  // trail
+  g.fillStyle = 'rgba(20,24,29,.35)'; for (const [x, y] of S.trail) { g.beginPath(); g.arc(sx(x), sy(y), 2.5, 0, 7); g.fill(); }
+  // player
+  g.fillStyle = S.flash > 0 ? '#36d6b0' : '#2b2e33'; g.fillRect(sx(S.x - W / 2), sy(S.y + H), W * PPM, H * PPM);
+  g.fillStyle = '#ff3d7f'; g.fillRect(sx(S.x - W / 2) + 6, sy(S.y + H) + 10, W * PPM - 12, 6);   // visor
+  g.fillStyle = '#fff'; g.fillRect(sx(S.x - W / 2), sy(S.y) - 3, W * PPM, 3);                     // feet line
+  if (S.flash > 0) { g.fillStyle = '#0b3d33'; g.font = '700 22px system-ui'; g.fillText('SNAP!', sx(S.x) - 28, sy(S.y + H) - 10); }
+}
+
+addEventListener('keydown', (e) => { keys[e.code] = true; if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW') { e.preventDefault(); if (S.grounded && !script.on) { S.vy = JUMP; S.grounded = false; } } if (e.code.startsWith('Arrow')) e.preventDefault(); });
+addEventListener('keyup', (e) => (keys[e.code] = false));
+// replay: jump from d metres before the wall so the feet arrive a known distance under the edge
+function replay(d) { reset(0.2); S.msg = ''; script.on = true; script.jumped = false; script.jumpAt = P.x0 - W / 2 - d; }
+$('r1').onclick = () => replay(3.71);  // jumped a touch early: reaches the block on the way down, 0.28 m under the edge
+$('r2').onclick = () => replay(4.15);  // jumped much too early: 0.60 m under the edge
+$('rs').onclick = () => reset();
+
+let acc = 0, last = performance.now();
+(function loop(now) { acc += Math.min(0.05, (now - last) / 1000); last = now; while (acc >= DT) { step(); acc -= DT; } draw(); requestAnimationFrame(loop); })(last);
+window.demo = { S, P, replay, step, reset };   // for testing
+</script>

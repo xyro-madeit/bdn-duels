@@ -13,6 +13,9 @@ export function buildMap(scene, world, map) {
   const col = new THREE.Color();
   // decor blocks render but don't collide (skylines, distant mountains)
   const all = map.blocks.map((b) => [...b, true]).concat((map.decor || []).map((b) => [...b, false]));
+  // mesh maps (made from a model): collide with the sliced boxes, draw the model's own triangles
+  for (const c of map.colliders || []) world.add([c[0], c[1], c[2]], [c[3], c[4], c[5]]);
+  if (map.mesh) group.add(meshFromTris(map));
   for (const [x0, y0, z0, x1, y1, z1, key, solid] of all) {
     if (solid) world.add([x0, y0, z0], [x1, y1, z1]);
     if (key === 'ground') continue;
@@ -23,12 +26,19 @@ export function buildMap(scene, world, map) {
     const colors = new Float32Array(pos.count * 3);
     col.set(map.palette[key] || '#888888');
     const jitter = 0.94 + (Math.abs(Math.sin(x0 * 12.9 + z0 * 78.2 + y0 * 3.7)) * 0.12);
-    const tile = surf === 'container' ? 2.6 : 2;
+    const tile = surf === 'container' ? 2.6 : surf === 'grid' ? GRID_TILE : 2;
+    // grid tiles: every face is split into whole tiles, edge to edge (no cut-off tiles at the edges)
+    const fit = (v, lo, hi) => ((v - lo) / (hi - lo)) * Math.max(1, Math.round((hi - lo) / tile));
     for (let i = 0; i < pos.count; i++) {
       const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
       const nx = Math.abs(nor.getX(i)), ny = Math.abs(nor.getY(i));
+      if (surf === 'grid') {
+        if (ny > 0.5) uv.setXY(i, fit(x, x0, x1), fit(z, z0, z1));
+        else if (nx > 0.5) uv.setXY(i, fit(z, z0, z1), fit(y, y0, y1));
+        else uv.setXY(i, fit(x, x0, x1), fit(y, y0, y1));
+      }
       // box projection: pick the plane facing the normal
-      if (ny > 0.5) uv.setXY(i, x / tile, z / tile);
+      else if (ny > 0.5) uv.setXY(i, x / tile, z / tile);
       else if (nx > 0.5) uv.setXY(i, z / tile, y / tile);
       else uv.setXY(i, x / tile, y / tile);
       let k = jitter;
@@ -46,7 +56,8 @@ export function buildMap(scene, world, map) {
 
   // the void eliminates you only well below the arena (falling a few seconds first)
   world.killY = (map.killY ?? -25) - 30;
-  if (map.noGround) {
+  if (map.noGround || map.mesh) {
+    if (map.mesh) { scene.add(group); return group; }
     // chasm maps: a dim floor far below for depth (not solid; falling past killY eliminates)
     const deep = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.MeshStandardMaterial({ color: 0x3a4048, roughness: 1 }));
     deep.rotation.x = -Math.PI / 2; deep.position.y = world.killY - 12;
@@ -55,10 +66,11 @@ export function buildMap(scene, world, map) {
     return group;
   }
   // ground: big concrete slab with expansion joints every 4 m
-  const gmat = surfaceMaterial('floor');
+  const gmat = surfaceMaterial(map.surfaces && map.surfaces.ground === 'grid' ? 'gridfloor' : 'floor');
   gmat.color.set(map.palette.ground);
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(44, 44), gmat);
-  ground.geometry.attributes.uv.array.forEach((v, i, a) => { a[i] = v * 11; });
+  const gtile = map.surfaces && map.surfaces.ground === 'grid' ? Math.round(44 / GRID_TILE) : 11;
+  ground.geometry.attributes.uv.array.forEach((v, i, a) => { a[i] = v * gtile; });
   ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true;
   group.add(ground);
 
@@ -66,7 +78,63 @@ export function buildMap(scene, world, map) {
   return group;
 }
 
+// A model's triangle soup -> one textured mesh. Triangles are grouped into faces (same plane,
+// touching), and each face gets whole tiles from edge to edge, so no tile is cut off at an edge.
+// Walls get a soft darkening toward the floor (cheap contact shading).
+function meshFromTris(map) {
+  const t = map.mesh, n = t.length / 9;
+  const pos = new Float32Array(t), uv = new Float32Array(n * 6), colors = new Float32Array(n * 9);
+  const col = new THREE.Color(map.palette.wall || '#aeb1c4');
+  const P = (i) => new THREE.Vector3(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]);
+  const normals = [], planes = [];
+  for (let f = 0; f < n; f++) {
+    const a = P(f * 3), b = P(f * 3 + 1), c = P(f * 3 + 2);
+    const nr = new THREE.Vector3().subVectors(b, a).cross(new THREE.Vector3().subVectors(c, a)).normalize();
+    normals.push(nr);
+    planes.push(`${nr.x.toFixed(2)},${nr.y.toFixed(2)},${nr.z.toFixed(2)},${nr.dot(a).toFixed(2)}`);
+  }
+  // union triangles on the same plane that share a vertex
+  const parent = [...Array(n).keys()];
+  const find = (i) => { while (parent[i] !== i) i = parent[i] = parent[parent[i]]; return i; };
+  const seen = new Map();
+  for (let f = 0; f < n; f++) for (let k = 0; k < 3; k++) {
+    const v = (f * 3 + k) * 3, key = `${planes[f]}|${pos[v].toFixed(3)},${pos[v + 1].toFixed(3)},${pos[v + 2].toFixed(3)}`;
+    if (seen.has(key)) parent[find(f)] = find(seen.get(key)); else seen.set(key, f);
+  }
+  const faces = new Map();
+  for (let f = 0; f < n; f++) { const r = find(f); (faces.get(r) || faces.set(r, []).get(r)).push(f); }
+  const up = new THREE.Vector3(0, 1, 0);
+  for (const tris of faces.values()) {
+    const nr = normals[tris[0]];
+    // in-plane axes: u horizontal, v "up the face" (floors and ceilings use world x / z)
+    let tu, tv;
+    if (Math.abs(nr.y) > 0.9) { tu = new THREE.Vector3(1, 0, 0); tv = new THREE.Vector3(0, 0, 1); }
+    else { tu = new THREE.Vector3(nr.z, 0, -nr.x).normalize(); tv = up.clone().addScaledVector(nr, -nr.y).normalize(); }
+    let u0 = Infinity, u1 = -Infinity, v0 = Infinity, v1 = -Infinity;
+    for (const f of tris) for (let k = 0; k < 3; k++) { const p = P(f * 3 + k), u = p.dot(tu), v = p.dot(tv); u0 = Math.min(u0, u); u1 = Math.max(u1, u); v0 = Math.min(v0, v); v1 = Math.max(v1, v); }
+    const nu = Math.max(1, Math.round((u1 - u0) / GRID_TILE)), nv = Math.max(1, Math.round((v1 - v0) / GRID_TILE));
+    const wall = Math.abs(nr.y) < 0.5;
+    for (const f of tris) for (let k = 0; k < 3; k++) {
+      const i = f * 3 + k, p = P(i);
+      uv[i * 2] = ((p.dot(tu) - u0) / Math.max(1e-6, u1 - u0)) * nu;
+      uv[i * 2 + 1] = ((p.dot(tv) - v0) / Math.max(1e-6, v1 - v0)) * nv;
+      const kd = wall ? 0.8 + 0.2 * Math.min(1, p.y / 2.5) : 0.92; // floors a touch darker: they face the sun
+      colors.set([col.r * kd, col.g * kd, col.b * kd], i * 3);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  g.computeVertexNormals();
+  const mesh = new THREE.Mesh(g, surfaceMaterial('grid'));
+  mesh.castShadow = mesh.receiveShadow = true;
+  return mesh;
+}
+
 // ---------- procedural textures (generated once, cached)
+// 'grid': clean video-game tiles (light lavender-grey, thin seams, a small + at every corner)
+const GRID_TILE = 0.75; // metres per tile (rounded per face so every face holds whole tiles)
 const CACHE = {};
 function canvasTex(size, draw, srgb = true) {
   const c = document.createElement('canvas'); c.width = c.height = size;
@@ -82,7 +150,21 @@ function stains(g, s, n) { for (let i = 0; i < n; i++) { const x = Math.random()
 function surfaceMaterial(kind) {
   if (CACHE[kind]) return CACHE[kind].clone();
   let map, rough = 0.85, metal = 0;
-  if (kind === 'concrete' || kind === 'floor') {
+  if (kind === 'grid' || kind === 'gridfloor') {
+    rough = 0.85;
+    // neutral tile: the palette colour tints it. Seams ~86% and the + marks ~74% of the tile brightness,
+    // like the reference sheet. Corners carry a quarter of a + each, so whole tiles meet in a full +.
+    map = canvasTex(256, (g, s) => {
+      g.fillStyle = '#ffffff'; g.fillRect(0, 0, s, s);
+      const gr = g.createLinearGradient(0, 0, 0, s); gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(1, 'rgba(60,62,90,.04)');
+      g.fillStyle = gr; g.fillRect(0, 0, s, s);                      // faint panel shading
+      g.fillStyle = '#dcdce2';                                         // seams (2 px each side -> 4 px when tiled)
+      g.fillRect(0, 0, s, 2); g.fillRect(0, s - 2, s, 2); g.fillRect(0, 0, 2, s); g.fillRect(s - 2, 0, 2, s);
+      g.fillStyle = '#bcbdc8';                                         // chunky + at every corner
+      const arm = 30, th = 8;
+      for (const [cx, cy] of [[0, 0], [s, 0], [0, s], [s, s]]) { g.fillRect(cx - arm, cy - th, arm * 2, th * 2); g.fillRect(cx - th, cy - arm, th * 2, arm * 2); }
+    });
+  } else if (kind === 'concrete' || kind === 'floor') {
     map = canvasTex(256, (g, s) => {
       g.fillStyle = '#d8d8d8'; g.fillRect(0, 0, s, s);
       stains(g, s, 10); noise(g, s, 4000, 0.08); noise(g, s, 1500, 0.08, true);
@@ -110,6 +192,6 @@ function surfaceMaterial(kind) {
     rough = 0.45; metal = 0.8;
     map = canvasTex(256, (g, s) => { g.fillStyle = '#c4c6ca'; g.fillRect(0, 0, s, s); for (let i = 0; i < 300; i++) { g.fillStyle = `rgba(255,255,255,${Math.random() * 0.05})`; g.fillRect(0, Math.random() * s, s, 1); } noise(g, s, 1500, 0.07); stains(g, s, 6); });
   }
-  CACHE[kind] = new THREE.MeshStandardMaterial({ map, vertexColors: kind !== 'floor', roughness: rough, metalness: metal });
+  CACHE[kind] = new THREE.MeshStandardMaterial({ map, vertexColors: kind !== 'floor' && kind !== 'gridfloor', roughness: rough, metalness: metal });
   return CACHE[kind].clone();
 }

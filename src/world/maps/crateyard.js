@@ -5,11 +5,12 @@
 export const CRATE_YARD = {
   id: 'crateyard',
   name: 'Crate Yard',
-  // bright arena palette: clean concrete, red-orange and blue containers, yellow crates
+  // smooth video-game look: lavender-grey grid tiles, with bright red-orange, yellow and blue cover
   palette: {
-    ground: '#bdb8ac', wall: '#ebe6db', trim: '#c4bdae',
+    ground: '#787b90', wall: '#7f8297', trim: '#6e7186',
     a: '#e2553b', b: '#f2b33d', c: '#2f7fd6', d: '#8d96a0',
   },
+  surfaces: { ground: 'grid', wall: 'grid', trim: 'grid', a: 'grid', b: 'grid', c: 'grid', d: 'grid' },
   env: { sky: ['#2f8fe8', '#7fc0f5', '#e6f4ff'], fog: 0xd6ecfb, fogNear: 60, fogFar: 180, sun: 3.6 },
   spawns: [{ x: -16, z: 0, yaw: -Math.PI / 2 }, { x: 16, z: 0, yaw: Math.PI / 2 }],
   // team sides (yaw faces the middle); FFA points spread around the yard

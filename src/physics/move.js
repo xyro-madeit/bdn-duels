@@ -12,6 +12,7 @@ export const MOVE = {
   maxSpeed: 16,
   bhopWindow: 0.08, bhopLoss: 0.02,
   stepUp: 0.55,
+  ledgeForgive: 0.4, ledgeMaxFall: 7,             // ledge snap: lift onto a ledge your feet just missed (airborne)
   radius: 0.4, hStand: 1.8, hCrouch: 1.1,
 };
 
@@ -99,7 +100,7 @@ export class Mover {
       this.sliding = true;
       this.crouchBuf = 0;
       this.slideT = M.slideTime;
-      this.slideDir.set(this.vel.x / hs, 0, this.vel.z / hs);
+      this.slideDir.set(-s, 0, -co); // slides always go where you look, never sideways
       this.slideSpeed = this.slideStart = Math.min(M.maxSpeed, Math.max(hs, M.slideBoost));
       this.events.push({ type: 'slide', v: this.slideSpeed });
     }
@@ -121,9 +122,10 @@ export class Mover {
         const p = 1 - Math.max(0, this.slideT - dt) / M.slideTime;
         const k = 1 - Math.pow(1 - p, M.slideCurve);
         this.slideSpeed = M.crouch + (this.slideStart - M.crouch) * (1 - k);
-        if (wl > 0) {
-          const cross = this.slideDir.x * wz - this.slideDir.z * wx;
-          const ang = Math.max(-M.slideTurn * dt, Math.min(M.slideTurn * dt, Math.atan2(cross, this.slideDir.x * wx + this.slideDir.z * wz)));
+        { // steer by turning the camera (strafe keys don't push a slide sideways)
+          const tx = -s, tz = -co;
+          const cross = this.slideDir.x * tz - this.slideDir.z * tx;
+          const ang = Math.max(-M.slideTurn * dt, Math.min(M.slideTurn * dt, Math.atan2(cross, this.slideDir.x * tx + this.slideDir.z * tz)));
           const ca = Math.cos(ang), sa = Math.sin(ang);
           const nx = this.slideDir.x * ca - this.slideDir.z * sa, nz = this.slideDir.x * sa + this.slideDir.z * ca;
           this.slideDir.set(nx, 0, nz);
@@ -255,6 +257,7 @@ export class Mover {
       p.x += v.x * sdt;
       for (const b of boxes) if (this.overlaps(b)) {
         if (allowStep && this.tryStep(b, boxes)) continue;
+        if (!allowStep && this.ledgeSnap && this.tryLedge(b, boxes)) continue;
         p.x = v.x > 0 ? b.min[0] - this.r - EPS : b.max[0] + this.r + EPS;
         v.x = 0;
       }
@@ -262,6 +265,7 @@ export class Mover {
       p.z += v.z * sdt;
       for (const b of boxes) if (this.overlaps(b)) {
         if (allowStep && this.tryStep(b, boxes)) continue;
+        if (!allowStep && this.ledgeSnap && this.tryLedge(b, boxes)) continue;
         p.z = v.z > 0 ? b.min[2] - this.r - EPS : b.max[2] + this.r + EPS;
         v.z = 0;
       }
@@ -272,6 +276,19 @@ export class Mover {
         else { p.y = b.min[1] - this.h - EPS; v.y = 0; }
       }
     }
+  }
+
+  // Ledge snap (airborne): you hit the side of a block with your feet only a little under its top
+  // edge and you're not plummeting, so we lift you onto it and keep your sideways speed.
+  tryLedge(b, boxes) {
+    const rise = b.max[1] - this.pos.y;
+    if (rise <= 0 || rise > (this.ledgeForgive ?? MOVE.ledgeForgive) || this.vel.y < -MOVE.ledgeMaxFall) return false;
+    if (!this.free(boxes, b.max[1] + EPS, this.h)) return false;
+    this.pos.y = b.max[1] + EPS;
+    this.vel.y = Math.max(0, this.vel.y * 0.3);
+    this.stepOffset += rise;
+    this.events.push({ type: 'ledge', v: rise });
+    return true;
   }
 
   tryStep(b, boxes) {

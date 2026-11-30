@@ -10,10 +10,11 @@ html = re.sub(r'<link rel="stylesheet"[^>]*href="([^"]+)"[^>]*>', lambda m: '<st
 # drop modulepreload hints, inline the entry script
 html = re.sub(r'<link rel="modulepreload"[^>]*>', '', html)
 sfx = {os.path.basename(f): 'data:audio/mpeg;base64,' + base64.b64encode(open(f, 'rb').read()).decode() for f in glob.glob(os.path.join(D, 'sfx', '*.mp3'))}
+wraps = 'data:image/webp;base64,' + base64.b64encode(open(os.path.join(D, 'textures', 'wraps.webp'), 'rb').read()).decode()
 models = {os.path.basename(f)[:-4]: 'data:model/gltf-binary;base64,' + base64.b64encode(open(f, 'rb').read()).decode() for f in glob.glob(os.path.join(D, 'models', '*.glb'))}
 def script(m):
     js = asset(m.group(1)).replace('</script', '<\\/script')
-    return ('<script>window.__BDN_SFX=' + json.dumps(sfx) + ';window.__BDN_MODELS=' + json.dumps(models) + '</script>'
+    return ('<script>window.__BDN_SFX=' + json.dumps(sfx) + ';window.__BDN_MODELS=' + json.dumps(models) + ';window.__BDN_WRAPS=' + json.dumps(wraps) + '</script>'
             '<script type="module">' + js + '</script>')
 html = re.sub(r'<script type="module" crossorigin src="([^"]+)"></script>', script, html)
 logo = 'data:image/svg+xml;base64,' + base64.b64encode(open(os.path.join(D, 'logo.svg'), 'rb').read()).decode()
