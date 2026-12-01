@@ -492,31 +492,79 @@ def hornet():
     marker('left_hand', (-0.03, -0.08, -0.02))
     return {}
 
-def boomer():
-    """Hand cannon: massive single barrel with a bell muzzle, break-open frame, loaded iron ball."""
-    m = K.std_mats(furniture='#3a2618', accent='#8a6a3a')
-    brass = K.material('M_Accent', '#b08d57', 1.0, 0.3)
-    b = cyl('barrel', 0.042, 0.24, (0, 0.045, -0.15), m['steel'], segs=40, bevel=0.002)
-    cut(b, cutter_cyl('bore', 0.03, 0.4, (0, 0.045, -0.15), axis='z', segs=32))
-    bell = cyl('bell', 0.05, 0.03, (0, 0.045, -0.275), brass, segs=40, r2=0.054)
-    cut(bell, cutter_cyl('bell_bore', 0.031, 0.1, (0, 0.045, -0.275), axis='z', segs=32))
-    for k, zz in enumerate((-0.07, -0.18)):
-        cyl(f'band{k}', 0.046, 0.016, (0, 0.045, zz), brass, segs=40)
-    prism('frame', [(0.06, 0.07), (0.06, -0.005), (0.02, -0.02), (-0.04, -0.015), (-0.04, 0.07)], 0.05, m['body'], bevel=0.003, seg=2)
-    cyl('hinge', 0.012, 0.06, (0, 0.0, -0.035), m['steel'], axis='x', segs=16)
-    prism('hammer', [(0.06, 0.06), (0.08, 0.085), (0.088, 0.08), (0.072, 0.05)], 0.012, m['steel'], bevel=0.001)
-    box('tguard', (0.014, 0.006, 0.055), (0, -0.042, 0.005), brass, 0.002)
-    prism('trigger', [(0.0, -0.018), (-0.006, -0.03), (0.0, -0.04), (0.005, -0.038), (0.002, -0.028), (0.006, -0.018)], 0.006, m['steel'], bevel=0.0005)
-    prism('grip', [(0.06, -0.005), (0.03, -0.02), (0.035, -0.07), (0.05, -0.125), (0.085, -0.13), (0.098, -0.11), (0.078, -0.03), (0.07, -0.005)], 0.04, m['furn'], bevel=0.004, seg=3)
-    box('sight_rear', (0.024, 0.012, 0.012), (0, 0.093, -0.045), m['steel'], 0.001)
-    box('sight_front', (0.006, 0.012, 0.012), (0, 0.093, -0.255), brass, 0.001)
-    g = group('ball', at=(0, 0.045, -0.262))
+def lathe(name, prof, mat, y=0.0, segs=40, parent=None, shell=False):
+    """Solid of revolution about the barrel axis. prof = [(z, radius), ...] from the rear to the front
+    (game z, radius 0 allowed at the ends = a point). Smooth shaded, capped by the profile itself."""
     import bmesh as _bm
-    bm = _bm.new(); _bm.ops.create_uvsphere(bm, u_segments=24, v_segments=16, radius=0.027)
-    _bm.ops.translate(bm, vec=K.B(0, 0.045, -0.262), verts=bm.verts)
-    ball = K._link('ball_mesh', bm, K.material('M_Iron', '#2a2c2f', 0.9, 0.45)); K.smooth(ball); reparent([ball], g)
-    marker('muzzle', (0, 0.045, -0.29))
-    marker('left_hand', (-0.03, -0.075, 0.02))
+    bm = _bm.new(); rings = []
+    for z, r in prof:
+        if r <= 1e-6:
+            rings.append([bm.verts.new(K.B(0, y, z))])
+        else:
+            rings.append([bm.verts.new(K.B(r * math.cos(2 * PI * i / segs), y + r * math.sin(2 * PI * i / segs), z)) for i in range(segs)])
+    pairs = list(zip(rings, rings[1:])) + ([(rings[-1], rings[0])] if shell else [])
+    for a, b in pairs:
+        for i in range(segs):
+            j = (i + 1) % segs
+            q = [a[i] if len(a) > 1 else a[0], a[j] if len(a) > 1 else a[0], b[j] if len(b) > 1 else b[0], b[i] if len(b) > 1 else b[0]]
+            vs = list(dict.fromkeys(q))
+            if len(vs) >= 3: bm.faces.new(vs)
+    for ring in ([] if shell else (rings[0], rings[-1])):  # flat caps where the profile doesn't close to a point
+        if len(ring) > 1: bm.faces.new(ring)
+    _bm.ops.recalc_face_normals(bm, faces=bm.faces)
+    ob = K._link(name, bm, mat, parent)
+    return K.finish(ob, 0.0, 1, wn=False)
+
+def rpg():
+    """RPG-7 silhouette: long dark launcher with wood grips (pistol grip, angled foregrip, wooden rear shield),
+    flip-up sights, and a big green teardrop warhead (group 'ball', hidden by the game while the tube is empty)."""
+    m = K.std_mats()
+    dark = K.material('M_Body', '#2c2f36', 0.6, 0.45)                         # dark blued steel launcher
+    wood = K.material('M_Furniture', '#9a4e22', 0.0, 0.5, coat=0.3)           # orange-brown wood (wraps repaint it)
+    warhead = K.material('M_Accent', '#2f7122', 0.15, 0.48)                   # bright green warhead (wraps repaint it)
+    Y = 0.055; R = 0.046; RB = 0.037                                          # tube axis height, outer + bore radius
+    TF = -0.56                                                                # front end of the launcher tube
+    TL = 0.12 - TF; TC = (0.12 + TF) / 2                                      # tube length + centre
+    DZ = TF - (-0.28)                                                         # how far the warhead sits ahead of the old short tube
+    # --- launcher tube + rear wood shield + small blast flare
+    tube_ = cyl('tube', R, TL, (0, Y, TC), dark, segs=32, bevel=0.0012)
+    cut(tube_, cutter_cyl('tube_bore', RB, TL + 0.1, (0, Y, TC), axis='z', segs=28))
+    sh = cyl('rear_shield', R + 0.0085, 0.055, (0, Y, 0.0975), wood, segs=32, bevel=0.003, seg=2)
+    cut(sh, cutter_cyl('rear_shield_bore', 0.0385, 0.2, (0, Y, 0.0975), axis='z', segs=28))
+    lathe('venturi', [(0.165, 0.0615), (0.14, 0.0545), (0.125, 0.047), (0.12, 0.0455),
+                      (0.12, 0.037), (0.13, 0.04), (0.15, 0.05), (0.165, 0.056)], dark, y=Y, segs=32, shell=True)
+    cyl('ven_lip', 0.0645, 0.02, (0, Y, 0.163), m['steel'], segs=32, bevel=0.0012)
+    cut(K.bpy.data.objects['ven_lip'], cutter_cyl('ven_lip_bore', 0.0575, 0.05, (0, Y, 0.163), axis='z', segs=28))
+    for k, zz in enumerate((0.067, TF * 0.42, TF * 0.78)):                     # clamp bands: rear, mid, front
+        cyl(f'band{k}', R + 0.0075, 0.012, (0, Y, zz), m['steel'], segs=32, bevel=0.001)
+        cut(K.bpy.data.objects[f'band{k}'], cutter_cyl(f'band{k}_bore', 0.0385, 0.05, (0, Y, zz), axis='z', segs=28))
+    cyl('ring_front', R + 0.0055, 0.014, (0, Y, TF + 0.005), m['steel'], segs=32, bevel=0.001)   # muzzle ring
+    cut(K.bpy.data.objects['ring_front'], cutter_cyl('ring_front_bore', 0.0385, 0.05, (0, Y, TF + 0.005), axis='z', segs=28))
+    # --- trigger housing, pistol grip, angled foregrip (mid-tube)
+    box('housing', (0.036, 0.03, 0.15), (0, 0.004, -0.01), dark, 0.003, seg=2)
+    prism('grip', [(-0.006, 0.012), (0.052, 0.012), (0.068, -0.03), (0.078, -0.07), (0.076, -0.112), (0.068, -0.126), (0.03, -0.126), (0.016, -0.108), (0.004, -0.06), (-0.008, -0.022)], 0.04, wood, bevel=0.005, seg=3)
+    box('grip_cap', (0.044, 0.008, 0.05), (0, -0.126, 0.049), m['steel'], 0.002)
+    FZ = -0.14                                                                # foregrip sits this much further forward than before
+    prism('foregrip', [(z + FZ, y) for z, y in [(-0.098, 0.016), (-0.158, 0.016), (-0.2, -0.045), (-0.222, -0.09), (-0.214, -0.108), (-0.18, -0.108), (-0.15, -0.07), (-0.115, -0.025)]], 0.036, wood, bevel=0.005, seg=3)
+    prism('trigger_guard', [(-0.06, 0.0), (-0.065, -0.03), (-0.045, -0.052), (0.01, -0.05), (0.014, -0.044), (-0.04, -0.044), (-0.055, -0.028), (-0.052, 0.0)], 0.008, m['steel'], bevel=0.0008)
+    prism('trigger', [(-0.026, -0.005), (-0.034, -0.026), (-0.028, -0.042), (-0.02, -0.04), (-0.022, -0.026), (-0.014, -0.005)], 0.007, m['bright'], bevel=0.0005)
+    box('safety', (0.008, 0.01, 0.026), (-0.0215, 0.02, 0.03), m['steel'], 0.002)
+    # --- tall flip-up sights: the line of sight is H = 0.142 (defs.js vm.sightY), above the warhead and flare
+    H = 0.142; top = Y + R
+    box('sight_base', (0.022, 0.008, 0.05), (0, top + 0.002, 0.035), dark, 0.002)
+    leaf = box('sight_leaf', (0.03, H + 0.007 - top, 0.007), (0, (top + H + 0.007) / 2, 0.035), dark, 0.0015)
+    cut(leaf, cutter_box('sight_notch', (0.0055, 0.014, 0.03), (0, H + 0.007, 0.035)))
+    box('front_base', (0.018, 0.012, 0.03), (0, top + 0.004, TF + 0.045), dark, 0.002)
+    box('front_post', (0.0036, H - top, 0.0055), (0, (top + H) / 2, TF + 0.045), m['steel'], 0.0004)
+    # --- warhead (animated group 'ball'): booster stem into the tube, then the big teardrop
+    g = group('ball', at=(0, Y, -0.5 + DZ))
+    base = [(-0.285, 0.021), (-0.30, 0.024), (-0.33, 0.034), (-0.36, 0.052), (-0.39, 0.065), (-0.43, 0.073), (-0.47, 0.0765),
+            (-0.52, 0.075), (-0.57, 0.068), (-0.62, 0.057), (-0.67, 0.043), (-0.71, 0.034), (-0.745, 0.024), (-0.768, 0.014), (-0.783, 0.006), (-0.788, 0.0)]
+    rk = lathe('warhead', [(z + DZ, r) for z, r in base], warhead, y=Y, segs=40)
+    st = lathe('stem', [(TF + 0.08, 0.0185), (-0.29 + DZ, 0.0185)], m['steel'], y=Y, segs=24)
+    reparent([rk, st], g)
+    marker('muzzle', (0, Y, -0.76 + DZ))
+    marker('left_hand', (-0.035, -0.075, -0.19 + FZ))
     return {}
 
 def signal():
@@ -748,7 +796,7 @@ def axe():
 
 BUILD = {'striker': striker, 'triburst': triburst, 'wasp': wasp, 'breacher': breacher, 'twinfang': twinfang,
          'longshot': longshot, 'quill': quill, 'buzzsaw': buzzsaw,
-         'sidekick': sidekick, 'judge': judge, 'glasscannon': glasscannon, 'hornet': hornet, 'boomer': boomer, 'signal': signal,
+         'sidekick': sidekick, 'judge': judge, 'glasscannon': glasscannon, 'hornet': hornet, 'rpg': rpg, 'signal': signal,
          'knife': knife, 'karambit': karambit, 'rapier': rapier, 'bat': bat, 'shard': shard, 'katana': katana,
          'doubleedge': doubleedge, 'scythe': scythe, 'hammer': hammer, 'axe': axe}
 

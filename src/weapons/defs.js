@@ -88,7 +88,7 @@ export const WEAPONS = {
     dmg: 70, head: 1, rate: 0.9, mag: 1, reserve: 8, reload: 2.4, reloadEmpty: 2.4, autoReload: true,
     proj: { speed: 42, gravity: 1.5, model: 'rocket', splash: { r: 3.4, dmg: 70, kb: 15 } }, spreadHip: 0.5, spreadAds: 0, bloomPer: 0, adsZoom: 1.2, adsTime: 0.3,
     recoil: { up: [4.0], side: 0.3, recover: 9 }, kick: 0.1, kickRot: 0.26, shake: 0.02, equip: 0.55,
-    vm: { hip: [0.17, -0.17, -0.46], adsZ: -0.2, sightY: 0.1 },
+    vm: { hip: [0.17, -0.17, -0.46], adsZ: -0.36, sightY: 0.142 },
     inspect: { axis: 'z', turns: 1, height: 0.3 },
   }),
   glasscannon: gun({
