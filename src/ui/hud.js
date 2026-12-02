@@ -29,7 +29,7 @@ export class Hud {
     this.hm = root.querySelector('#hm');
     this.killx = root.querySelector('#killx');
     this.dmgs = root.querySelector('#dmgs');
-    this.nums = [];
+    this.nums = []; this.clock = 0;
     this.hmT = 0; this.killT = 0; this.toastT = 0;
     this.slotKey = '';
     this.v = new THREE.Vector3();
@@ -42,12 +42,21 @@ export class Hud {
     if (kill) { this.killx.style.opacity = 1; this.killx.style.transform = 'translate(-50%,-50%) scale(1.25)'; this.killT = 0.5; }
   }
 
-  number(worldPos, n, head) {
+  // Damage numbers. Hits on the same target close together stack into one counter (17, 34, 51 ...) that keeps
+  // growing until the gap is too long. Bigger totals draw bigger (17 = normal, 100 = 1.2x); crits and backstabs are red.
+  number(worldPos, n, crit, key) {
+    const e = key && this.nums.find((x) => x.key === key && this.clock - x.last < 0.75);
+    if (e) { e.total += n; e.crit = e.crit || !!crit; e.last = this.clock; e.t = 0; e.p.copy(worldPos); this.paintNum(e); return; }
     const el = document.createElement('div');
-    el.className = 'dn' + (head ? ' h' : '');
-    el.textContent = Math.round(n);
     this.dmgs.appendChild(el);
-    this.nums.push({ el, p: worldPos.clone(), t: 0, dx: (Math.random() - 0.5) * 30 });
+    const o = { el, key, p: worldPos.clone(), t: 0, dx: (Math.random() - 0.5) * 30, total: n, crit: !!crit, last: this.clock, size: 1 };
+    this.paintNum(o);
+    this.nums.push(o);
+  }
+  paintNum(o) {
+    o.el.className = 'dn' + (o.crit ? ' h' : '');
+    o.el.textContent = Math.round(o.total);
+    o.size = 1 + 0.2 * Math.min(1.5, Math.max(0, (o.total - 17) / 83));
   }
 
   // full white-out that holds, then fades (k = 0..1 strength)
@@ -133,6 +142,7 @@ export class Hud {
   toast(text) { const t = this.root.querySelector('#toast'); t.textContent = text; t.style.opacity = 1; this.toastT = 1.4; }
 
   update(dt, ws, camera) {
+    this.clock += dt;
     // crosshair: arms sit at the actual spread radius in pixels
     const d = ws.def;
     const vf = THREE.MathUtils.degToRad(camera.fov) / 2;
@@ -165,7 +175,7 @@ export class Hud {
       const v = this.v.copy(n.p).project(camera);
       if (v.z > 1 || n.t > 0.8) { n.el.remove(); this.nums.splice(i, 1); continue; }
       const k = n.t / 0.8;
-      n.el.style.transform = `translate(${(v.x * 0.5 + 0.5) * innerWidth + n.dx * k}px, ${(-v.y * 0.5 + 0.5) * innerHeight - 40 * k}px) translate(-50%,-50%) scale(${k < 0.12 ? 1.4 - k * 3 : 1})`;
+      n.el.style.transform = `translate(${(v.x * 0.5 + 0.5) * innerWidth + n.dx * k}px, ${(-v.y * 0.5 + 0.5) * innerHeight - 40 * k}px) translate(-50%,-50%) scale(${(k < 0.12 ? 1.4 - k * 3 : 1) * n.size})`;
       n.el.style.opacity = k < 0.7 ? 1 : 1 - (k - 0.7) / 0.3;
     }
 
@@ -191,8 +201,9 @@ export class Hud {
     } else {
       magEl.textContent = '×' + s.charges; magEl.className = s.charges === 0 ? 'empty' : '';
       resEl.textContent = ws.state === 'cook' ? `fuse ${Math.max(0, d.fuse - ws.cookT).toFixed(1)}s` : '';
-      rb.style.opacity = s.charges < d.charges ? 1 : 0;
-      rb.firstElementChild.style.width = (s.recharge / d.recharge) * 100 + '%';
+      const rch = Math.min(d.recharge, ws.cdCap);
+      rb.style.opacity = s.charges < d.charges && isFinite(rch) ? 1 : 0;
+      rb.firstElementChild.style.width = (s.recharge / rch) * 100 + '%';
     }
 
     // ability (E) readout
@@ -201,7 +212,7 @@ export class Hud {
       ab.style.display = '';
       ab.querySelector('.n').textContent = d.ability.name;
       const cd = s.abilityCd;
-      ab.querySelector('.cd').textContent = cd > 0 ? Math.ceil(cd) + 's' : d.ability.passive ? '—' : (this.label ? this.label('ability') : 'E');
+      ab.querySelector('.cd').textContent = cd > 0 ? Math.ceil(cd) + 's' : d.ability.passive ? '—' : d.rmbAbility ? 'RMB' : (this.label ? this.label('ability') : 'E');
       ab.classList.toggle('wait', cd > 0);
     } else ab.style.display = 'none';
 

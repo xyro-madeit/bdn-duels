@@ -13,6 +13,7 @@ const _f = new THREE.Vector3(), _r = new THREE.Vector3(), _u = new THREE.Vector3
 export class WeaponSystem {
   constructor(loadout, hooks = {}) {
     this.hooks = hooks;
+    this.cdCap = Infinity; // longest an ability cooldown / utility recharge can be (1 s in the Practice Range)
     this.openLock = 0; // counts down from OPEN_LOCK when a round goes live
     this.setLoadout(loadout);
   }
@@ -30,6 +31,7 @@ export class WeaponSystem {
     // ability state: timed buffs + one-shot modifiers
     this.buffs = { overclock: 0, steady: 0, noAmmo: 0, dmg: 0, deflect: 0 };
     this.nextSlug = false; this.nextMark = false; this.fanLeft = 0;
+    this.axeAway = 0; this._adsPrev = false; // the axe is out as a boomerang while axeAway > 0
     this.setState('equip', this.def.equip);
   }
 
@@ -63,7 +65,7 @@ export class WeaponSystem {
     if (s.abilityCd > 0 || !(this.state === 'ready' || this.state === 'inspect' || (this.isGun && this.state === 'reload'))) {
       this.hooks.onAbilityDenied && this.hooks.onAbilityDenied(d); return false;
     }
-    s.abilityCd = a.cd;
+    s.abilityCd = Math.min(a.cd, this.cdCap); // cdCap is 1 s in the Practice Range
     const B = this.buffs;
     switch (a.key) {
       case 'overclock': B.overclock = a.dur; break;
@@ -77,7 +79,7 @@ export class WeaponSystem {
       case 'blastjump': s.mag = Math.max(0, s.mag - 2); this.hooks.onFireFx && this.hooks.onFireFx(d); break;
     }
     if (d.kind === 'melee') {
-      const dur = { lunge: 0.22, reaper: 0.32, uppercut: 0.42, whirl: 0.5, slam: 0.45, axethrow: 0.35, deflect: 0.8, homerun: 0.55 }[a.key] || 0.4;
+      const dur = { lunge: 0.22, reaper: 0.32, uppercut: 0.42, whirl: 0.5, slam: 0.45, axethrow: 0.22, deflect: 0.8, homerun: 0.55 }[a.key] || 0.4;
       this.setState('ability', dur);
     }
     this.hooks.onAbility && this.hooks.onAbility({ def: d, a });
@@ -101,11 +103,14 @@ export class WeaponSystem {
     for (const s of this.slots) s.abilityCd = Math.max(0, s.abilityCd - dt);
     for (const k in this.buffs) this.buffs[k] = Math.max(0, this.buffs[k] - dt);
     if (c.abilityPressed) this.tryAbility();
+    // weapons with a right-click ability (Katana deflect): fire it on the press, not while held
+    const adsEdge = !!c.adsHeld && !this._adsPrev; this._adsPrev = !!c.adsHeld;
+    if (adsEdge && this.def.rmbAbility) this.tryAbility();
 
     // utility recharge happens in the background for every utility slot
     for (const s of this.slots) if (s.def.kind === 'util' && !s.gone && s.charges < s.def.charges) {
       s.recharge += dt;
-      if (s.recharge >= s.def.recharge) { s.recharge = 0; s.charges++; }
+      if (s.recharge >= Math.min(s.def.recharge, this.cdCap)) { s.recharge = 0; s.charges++; }
     }
 
     // switching
@@ -120,7 +125,7 @@ export class WeaponSystem {
     // out of ammo (or charges): the item leaves your inventory until you respawn
     const cs = this.slot;
     const dry = this.isGun ? cs.mag <= 0 && cs.reserve <= 0 && this.buffs.noAmmo <= 0 && this.state !== 'reload' && this.fanLeft <= 0
-      : this.def.kind === 'util' && cs.charges <= 0 && this.state !== 'throw' && this.state !== 'cook';
+      : this.def.kind === 'util' && cs.charges <= 0 && this.state !== 'throw' && this.state !== 'cook' && this.cdCap === Infinity; // (the range refills utilities instead)
     if (dry && !cs.gone) {
       cs.gone = true;
       const nxt = this.firstAvail();
@@ -140,6 +145,7 @@ export class WeaponSystem {
     mover.speedMul = d.moveMul ?? 1;
     mover.jumpMul = d.jumpMul ?? 1;
     mover.extraJumps = d.doubleJump ? 1 : 0;
+    mover.slideBoostMul = d.slideBoost ?? 1;
 
     if (d.kind === 'melee') this.tickMelee(dt, c, mover);
     else if (d.kind === 'util') this.tickUtil(dt, c, mover);

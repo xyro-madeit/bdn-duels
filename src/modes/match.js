@@ -1,13 +1,13 @@
 // Match rules for offline modes. Owns state (countdown -> live -> roundEnd -> ... -> over),
 // scores, spawns and respawns. The game supplies the actors and reacts to events.
 export const MODES = {
-  range: { id: 'range', name: 'Practice Range', desc: 'Dummies and free time to test weapons.', range: true },
-  duel: { id: 'duel', name: 'Duel 1v1', desc: 'You vs one bot. First to 5 rounds.', teams: [1, 1], goal: 5, rounds: true },
-  '2v2': { id: '2v2', name: '2v2', desc: 'You + a bot vs two bots. First to 5 rounds.', teams: [2, 2], goal: 5, rounds: true },
-  '1v1v1': { id: '1v1v1', name: '1v1v1', desc: 'You and two bots, every one for themselves. Last one standing wins the round. First to 5 rounds.', teams: [1, 1, 1], goal: 5, rounds: true, spread: true },
-  '3v3': { id: '3v3', name: '3v3', desc: 'Your squad vs theirs. First to 5 rounds.', teams: [3, 3], goal: 5, rounds: true },
-  online: { id: 'online', name: 'Online 1v1', desc: 'A real opponent over the internet. First to 5 rounds.', teams: [1, 1], goal: 5, rounds: true, online: true },
-  ffa: { id: 'ffa', name: 'Free-for-All', desc: '6 players, respawns. First to 15 eliminations.', ffa: 6, goal: 15, respawn: 3 },
+  range: { id: 'range', name: 'Practice Range', desc: 'Test weapons on dummies.', range: true },
+  duel: { id: 'duel', name: 'Duel 1v1', desc: 'You vs 1 bot.', teams: [1, 1], goal: 5, rounds: true },
+  '2v2': { id: '2v2', name: '2v2', desc: 'You + a bot vs 2 bots.', teams: [2, 2], goal: 5, rounds: true },
+  '1v1v1': { id: '1v1v1', name: '1v1v1', desc: 'You vs 2 other bots, FFA.', teams: [1, 1, 1], goal: 5, rounds: true, spread: true },
+  '3v3': { id: '3v3', name: '3v3', desc: 'Your team vs theirs.', teams: [3, 3], goal: 5, rounds: true },
+  online: { id: 'online', name: 'Online 1v1', desc: 'You vs a real opponent.', teams: [1, 1], goal: 5, rounds: true, online: true },
+  ffa: { id: 'ffa', name: 'Free-for-All', desc: 'You vs 5 bots. First to 15 eliminations wins.', ffa: 6, goal: 15, respawn: 3 },
 };
 
 const COUNTDOWN = 3, ROUND_END = 4;

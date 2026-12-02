@@ -9,7 +9,7 @@ import { drawSwatch } from '../progression/wraps.js';
 // Hover a card and that square becomes a 3D preview: a weapon spins one full turn wearing it, then
 // the next weapon swaps in (rifle, revolver, shotgun, SMG, blades...) to show the variety. Unhover
 // and the card goes back to the image. One shared offscreen renderer; only the hovered card renders 3D.
-const SHOW = ['striker', 'judge', 'breacher', 'wasp', 'katana', 'longshot', 'scythe', 'hornet', 'karambit'];
+const SHOW = ['striker', 'judge', 'breacher', 'wasp', 'katana', 'longshot', 'scythe', 'hornet', 'knife'];
 const TURN = 2.4; // seconds per weapon (one full 360 degree spin)
 const SIZE = 256;
 

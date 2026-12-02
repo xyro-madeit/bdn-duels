@@ -187,3 +187,28 @@ body.flow #hud { visibility: hidden; }
 #lockBar i { display: block; height: 7px; border-radius: 4px; background: #9aa3ad; transform-origin: left center; box-shadow: 0 0 0 1px rgba(0,0,0,.55), 0 0 0 3px rgba(255,255,255,.14); }
 #lockBar span { display: block; margin-top: 6px; font: 800 10px/1 "Exo 2", sans-serif; letter-spacing: .18em; color: rgba(255,255,255,.75); text-shadow: 0 1px 2px rgba(0,0,0,.7); }
 #hud.dead #lockBar { opacity: 0 !important; }
+
+/* ---- map slider: endless carousel of 1:1 previews (45 degree view). Middle one is full size; the outermost two
+   are half faded; moving sweeps a highlight across and motion-blurs the track sideways. */
+.mapblock.off { display: none; }
+.mapcar { position: relative; display: flex; align-items: center; gap: 10px; width: min(100%, 900px); --mc-size: 150px; --mc-step: 152px; }
+.mc-view { position: relative; flex: 1; height: 236px; overflow: hidden; touch-action: pan-y; cursor: grab; user-select: none; -webkit-user-select: none; }
+.mc-view:active { cursor: grabbing; }
+.mc-track { position: absolute; inset: 0; will-change: transform, filter; }
+.mc-card { position: absolute; left: 50%; top: 46%; width: var(--mc-size); height: var(--mc-size); margin: calc(var(--mc-size) / -2) 0 0 calc(var(--mc-size) / -2); padding: 0; border: 0; background: none; color: #fff; font: inherit; cursor: pointer;
+  transform: translateX(calc(var(--d, 0) * var(--mc-step))) scale(var(--s, 1)); opacity: var(--o, 0); z-index: var(--z, 1);
+  transition: transform 0.46s cubic-bezier(0.22, 0.9, 0.28, 1), opacity 0.46s ease; }
+.mc-card[data-a="3"] { pointer-events: none; }
+.mc-img { position: relative; display: block; width: 100%; height: 100%; border-radius: 16px; overflow: hidden; background: #1b2640; border: 2px solid rgba(255, 255, 255, 0.1); box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45); }
+.mc-img img { width: 100%; height: 100%; object-fit: cover; display: block; pointer-events: none; }
+.mc-card.on .mc-img { border-color: #ff6a2b; box-shadow: 0 0 0 1px #ff6a2b, 0 0 30px rgba(255, 100, 40, 0.38), 0 12px 30px rgba(0, 0, 0, 0.5); }
+.mc-card:focus-visible .mc-img { outline: 3px solid #ffb347; outline-offset: 3px; }
+.mc-cap { position: absolute; left: -20%; right: -20%; top: calc(100% + 10px); text-align: center; font: 800 italic 13px var(--display); letter-spacing: 0.14em; text-transform: uppercase; color: rgba(255, 255, 255, 0.78); white-space: nowrap; pointer-events: none; }
+.mc-card.on .mc-cap { color: #fff; font-size: 14px; }
+.mc-rand { display: grid; grid-template-columns: 1fr 1fr; }
+.mc-rand img { opacity: 0.5; }
+.mc-rand b { position: absolute; inset: 0; display: grid; place-items: center; font: 900 italic 64px var(--display); color: #fff; text-shadow: 0 4px 20px rgba(0, 0, 0, 0.6); }
+.mc-arrow { flex: none; width: 46px; height: 46px; border-radius: 50%; border: 2px solid rgba(255, 255, 255, 0.14); background: rgba(255, 255, 255, 0.06); color: #fff; font: 800 28px/1 var(--display); padding: 0 0 4px; cursor: pointer; transition: transform 0.12s, background 0.12s; }
+.mc-arrow:hover { background: rgba(255, 106, 43, 0.38); transform: scale(1.08); }
+.mc-sweep { position: absolute; top: -10%; bottom: -10%; left: 31%; width: 38%; pointer-events: none; opacity: 0; z-index: 30; mix-blend-mode: screen; transform: skewX(-18deg); background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.3), transparent); }
+@media (max-width: 700px) { .mapcar { --mc-size: 104px; --mc-step: 112px; gap: 4px; } .mc-view { height: 184px; } .mc-arrow { width: 38px; height: 38px; font-size: 24px; } .mc-rand b { font-size: 44px; } }

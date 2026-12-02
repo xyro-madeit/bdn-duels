@@ -40,8 +40,8 @@ kbd { display: inline-block; min-width: 28px; padding: 3px 8px; border: 1px soli
 #killx i { position: absolute; left: 50%; top: 50%; width: 50px; height: 4px; margin: -2px 0 0 -25px; background: var(--red); box-shadow: 0 0 10px rgba(255,77,61,.6); }
 #killx i:nth-child(1) { transform: rotate(45deg); } #killx i:nth-child(2) { transform: rotate(-45deg); }
 #dmgs { position: absolute; inset: 0; overflow: hidden; }
-.dn { position: absolute; left: 0; top: 0; font: 700 20px "Chakra Petch", sans-serif; color: #fff; text-shadow: 0 2px 6px rgba(0,0,0,.8); will-change: transform; }
-.dn.h { color: var(--warn); font-size: 24px; }
+.dn { position: absolute; left: 0; top: 0; font: 800 22px Rubik, "Chakra Petch", sans-serif; color: #fff; text-shadow: 0 2px 0 rgba(0,0,0,.5), 0 0 8px rgba(0,0,0,.65); will-change: transform; }
+.dn.h { color: #ff3b30; }
 
 #ammoBox { position: absolute; right: 24px; bottom: 24px; padding: 10px 16px 12px; min-width: 190px; text-align: right; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
 #wname { font: 600 12px "Chakra Petch", sans-serif; letter-spacing: .18em; color: var(--muted); text-transform: uppercase; }

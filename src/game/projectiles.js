@@ -17,6 +17,7 @@ export class Projectiles {
 
   // extra: { proj: {speed, gravity, model} override, grapple, axe(dmg), spin }
   shoot(def, origin, dir, extra = {}) {
+    if (extra.boom) return this.boomerang(def, origin, dir, extra);
     const p = extra.proj || def.proj;
     const obj = buildProjectile(p.model);
     obj.position.copy(origin);
@@ -24,6 +25,51 @@ export class Projectiles {
     const glow = p.model === 'flare' ? new THREE.PointLight(0xff8a2a, 3, 8) : p.model === 'rocket' ? new THREE.PointLight(0xff8a2a, 5, 12) : null;
     if (glow) obj.add(glow);
     this.list.push({ type: 'proj', def, obj, pos: origin.clone(), vel: dir.clone().multiplyScalar(p.speed), g: p.gravity, life: 4, ...extra, cfg: p });
+  }
+
+  // Boomerang axe: a big flat-spinning blade that loops out ahead (curving to one side), turns at the far end or on
+  // the first wall it meets, then sweeps back to the thrower. Hits each target once. The game supplies
+  // boomHome(p) (where it returns to), boomTargets(p), onBoomHit(p, target, point) and onBoomEnd(p).
+  boomerang(def, origin, dir, extra = {}) {
+    const obj = buildProjectile(def.id);
+    obj.scale.setScalar(2.6); obj.rotation.order = 'YXZ'; obj.rotation.x = Math.PI / 2; // lies flat, spins about the vertical
+    obj.position.copy(origin); this.scene.add(obj);
+    const d = dir.clone().normalize();
+    const side = new THREE.Vector3().crossVectors(d, new THREE.Vector3(0, 1, 0));
+    if (side.lengthSq() < 1e-4) side.set(1, 0, 0);
+    side.normalize();
+    this.list.push({ type: 'boom', def, obj, pos: origin.clone(), origin: origin.clone(), dir: d, side, s: 0, phase: 'out', u: 0, life: 3.6, hit: new Set(), ...extra });
+  }
+
+  stepBoom(p, dt) {
+    const RANGE = 15, ARC = 3.4, HIT_R = 1.3;
+    p.life -= dt;
+    const prev = p.pos.clone();
+    if (p.phase === 'out') {
+      const k = Math.min(1, p.s / RANGE);
+      p.s += dt * (36 * (1 - 0.55 * k) + 6);                 // fast off the hand, slowing toward the turn
+      p.pos.copy(p.origin).addScaledVector(p.dir, p.s).addScaledVector(p.side, ARC * Math.pow(Math.min(1, p.s / RANGE), 3)); // straight at the crosshair first, curving late
+      const step = p.pos.clone().sub(prev), len = step.length();
+      const wall = len > 1e-4 && this.world.raycast([prev.x, prev.y, prev.z], [step.x / len, step.y / len, step.z / len], len + 0.25);
+      if (wall || p.s >= RANGE) {                               // turn around
+        p.phase = 'back'; p.turn = wall ? prev : p.pos.clone(); p.u = 0;
+        p.backT = Math.min(0.85, Math.max(0.45, p.turn.distanceTo(this.cb.boomHome(p)) / 30));
+        if (wall) p.pos.copy(prev);
+      }
+    } else {
+      p.u = Math.min(1, p.u + dt / p.backT);
+      const home = this.cb.boomHome(p), e = Math.pow(p.u, 1.35);
+      p.pos.copy(p.turn).lerp(home, e).addScaledVector(p.side, ARC * 0.9 * Math.sin(Math.PI * p.u));
+      if (p.u >= 1) { this.cb.onBoomEnd && this.cb.onBoomEnd(p); return true; }
+    }
+    for (const dm of this.cb.boomTargets(p)) {
+      if (p.hit.has(dm)) continue;
+      if (Math.hypot(dm.pos.x - p.pos.x, dm.pos.y + 1.1 - p.pos.y, dm.pos.z - p.pos.z) < HIT_R) { p.hit.add(dm); this.cb.onBoomHit(p, dm, p.pos.clone()); }
+    }
+    p.obj.position.copy(p.pos);
+    p.obj.rotation.y += dt * 28;
+    if (p.life <= 0) { this.cb.onBoomEnd && this.cb.onBoomEnd(p); return true; }
+    return false;
   }
 
   throw(def, origin, vel, fuse, extra = {}) {
@@ -36,7 +82,7 @@ export class Projectiles {
   update(dt) {
     for (let i = this.list.length - 1; i >= 0; i--) {
       const p = this.list[i];
-      if (p.type === 'proj' ? this.stepProj(p, dt) : this.stepNade(p, dt)) { this.scene.remove(p.obj); this.list.splice(i, 1); }
+      if (p.type === 'proj' ? this.stepProj(p, dt) : p.type === 'boom' ? this.stepBoom(p, dt) : this.stepNade(p, dt)) { this.scene.remove(p.obj); this.list.splice(i, 1); }
     }
     for (let i = this.pads.length - 1; i >= 0; i--) {
       const pad = this.pads[i]; pad.life -= dt; pad.cool = Math.max(0, pad.cool - dt);

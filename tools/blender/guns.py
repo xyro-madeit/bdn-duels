@@ -603,8 +603,8 @@ def blade(name, pts, thick, mat, x=0.0):
     """Blade slab from a side profile [(z, y)], with a heavy chamfer so the edges read as ground."""
     return prism(name, pts, thick, mat, x=x, bevel=thick * 0.42, seg=1)
 
-def knife():
-    """Balisong: two channel handles (they pivot for the flip inspect), latch, tanto-ish blade."""
+def butterfly():
+    """Balisong (hidden skin of the Knife): two channel handles (they pivot for the flip inspect), latch, tanto-ish blade."""
     m = mm()
     blade('blade', [(0.006, 0.064), (0.006, 0.17), (0.0, 0.188), (-0.011, 0.178), (-0.011, 0.07), (-0.006, 0.062)], 0.0035, m['blade'])
     box('tang_pin', (0.016, 0.006, 0.006), (0, 0.066, 0), m['bright'], 0.0015)
@@ -619,6 +619,33 @@ def knife():
         if nm == 'handle_a': parts.append(box('latch', (0.006, 0.03, 0.004), (0, -0.06, z + 0.006), m['bright'], 0.001))
         reparent(parts, g)
     marker('tip', (0, 0.19, 0))
+    return {}
+
+def knife():
+    """Combat knife, chunky and cartoony: thick drop-point blade, sawtooth spine, little razor notches on the edge,
+    finger-grooved grip, steel guard and a lanyard-hole pommel. Blade edge faces -z like the other blades."""
+    m = mm()
+    pts = [(0.016, 0.085)]
+    y0, n, step = 0.10, 7, 0.0175
+    for i in range(n):                                   # sawtooth spine
+        y = y0 + i * step
+        pts += [(0.016, y), (0.0245, y + 0.0015), (0.016, y + step - 0.0005)]
+    pts += [(0.016, y0 + n * step + 0.01), (0.012, 0.29), (0.0, 0.322), (-0.011, 0.34)]   # up and over the drop point
+    pts += [(-0.02, 0.31), (-0.028, 0.255), (-0.028, 0.20), (-0.025, 0.13), (-0.023, 0.085)]  # belly and edge
+    bl = blade('blade', pts, 0.018, m['blade'])
+    for i in range(4):                                   # razor notches along the lower edge
+        cut(bl, cutter_box(f'razor{i}', (0.04, 0.011, 0.011), (0, 0.108 + i * 0.022, -0.0265), rot=(PI / 4, 0, 0)))
+    for sx in (-1, 1):                                   # shallow fuller on both faces
+        cut(bl, cutter_box(f'fuller{sx}', (0.005, 0.14, 0.01), (sx * 0.009, 0.19, -0.006)))
+    furn = K.material('M_Furniture', '#2a2c33', 0.0, 0.55)
+    grip = box('grip', (0.04, 0.15, 0.036), (0, 0.0, 0.0), furn, 0.009, seg=4)
+    for i in range(4):                                   # finger grooves on the front of the grip
+        cut(grip, cutter_cyl(f'groove{i}', 0.0068, 0.06, (0, -0.045 + i * 0.03, -0.0175), axis='x', segs=14))
+    box('guard', (0.046, 0.018, 0.074), (0, 0.083, -0.012), m['steel'], 0.005, seg=3)
+    pom = box('pommel', (0.046, 0.024, 0.052), (0, -0.085, 0.004), m['steel'], 0.006, seg=3)
+    cut(pom, cutter_cyl('lanyard', 0.0065, 0.07, (0, -0.085, 0.014), axis='x', segs=14))
+    box('grip_band', (0.044, 0.012, 0.04), (0, 0.062, 0.0), K.material('M_Accent', '#ff6a2b', 0.3, 0.5), 0.004, seg=2)
+    marker('tip', (0, 0.34, -0.011))
     return {}
 
 def karambit():
@@ -704,12 +731,12 @@ def katana():
     brass = K.material('M_Hilt', '#a8843c', 1.0, 0.3)
     sori = lambda t: 0.035 * t * t
     spine = [(sori(t) * 1.0 - 0.0, 0.17 + 0.86 * t) for t in [i / 10 for i in range(11)]]
-    edge = [(z - 0.03 * (1 - t * 0.35), y) for (z, y), t in zip(spine, [i / 10 for i in range(11)])]
+    edge = [(z - 0.056 * (1 - t * 0.3), y) for (z, y), t in zip(spine, [i / 10 for i in range(11)])]
     tip = (spine[-1][0] - 0.012, spine[-1][1] + 0.04)
     pts = [(z + 0.0, y) for z, y in spine] + [tip] + [(z, y) for z, y in edge[::-1]]
-    blade('blade', [(-z, y) for z, y in pts], 0.007, m['blade'])
+    blade('blade', [(-z, y) for z, y in pts], 0.022, m['blade'])
     hamon = [(-(z - 0.022 + 0.003 * math.sin(i * 1.7)), y) for i, (z, y) in enumerate(edge)]
-    box('habaki', (0.012, 0.03, 0.036), (0, 0.18, 0.012), brass, 0.002)
+    box('habaki', (0.03, 0.03, 0.07), (0, 0.18, 0.022), brass, 0.004)
     tsuba = cyl('tsuba', 0.045, 0.008, (0, 0.16, 0.01), m['steel'], axis='y', segs=32)
     for i in range(4):
         a = i * PI / 2 + PI / 4
@@ -724,15 +751,15 @@ def katana():
 def doubleedge():
     """Double-edged longsword: diamond-section blade with a fuller, steel crossguard, leather grip, pommel."""
     m = mm()
-    blade('blade', [(0.022, 0.13), (0.019, 0.7), (0.0, 0.84), (-0.019, 0.7), (-0.022, 0.13)], 0.008, m['blade'])
-    cut(K.bpy.data.objects['blade'], cutter_box('fuller_r', (0.004, 0.42, 0.008), (0.004, 0.38, 0)))
-    cut(K.bpy.data.objects['blade'], cutter_box('fuller_l', (0.004, 0.42, 0.008), (-0.004, 0.38, 0)))
-    box('guard', (0.24, 0.02, 0.026), (0, 0.11, 0), m['steel'], 0.006, seg=3)
+    blade('blade', [(0.037, 0.13), (0.034, 0.7), (0.0, 0.84), (-0.034, 0.7), (-0.037, 0.13)], 0.024, m['blade'])
+    cut(K.bpy.data.objects['blade'], cutter_box('fuller_r', (0.008, 0.42, 0.016), (0.012, 0.38, 0)))
+    cut(K.bpy.data.objects['blade'], cutter_box('fuller_l', (0.008, 0.42, 0.016), (-0.012, 0.38, 0)))
+    box('guard', (0.28, 0.024, 0.056), (0, 0.11, 0), m['steel'], 0.006, seg=3)
     for sx in (-1, 1):
-        box(f'guard_tip{sx}', (0.024, 0.03, 0.03), (sx * 0.12, 0.112, 0), m['steel'], 0.006, seg=3)
+        box(f'guard_tip{sx}', (0.034, 0.038, 0.062), (sx * 0.14, 0.112, 0), m['steel'], 0.006, seg=3)
     cyl('grip', 0.016, 0.22, (0, -0.01, 0), K.material('M_Leather', '#3a2416', 0.0, 0.7), axis='y', segs=16)
     for i in range(6):
-        cyl(f'grip_ring{i}', 0.0168, 0.004, (0, -0.1 + i * 0.036, 0), K.material('M_Leather2', '#2a190f', 0.0, 0.7), axis='y', segs=16)
+        cyl(f'grip_ring{i}', 0.0176, 0.004, (0, -0.1 + i * 0.036, 0), K.material('M_Leather2', '#2a190f', 0.0, 0.7), axis='y', segs=16)
     p = cyl('pommel', 0.026, 0.03, (0, -0.135, 0), m['steel'], axis='z', segs=24)
     marker('tip', (0, 0.84, 0))
     return {}
@@ -797,7 +824,7 @@ def axe():
 BUILD = {'striker': striker, 'triburst': triburst, 'wasp': wasp, 'breacher': breacher, 'twinfang': twinfang,
          'longshot': longshot, 'quill': quill, 'buzzsaw': buzzsaw,
          'sidekick': sidekick, 'judge': judge, 'glasscannon': glasscannon, 'hornet': hornet, 'rpg': rpg, 'signal': signal,
-         'knife': knife, 'karambit': karambit, 'rapier': rapier, 'bat': bat, 'shard': shard, 'katana': katana,
+         'knife': knife, 'butterfly': butterfly, 'karambit': karambit, 'rapier': rapier, 'bat': bat, 'shard': shard, 'katana': katana,
          'doubleedge': doubleedge, 'scythe': scythe, 'hammer': hammer, 'axe': axe}
 
 if __name__ == '__main__':

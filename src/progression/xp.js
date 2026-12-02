@@ -20,7 +20,8 @@ export const UNLOCKS = {
   45: 'w:shard', 46: 'hat:crown', 47: 'color:ghost', 48: 'fin:spotlight', 49: 'hat:halo', 50: 'wrap:gold',
 };
 // Second reward on some levels (newer items)
-export const BONUS = { 4: 'w:molotov', 6: 'w:bat', 16: 'w:karambit', 24: 'w:rapier' };
+// Bat, Karambit, Butterfly Knife and Rapier are hidden skins now (kept in defs.js), so they no longer unlock as weapons.
+export const BONUS = { 4: 'w:molotov' };
 export const LEVEL_OF = Object.fromEntries([...Object.entries(UNLOCKS), ...Object.entries(BONUS)].map(([l, id]) => [id, +l]));
 
 export class Progress {

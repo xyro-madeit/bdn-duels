@@ -10,6 +10,7 @@ import { DEFAULT_LOADOUT, WEAPONS, SLOTS, byslot } from './weapons/defs.js';
 import { Projectiles } from './game/projectiles.js';
 import { Viewmodel } from './fps/viewmodel.js';
 import { Impacts } from './fx/impacts.js';
+import { hitFlash, tickHitFx, applyHitShake, restoreHitShake } from './fx/hitfx.js';
 import { Dummy } from './game/targets.js';
 import { Bot } from './bots/bot.js';
 import { NavGraph } from './bots/nav.js';
@@ -313,15 +314,21 @@ function clearLine(a, b) { const d = b.clone().sub(a); const len = d.length(); c
 // All damage goes through here. attacker/weapon drive the killfeed, stats and finishers.
 function dealDamage(dm, dmg, head, point, quiet, attacker = player, weapon = ws.def) {
   if (!dm.alive) return false;
+  // Katana deflect: gunfire (not rockets, blasts or blades) bounces back at whoever shot it
+  if (dm === player && ws.buffs.deflect > 0 && attacker && attacker !== player && attacker.alive && weapon && ['auto', 'semi', 'burst', 'pump', 'spin'].includes(weapon.kind)) {
+    sfx.deflect(); hud.toast('REFLECTED');
+    return dealDamage(attacker, dmg, head, chest(attacker), true, player, weapon);
+  }
   if (dm.isRemote && attacker === player) nsend('hit', { dmg, head, w: weapon && weapon.id });
   const killed = dm.damage(dmg);
+  if (dm !== player && dmg > 0 && dm.model) hitFlash(dm.model, head ? 1 : 0.85); // red flash + jitter on whoever you hit
   if (dm.alert) dm.alert(attacker);
   if (dm === player && !killed && player.alive && dmg > 0 && attacker && attacker !== player) {
     hud.hurt(attacker.pos, me.pos, input.yaw); sfx.hurt(); fcam.shake(0.006, 0.1); input.rumble(0.7, 0.3, 140);
   }
   if (attacker === player && dm !== player) {
     player.dmgDealt += dmg;
-    hud.number(point, dmg, head); hud.hit(head, killed);
+    hud.number(point, dmg, head, dm); hud.hit(head, killed);
     if (killed) { sfx.kill(); fcam.shake(0.008, 0.12); input.rumble(0.4, 0.8, 160); stats.kills++; if (dm.isBot && match && !match.mode.range && match.state === 'live') { matchXP.kills++; if (head) matchXP.heads++; } }
     else if (!quiet) head ? sfx.head() : sfx.hit();
   } else if (attacker && attacker.isBot) attacker.dmgDealt += dmg;
@@ -425,7 +432,7 @@ function meleeHit(def, dmg, opts = {}) {
       const tf = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw)), toMe = me.pos.clone().sub(h.dm.pos).setY(0).normalize();
       if (tf.dot(toMe) < -0.25) { dd = def.backstab; hud.toast('BACKSTAB'); }
     }
-    dealDamage(h.dm, dd, false, h.c, true);
+    dealDamage(h.dm, dd, dd !== dmg, h.c, true); // a backstab counts as a critical (red number)
     sfx.meleeHit(def);
     impacts.puff(h.c, [-f.x, -f.y, -f.z], 0xb03a2e, 6);
     const kb = opts.knock || def.knock;
@@ -466,7 +473,7 @@ function addShield(min, max, dur) {
 const v3 = (v) => [+v.x.toFixed(3), +v.y.toFixed(3), +v.z.toFixed(3)];
 function shootP(def, o, d, extra = {}) {
   proj.shoot(def, o, d, extra);
-  nsend('proj', { w: def.id, o: v3(o), d: v3(d), x: { proj: extra.proj, spin: extra.spin, axe: extra.axe ? 1 : 0 } });
+  nsend('proj', { w: def.id, o: v3(o), d: v3(d), x: { proj: extra.proj, spin: extra.spin, axe: extra.axe ? 1 : 0, boom: extra.boom ? 1 : 0 } });
 }
 function throwP(def, o, v, fuse) {
   proj.throw(def, o, v, fuse);
@@ -499,7 +506,8 @@ function useAbility(def, a) {
     case 'reaper': me.dash(lookDir(), a.dist, 0.25, 9); dashHits = { set: new Set(), dmg: a.dmg, t: 0.32 }; sfx.dash(); fcam.shake(0.006, 0.2); break;
     case 'lunge': me.dash(flatForward(), a.dist, 0.2, 7); sfx.dash(); break;
     case 'slam': if (!me.onGround) { me.vel.y = -28; pendingSlam = a; } break;
-    case 'axethrow': eyePos(_o); shootP(def, _o.clone().addScaledVector(lookDir(), 0.6), lookDir(), { proj: { speed: def.id === 'shard' ? 48 : 38, gravity: def.id === 'shard' ? 3 : 6, model: def.id }, axe: a.dmg, spin: 20 }); ws.axeAway = 1.4; sfx.swing(def); break;
+    // a fast, wide, flat-spinning boomerang: loops out ahead of you, then curves back to your hand
+    case 'axethrow': eyePos(_o); shootP(def, _o.clone().addScaledVector(lookDir(), 0.5), lookDir(), { boom: true, axe: a.dmg, spin: 26 }); ws.axeAway = 99; sfx.swing(def); fcam.shake(0.006, 0.12); break;
   }
 }
 // melee abilities land mid-animation
@@ -577,6 +585,11 @@ const proj = new Projectiles(scene, world, {
     if (kind === 'pad') sfx.pad();
   },
   onBounce() { sfx.bounce(); },
+  // boomerang axe: where it returns to, who it can hit, what a hit does, and when it is caught
+  boomHome(p) { return p.ghost && net && net.remote ? chest(net.remote) : chest(player); },
+  boomTargets(p) { return p.ghost ? [] : targetsFor(player).filter((dm) => dm.alive); },
+  onBoomHit(p, dm, point) { dealDamage(dm, p.axe, false, point, false, player, p.def); sfx.meleeHit(p.def); },
+  onBoomEnd(p) { if (!p.ghost) { ws.axeAway = 0; sfx.equip(); } },
   hitActor(p) { // a thrown molotov bursts on contact with an opponent too, not only on walls
     const att = p.owner || player;
     return targetsFor(att).some((dm) => dm.alive && dm !== att && Math.hypot(dm.pos.x - p.pos.x, dm.pos.z - p.pos.z) < 0.5 && p.pos.y > dm.pos.y && p.pos.y < dm.pos.y + 1.8);
@@ -586,7 +599,8 @@ const proj = new Projectiles(scene, world, {
 const LOADOUT_KEY = 'bdn_duels_loadout';
 function savedLoadout() {
   let l = DEFAULT_LOADOUT.slice();
-  try { const s = JSON.parse(localStorage.getItem(LOADOUT_KEY) || 'null'); if (Array.isArray(s) && s.length === 4 && s.every((id, i) => WEAPONS[id] && WEAPONS[id].slot === SLOTS[i])) l = s; } catch (e) {}
+  // each slot is checked on its own: a pick that moved slots or became a hidden skin falls back to that slot's default
+  try { const s = JSON.parse(localStorage.getItem(LOADOUT_KEY) || 'null'); if (Array.isArray(s) && s.length === 4) l = s.map((id, i) => (WEAPONS[id] && WEAPONS[id].slot === SLOTS[i] && !WEAPONS[id].skin ? id : DEFAULT_LOADOUT[i])); } catch (e) {}
   // anything not unlocked yet falls back to the starter item for that slot
   return l.map((id, i) => (progress.has('w:' + id) ? id : DEFAULT_LOADOUT[i]));
 }
@@ -709,7 +723,7 @@ let pickSlot = 0, hoverId = null;
 const pct = (v) => Math.round(Math.max(0.04, Math.min(1, v)) * 100);
 function statsOf(w) {
   if (w.kind === 'melee') return [['Damage', w.dmg / 75, w.dmg], ['Speed', 0.32 / w.swing, (1 / w.swing).toFixed(1) + '/s'], ['Reach', w.range / 3, w.range + ' m']];
-  if (w.kind === 'util') return [['Charges', w.charges / 2, w.charges], ['Recharge', 8 / w.recharge, w.recharge + ' s']];
+  if (w.kind === 'util') return [['Charges', w.charges / 2, w.charges], ['Recharge', isFinite(w.recharge) ? 8 / w.recharge : 0, isFinite(w.recharge) ? w.recharge + ' s' : 'none']];
   const shot = w.dmg * (w.pellets || 1);
   const rps = 1 / w.rate;
   return [['Damage', shot / 120, Math.round(shot)], ['Fire rate', Math.min(1, rps / 15), rps.toFixed(1) + '/s'], ['Range', (w.falloff[1] || 60) / 80, w.falloff[1] + ' m'], ['Mobility', w.moveMul || 1, Math.round((w.moveMul || 1) * 100) + '%'], ['Magazine', Math.min(1, w.mag / 40), w.mag]];
@@ -721,15 +735,73 @@ function renderModes() {
   $('ldiff').innerHTML = ['easy', 'normal', 'hard'].map((d) => `<button class="${settings.diff === d ? 'on' : ''}" data-d="${d}">${d}</button>`).join('');
   $('lmodes').querySelectorAll('button').forEach((b) => b.onclick = () => { settings.mode = b.dataset.m; applySettings(); sfx.ui(); renderModes(); });
   $('ldiff').querySelectorAll('button').forEach((b) => b.onclick = () => { settings.diff = b.dataset.d; applySettings(); sfx.ui(); renderModes(); });
-  $('lmap').innerHTML = [['random', 'Random map'], ...Object.values(MAPS).map((m) => [m.id, m.name])].map(([id, n]) => `<button class="${settings.map === id ? 'on' : ''}" data-map="${id}">${n}</button>`).join('');
-  $('lmap').querySelectorAll('button').forEach((b) => b.onclick = () => { settings.map = b.dataset.map; applySettings(); sfx.ui(); renderModes(); });
   const rng = MODES[settings.mode].range, onl = MODES[settings.mode].online;
-  const mapName = rng ? 'Crate Yard' : settings.map === 'random' ? 'Random map' : (MAPS[settings.map] || { name: 'Random map' }).name;
   const labPlay = lab && rng; // in the lab, Practice Range means "enter the lab"; any other pick plays normally
   $('play').querySelector('span').textContent = labPlay ? 'Enter Ledge Lab' : 'Play';
-  if (labPlay) { $('playSub').textContent = 'Local test map · ledge snap'; } else $('playSub').textContent = `${MODES[settings.mode].name}${rng || onl ? '' : ' · ' + settings.diff + ' bots'} · ${mapName}`;
   $('ldiffBox').style.visibility = rng || onl ? 'hidden' : 'visible';
-  $('lmap').closest('.hm-block').style.visibility = rng ? 'hidden' : 'visible';
+  $('mapBlock').classList.toggle('off', !!(rng || onl)); // the map slider is for bot matches only
+  layoutMaps();
+}
+
+// ---- map slider: an endless carousel. The picked map sits in the middle on a 1:1 preview (45 degree view), the
+// outermost two are half faded, and every move sweeps a highlight across with a horizontal motion blur.
+const mapItems = () => [{ id: 'random', name: 'Random' }, ...Object.values(MAPS).map((m) => ({ id: m.id, name: m.name }))];
+const mapImg = (id) => `${import.meta.env.BASE_URL}maps/${id}.webp`;
+let mapBuilt = false, mapDrag = null;
+function buildMaps() {
+  const items = mapItems();
+  $('mapTrack').innerHTML = items.map((it, i) => {
+    const img = it.id === 'random' ? `<span class="mc-img mc-rand">${['arena', 'crateyard', 'warehouse', 'courtyard'].map((k) => `<img src="${mapImg(k)}" alt="" draggable="false">`).join('')}<b>?</b></span>` : `<span class="mc-img"><img src="${mapImg(it.id)}" alt="" draggable="false"></span>`;
+    return `<button class="mc-card" data-i="${i}" data-id="${it.id}" aria-label="${it.name}">${img}<span class="mc-cap">${it.name}</span></button>`;
+  }).join('');
+  $('mapTrack').querySelectorAll('.mc-card').forEach((c) => c.onclick = () => { if (mapDrag && mapDrag.moved) return; stepMaps(wrapDelta(+c.dataset.i, mapIndex(), items.length)); });
+  $('mapPrev').onclick = () => stepMaps(-1);
+  $('mapNext').onclick = () => stepMaps(1);
+  // drag / swipe sideways, or scroll sideways over the slider
+  const view = $('mapView');
+  view.onpointerdown = (e) => { mapDrag = { x: e.clientX, acc: 0, moved: false }; view.setPointerCapture(e.pointerId); };
+  view.onpointermove = (e) => { if (!mapDrag) return; mapDrag.acc += e.clientX - mapDrag.x; mapDrag.x = e.clientX; if (Math.abs(mapDrag.acc) > 6) mapDrag.moved = true; while (Math.abs(mapDrag.acc) > 78) { const s = mapDrag.acc < 0 ? 1 : -1; mapDrag.acc += 78 * -s; stepMaps(s); } };
+  view.onpointerup = view.onpointercancel = () => { setTimeout(() => { mapDrag = null; }, 0); };
+  let wheelAcc = 0;
+  view.addEventListener('wheel', (e) => { if (Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return; e.preventDefault(); wheelAcc += e.deltaX; if (Math.abs(wheelAcc) > 70) { stepMaps(wheelAcc > 0 ? 1 : -1); wheelAcc = 0; } }, { passive: false });
+  addEventListener('keydown', (e) => {
+    if ((e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
+    if (!$('tab-home').classList.contains('on') || $('mapBlock').classList.contains('off') || $('mapBlock').offsetParent === null) return;
+    stepMaps(e.key === 'ArrowRight' ? 1 : -1);
+  });
+  mapBuilt = true;
+}
+const mapIndex = () => Math.max(0, mapItems().findIndex((m) => m.id === settings.map));
+const wrapDelta = (i, sel, n) => { let d = ((i - sel) % n + n) % n; if (d > n / 2) d -= n; return d; };
+const MAP_SCALE = [1.16, 0.9, 0.72, 0.6], MAP_FADE = [1, 0.9, 0.5, 0]; // by distance from the middle: outermost two are half faded
+function layoutMaps() {
+  if (!mapBuilt) buildMaps();
+  const items = mapItems(), n = items.length, sel = mapIndex();
+  $('mapTrack').querySelectorAll('.mc-card').forEach((c, i) => {
+    const d = wrapDelta(i, sel, n), a = Math.min(3, Math.abs(d));
+    c.style.setProperty('--d', d); c.style.setProperty('--s', MAP_SCALE[a]); c.style.setProperty('--o', MAP_FADE[a]); c.style.setProperty('--z', 10 - a);
+    c.dataset.a = a; c.classList.toggle('on', d === 0); c.tabIndex = a < 3 ? 0 : -1;
+  });
+}
+function stepMaps(delta) {
+  if (!delta) return;
+  const items = mapItems(), n = items.length;
+  settings.map = items[((mapIndex() + delta) % n + n) % n].id;
+  applySettings(); sfx.ui(); layoutMaps(); mapSweepFx(Math.sign(delta), Math.abs(delta));
+}
+let mapFx = null;
+function mapSweepFx(dir, steps) {
+  const track = $('mapTrack'), std = $('mcBlurStd'), peak = Math.min(5, 2 + (steps - 1));
+  $('mapSweep').animate([{ transform: `translateX(${dir > 0 ? 160 : -160}%) skewX(-18deg)`, opacity: 0 }, { opacity: 0.5, offset: 0.4 }, { transform: `translateX(${dir > 0 ? -160 : 160}%) skewX(-18deg)`, opacity: 0 }], { duration: 520, easing: 'cubic-bezier(.3,.7,.2,1)' });
+  const run = mapFx = { t0: performance.now() }; // a newer move takes over the blur
+  track.style.filter = 'url(#mcBlur)';
+  const tick = (t) => {
+    if (run !== mapFx) return;
+    const k = Math.min(1, (t - run.t0) / 480);
+    std.setAttribute('stdDeviation', `${(peak * Math.sin(Math.PI * k)).toFixed(2)} 0`);
+    if (k < 1) requestAnimationFrame(tick); else { track.style.filter = ''; std.setAttribute('stdDeviation', '0 0'); }
+  };
+  requestAnimationFrame(tick);
 }
 function renderLobby() {
   $('lslots').innerHTML = SLOTS.map((s, i) => { const w = WEAPONS[loadout[i]]; return `<button class="lslot ${i === pickSlot ? 'on' : ''}" data-i="${i}"><div class="k">${i + 1} · ${SLOT_NAMES[i]}</div><img src="${THUMBS[w.id]}" alt=""><b>${w.name}</b></button>`; }).join('')
@@ -876,6 +948,8 @@ function startMatch(modeId, { defer = false } = {}) {
   player.kills = 0; player.deaths = 0; player.dmgDealt = 0;
   botCtx.diff = settings.diff;
   const range = !!MODES[modeId].range;
+  ws.cdCap = range ? 1 : Infinity; // Practice Range: every ability and utility is ready again within 1 s
+  godMode = range; // Practice Range: you can't die
   // the range always uses Crate Yard (that's where the mannequins live); matches use the picked map
   const ids = Object.keys(MAPS);
   loadMap(range ? 'crateyard' : settings.map === 'random' ? ids[Math.floor(Math.random() * ids.length)] : settings.map);
@@ -1118,7 +1192,7 @@ function onNetMsg(k, d) {
       onKilled(r, mine ? player : null, WEAPONS[d.w] || null, !!d.head);
       break;
     }
-    case 'proj': { const def = WEAPONS[d.w]; if (def) proj.shoot(def, V(d.o), V(d.d), { ...(d.x.proj ? { proj: d.x.proj } : {}), spin: d.x.spin, axe: d.x.axe || undefined, ghost: true }); break; }
+    case 'proj': { const def = WEAPONS[d.w]; if (def) proj.shoot(def, V(d.o), V(d.d), { ...(d.x.proj ? { proj: d.x.proj } : {}), spin: d.x.spin, axe: d.x.axe || undefined, boom: d.x.boom || undefined, ghost: true }); break; }
     case 'nade': { const def = WEAPONS[d.w]; if (def) proj.throw(def, V(d.o), V(d.v), d.f, { ghost: true, owner: r }); break; }
     case 'fx': proj.explosion(V(d.p), d.c, d.s); break;
     case 'shield': addShield(d.min, d.max, d.dur); break;
@@ -1367,7 +1441,6 @@ function enterLab() {
   const el = document.createElement('div'); el.id = 'labPanel'; document.body.appendChild(el);
   // in the lab, Play (and Resume) drop you into the lab instead of starting a match on another map
   $('play').querySelector('span').textContent = 'Enter Ledge Lab';
-  $('playSub').textContent = 'Local test map · ledge snap';
   // Play enters the lab only with Practice Range picked; any other mode leaves the lab and plays normally
   const normalPlay = $('play').onclick, normalResume = $('resume').onclick;
   $('play').onclick = () => {
@@ -1504,7 +1577,9 @@ const LOOP = {
     fpsN++; fpsT += dt;
     if (fpsT > 0.5) { $('fps').textContent = Math.round(fpsN / fpsT) + ' fps · ' + (CAP.last || 0).toFixed(1) + ' ms · ' + Math.round(PR.cur * 100) + '%'; fpsN = 0; fpsT = 0; drawGraph(); }
     renderer.clear();
+    tickHitFx(dt); applyHitShake();
     renderer.render(scene, camera);
+    restoreHitShake();
     renderer.clearDepth();
     if (vm.def && vm.def.glass && !vm.hidden) prepareGlass(renderer, performance.now() / 1000);
     vm.render(renderer);
@@ -1526,7 +1601,7 @@ function skyTexture(cols = ['#4f86b8', '#93b6d2', '#d7e1e8']) {
 // ---------- debug / automation hooks
 // BDN.sim(fn, seconds): runs the mover headless at 120 Hz with fn(t, mover) -> partial command,
 // returns a trace. Used to verify the movement numbers.
-window.BDN = { sfx, renderer, scene, sun, PR,
+window.BDN = { THREE, sfx, renderer, scene, sun, PR,
   me, input, MOVE, respawn, ws, dummies, WEAPONS, hitscan, debug, proj, vm, camera,
   get loadout() { return loadout; }, offlineFlow, startSearch, pickScreen, loading,
   get match() { return match; }, get net() { return net; }, fcam, progress, renderLevel, get bots() { return bots; }, player, startMatch, get nav() { return nav; }, killcam, settings, loadMap, get map() { return map; }, world,

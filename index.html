@@ -6,7 +6,7 @@
   <title>BDN Duels</title>
   <link rel="icon" type="image/svg+xml" href="/logo.svg">
   <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=Exo+2:ital,wght@1,700;1,800;1,900&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=Exo+2:ital,wght@1,700;1,800;1,900&family=Inter:wght@400;500;600;700&family=Rubik:wght@700;800&display=swap" rel="stylesheet" />
 </head>
 <body>
   <canvas id="c"></canvas>
@@ -39,11 +39,19 @@
       <section id="tab-home" class="ltab on">
         <div class="hm">
           <div class="hm-title"><i></i><b>BDN DUELS</b><i></i></div>
-          <button id="play" class="bigplay"><span>Play</span><small id="playSub">Duel 1v1 · Arena</small></button>
+          <button id="play" class="bigplay"><span>Play</span></button>
           <div class="hm-block"><div class="hm-h">Game mode</div><div class="modegrid" id="lmodes"></div></div>
           <div class="hm-row">
-            <div class="hm-block"><div class="hm-h">Map</div><div class="seg" id="lmap"></div></div>
             <div class="hm-block" id="ldiffBox"><div class="hm-h">Bots</div><div class="seg" id="ldiff"></div></div>
+          </div>
+          <div class="hm-block mapblock" id="mapBlock">
+            <div class="hm-h">Map</div>
+            <div class="mapcar" id="mapCar" role="group" aria-label="Choose a map">
+              <button class="mc-arrow" id="mapPrev" aria-label="Previous map">&#8249;</button>
+              <div class="mc-view" id="mapView"><div class="mc-track" id="mapTrack"></div><i class="mc-sweep" id="mapSweep"></i></div>
+              <button class="mc-arrow" id="mapNext" aria-label="Next map">&#8250;</button>
+            </div>
+            <svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="mcBlur" x="-10%" y="-5%" width="120%" height="110%"><feGaussianBlur id="mcBlurStd" stdDeviation="0 0"/></filter></svg>
           </div>
           <div class="hm-block online">
             <div class="hm-h">Play online <small id="homeBackend"></small></div>

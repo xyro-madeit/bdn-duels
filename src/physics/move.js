@@ -101,7 +101,7 @@ export class Mover {
       this.crouchBuf = 0;
       this.slideT = M.slideTime;
       this.slideDir.set(-s, 0, -co); // slides always go where you look, never sideways
-      this.slideSpeed = this.slideStart = Math.min(M.maxSpeed, Math.max(hs, M.slideBoost));
+      this.slideSpeed = this.slideStart = Math.min(M.maxSpeed, Math.max(hs, M.slideBoost * (this.slideBoostMul || 1)));
       this.events.push({ type: 'slide', v: this.slideSpeed });
     }
 

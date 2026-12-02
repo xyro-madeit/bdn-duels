@@ -234,7 +234,16 @@ const BUILDERS = {
     fist(0.0, 0.065, 0.0, 0.35, 0.65, 0.25);
     fist(0.025, -0.06, 0.03, -0.25, 0.4, -0.35);
   },
+  // base combat knife: chunky thick blade with a sawtooth spine (fallback until knife.glb loads)
   knife(g, o) {
+    part(g, 0.04, 0.15, 0.036, P.dark, 0, 0.0, 0);
+    part(g, 0.046, 0.018, 0.074, P.gold, 0, 0.083, -0.012);
+    part(g, 0.018, 0.24, 0.05, P.steel, 0, 0.21, -0.002, 0, { mat: { metalness: 0.6, roughness: 0.25 } });
+    for (let i = 0; i < 6; i++) part(g, 0.016, 0.01, 0.012, P.steel, 0, 0.115 + i * 0.0175, 0.028, 0, { outline: false });
+    o.left = null; o.melee = true; o.tip = V(0, 0.34, -0.011);
+  },
+  // hidden skin of the Knife
+  butterfly(g, o) {
     part(g, 0.032, 0.1, 0.036, P.dark, 0, 0.0, 0);
     part(g, 0.065, 0.014, 0.045, P.gold, 0, 0.056, 0);
     part(g, 0.012, 0.19, 0.04, P.steel, 0, 0.16, 0, 0, { mat: { metalness: 0.6, roughness: 0.25 } });
