@@ -9,7 +9,8 @@ export const MOVE = {
   coyote: 0.09, jumpBuffer: 0.12,
   slideMin: 5, slideBoost: 11, slideTime: 0.6, slideCurve: 2.3, slideCd: 0.4, slideBuffer: 0.15,
   slideJumpBonus: 0.6, slideTurn: 1.6,
-  airSteer: 10,                                     // rad/s: mid-air momentum turns toward where you steer (camera + keys)
+  airSteer: 10,                                     // rad/s: extra mid-air speed (slide-jump, bhop) turns toward where you steer
+  airControl: 9,                                    // 1/s: in the air you can still go left, right and back almost like on the ground
   maxSpeed: 16,
   bhopWindow: 0.08, bhopLoss: 0.02,
   stepUp: 0.55,
@@ -101,7 +102,10 @@ export class Mover {
       this.sliding = true;
       this.crouchBuf = 0;
       this.slideT = M.slideTime;
-      this.slideDir.set(-s, 0, -co); // slides always go where you look, never sideways
+      // 8-way slide, d-pad style: forward, diagonals, sideways and backwards follow the movement keys
+      this.slideKey = { f: Math.abs(c.fwd) > 0.3 ? Math.sign(c.fwd) : 0, sd: Math.abs(c.side) > 0.3 ? Math.sign(c.side) : 0 };
+      if (!this.slideKey.f && !this.slideKey.sd) this.slideKey.f = 1;
+      this.slideDir.set(-s * this.slideKey.f + co * this.slideKey.sd, 0, -co * this.slideKey.f - s * this.slideKey.sd).normalize();
       this.slideSpeed = this.slideStart = Math.min(M.maxSpeed, Math.max(hs, M.slideBoost * (this.slideBoostMul || 1)));
       this.events.push({ type: 'slide', v: this.slideSpeed });
     }
@@ -123,8 +127,9 @@ export class Mover {
         const p = 1 - Math.max(0, this.slideT - dt) / M.slideTime;
         const k = 1 - Math.pow(1 - p, M.slideCurve);
         this.slideSpeed = M.crouch + (this.slideStart - M.crouch) * (1 - k);
-        { // steer by turning the camera (strafe keys don't push a slide sideways)
-          const tx = -s, tz = -co;
+        { // steer by turning the camera: the slide keeps its key direction (forward, back, side...) relative to the view
+          const k = this.slideKey || { f: 1, sd: 0 };
+          let tx = -s * k.f + co * k.sd, tz = -co * k.f - s * k.sd; const tl = Math.hypot(tx, tz) || 1; tx /= tl; tz /= tl;
           const cross = this.slideDir.x * tz - this.slideDir.z * tx;
           const ang = Math.max(-M.slideTurn * dt, Math.min(M.slideTurn * dt, Math.atan2(cross, this.slideDir.x * tx + this.slideDir.z * tz)));
           const ca = Math.cos(ang), sa = Math.sin(ang);
@@ -135,7 +140,8 @@ export class Mover {
         this.slideT -= dt;
         // cancel early: let go of crouch or pull back, and the slide bleeds off like a real stop
         const held = M.slideTime - this.slideT;
-        const cancel = held > 0.12 && (!c.crouchHeld || c.fwd < 0);
+        const against = wl > 0 && wx * this.slideDir.x + wz * this.slideDir.z < -0.5;
+        const cancel = held > 0.12 && (!c.crouchHeld || against);
         if (cancel) { this.vel.x *= 0.55; this.vel.z *= 0.55; }
         if (cancel || this.slideT <= 0 || !this.onGround) this.endSlide();
       }
@@ -159,10 +165,15 @@ export class Mover {
       } else {
         // Source-style air accel: tiny wishspeed cap, big accel = air strafing
         if (wl > 0) {
-          this.airAccelerate(wx, wz, M.run * this.speedMul, dt);
-          // parkour air control: turning the camera mid-jump re-aims your momentum (speed is kept, not added)
+          const run = M.run * this.speedMul, h0 = Math.hypot(this.vel.x, this.vel.z);
+          if (h0 <= run + 0.3) {
+            // normal jumps: full air control, so left, right and back work mid-air (no friction, a quick ramp)
+            const k = Math.min(1, M.airControl * dt);
+            this.vel.x += (wx * run - this.vel.x) * k; this.vel.z += (wz * run - this.vel.z) * k;
+          } else this.airAccelerate(wx, wz, run, dt);
+          // parkour: extra speed from a slide-jump or bhop is kept and turns toward where you steer
           const h = Math.hypot(this.vel.x, this.vel.z);
-          if (h > 0.5) {
+          if (h > run + 0.3) {
             const cur = Math.atan2(this.vel.z, this.vel.x);
             let da = Math.atan2(wz, wx) - cur;
             da = ((da + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;

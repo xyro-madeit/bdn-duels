@@ -32,7 +32,7 @@ import { renderThumbs } from './ui/thumbs.js';
 import { HoverPreview } from './ui/hoverpreview.js';
 import { drawSwatch } from './progression/wraps.js';
 import { Turntable } from './ui/turntable.js';
-import { LoadingScreen, PickScreen } from './ui/flow.js';
+import { LoadingScreen, PickScreen, MapVote } from './ui/flow.js';
 import { finImg } from './ui/finIcons.js';
 import { tickCosmetics } from './progression/cosmetics.js';
 import { prepareGlass, releaseGlass } from './fx/glass.js';
@@ -335,14 +335,6 @@ function hitscan(o, d, range, attacker = player) {
 function lookDir() { const cp = Math.cos(input.pitch); return new THREE.Vector3(-Math.sin(input.yaw) * cp, Math.sin(input.pitch), -Math.cos(input.yaw) * cp); }
 function flatForward() { return new THREE.Vector3(-Math.sin(input.yaw), 0, -Math.cos(input.yaw)); }
 let lastCmd = { ...IDLE_CMD };
-// 8-way dash, d-pad style: forward, the diagonals, sideways and backwards follow your movement keys;
-// with no keys (or only forward) it goes exactly where you aim, up and down included
-function dashDir8() {
-  const f = Math.abs(lastCmd.fwd) > 0.3 ? Math.sign(lastCmd.fwd) : 0, sd = Math.abs(lastCmd.side) > 0.3 ? Math.sign(lastCmd.side) : 0;
-  if (sd === 0 && f >= 0) return lookDir();
-  const s = Math.sin(input.yaw), c = Math.cos(input.yaw);
-  return new THREE.Vector3(-s * f + c * sd, 0, -c * f - s * sd).normalize();
-}
 function moveDirOrForward() {
   const s = Math.sin(input.yaw), c = Math.cos(input.yaw);
   const v = new THREE.Vector3(-s * lastCmd.fwd + c * lastCmd.side, 0, -c * lastCmd.fwd - s * lastCmd.side);
@@ -543,7 +535,7 @@ function useAbility(def, a) {
     case 'fan': break;
     case 'flarefan': eyePos(_o); for (const off of [-0.14, 0, 0.14]) { const d = lookDir().applyAxisAngle(up, off); shootP(def, _o.clone().addScaledVector(d, 0.5), d); } vm.shot(); sfx.fire(def); break;
     // straight where the crosshair points (up/down too)
-    case 'reaper': me.dash(dashDir8(), a.dist, 0.25, 9); dashHits = { set: new Set(), dmg: a.dmg, t: 0.32 }; sfx.dash(); fcam.shake(0.006, 0.2); break;
+    case 'reaper': me.dash(lookDir(), a.dist, 0.25, 9); dashHits = { set: new Set(), dmg: a.dmg, t: 0.32 }; sfx.dash(); fcam.shake(0.006, 0.2); break;
     case 'lunge': me.dash(flatForward(), a.dist, 0.2, 7); sfx.dash(); break;
     case 'slam': if (!me.onGround) { me.vel.y = -28; pendingSlam = a; } break;
     // a fast, wide, flat-spinning boomerang: loops out ahead of you, then curves back to your hand
@@ -778,17 +770,11 @@ function renderModes() {
   const labPlay = lab && rng; // in the lab, Practice Range means "enter the lab"; any other pick plays normally
   $('play').querySelector('span').textContent = labPlay ? 'Enter Ledge Lab' : 'Play';
   $('ldiffBox').style.visibility = rng || onl ? 'hidden' : 'visible';
-  const grid = settings.mode === 'duel' || !!onl; // 1v1s pick from a grid of map screenshots; bigger bot modes use the slider
-  $('mapBlock').classList.toggle('off', !!rng);
-  $('mapCar').classList.toggle('hidden', grid); $('mapGrid').classList.toggle('hidden', !grid);
-  $('mapNote').textContent = onl ? "Online: the host's pick is used" : '';
-  if (grid) renderMapGrid(); else layoutMaps();
+  // 1v1s don't pick a map here: both players vote on it once they're in. Bigger bot modes use the slider.
+  $('mapBlock').classList.toggle('off', !!rng || !!onl || settings.mode === 'duel');
+  layoutMaps();
 }
 const mapShot = (id) => `${import.meta.env.BASE_URL}maps/${id}-shot.webp`;
-function renderMapGrid() {
-  $('mapGrid').innerHTML = mapItems().map((it) => `<button class="mg-card ${settings.map === it.id ? 'on' : ''}" data-id="${it.id}">${it.id === 'random' ? `<span class="mg-img mg-rand">${icon('dices', { size: 46, stroke: 1.7 })}</span>` : `<span class="mg-img"><img src="${mapShot(it.id)}" alt="" loading="lazy" draggable="false"></span>`}<b>${it.name}</b></button>`).join('');
-  $('mapGrid').querySelectorAll('.mg-card').forEach((b) => b.onclick = () => { settings.map = b.dataset.id; applySettings(); sfx.ui(); renderModes(); });
-}
 
 // ---- map slider: an endless carousel. The picked map sits in the middle on a 1:1 preview (45 degree view), the
 // outermost two are half faded, and every move sweeps a highlight across with a horizontal motion blur.
@@ -1116,7 +1102,33 @@ function showPick(onLocked) {
     onLeave: () => leaveFlow(),
   });
 }
-function closeFlowUI() { flowToken++; flowActive = false; document.body.classList.remove('flow'); loading.cancel(); pickScreen.stop(); pickScreen.hide(); loading.hide(); }
+function closeFlowUI() { flowToken++; flowActive = false; document.body.classList.remove('flow'); loading.cancel(); pickScreen.stop(); pickScreen.hide(); loading.hide(); if (!$('vote').classList.contains('hidden')) mapVote.hide(); }
+
+// ---------- 1v1 map vote: both players vote; same pick = that map, different picks = 50/50, no vote = no preference
+const VOTE_SECONDS = 10;
+const mapVote = new MapVote($('vote'), { items: () => mapItems().map((it) => ({ ...it, img: mapShot(it.id) })), sfx });
+function resolveVote(a, b) {
+  const ids = Object.keys(MAPS);
+  const win = !a && !b ? 'random' : !a || !b || a === b ? a || b : Math.random() < 0.5 ? a : b;
+  return { win, map: win === 'random' ? ids[Math.floor(Math.random() * ids.length)] : win };
+}
+// offline duel: the bot votes too, a second or two in
+function voteVsBot(opp, token) {
+  return new Promise((resolve) => {
+    let mine = null, theirs = null, over = false;
+    const finish = async () => {
+      if (over) return; over = true;
+      const r = resolveVote(mine, theirs);
+      await mapVote.reveal(mine, theirs, r.win, MAPS[r.map].name);
+      if (token !== flowToken) { resolve(null); return; }
+      mapVote.hide(); resolve(r);
+    };
+    mapVote.show({ seconds: VOTE_SECONDS, me: { name: settings.name, color: TEAM_COLORS[0] }, opp,
+      onVote: (id) => { mine = id; if (theirs) setTimeout(finish, 450); }, onTimeout: finish,
+      onLeave: () => { over = true; resolve(null); leaveFlow(); } });
+    setTimeout(() => { if (over) return; const ids = Object.keys(MAPS); theirs = ids[Math.floor(Math.random() * ids.length)]; mapVote.setVote('opp', theirs); if (mine) setTimeout(finish, 450); }, 1200 + Math.random() * 1600);
+  });
+}
 // the round is starting: put the loading / pick screens away (locking in whatever is selected if the pick was still open)
 function endFlowUI() {
   if (!flowActive) return;
@@ -1131,6 +1143,12 @@ async function offlineFlow(modeId) {
   start.classList.add('hidden'); $('results').classList.add('hidden'); $('enter').classList.add('hidden');
   startMatch(modeId, { defer: true }); // builds the map and bots behind the loading screen
   const token = ++flowToken; flowActive = true; document.body.classList.add('flow');
+  if (modeId === 'duel') { // 1v1: vote on the map with the bot first
+    const bot = match.actors.find((a) => a.isBot);
+    const r = await voteVsBot({ name: bot ? bot.name : 'Bot', color: TEAM_COLORS[1], bot: true }, token);
+    if (token !== flowToken || !r) return;
+    if (r.map !== map.id) { loadMap(r.map); match.ctx.map = map; }
+  }
   const ok = await loading.run(loadingInfo(), { min: 2300 });
   if (token !== flowToken || !ok) return;
   loading.hide();
@@ -1178,11 +1196,35 @@ function leaveOnline() {
 
 function beginOnline({ ch, host, opp }) {
   clearMatch();
-  net = { ch, host, opp, remote: null, started: false, snapT: 0 };
+  net = { ch, host, opp, remote: null, started: false, snapT: 0, myVote: null, oppVote: null, voteDone: false };
+  const n = net;
   ch.onMsg = onNetMsg;
   ch.onPeers = (peers) => { if (net && net.ch === ch && !peers.some((p) => p.id === opp.id)) opponentLeft(); };
-  onlineStatus(`Connected to ${opp.name || 'opponent'}. Starting…`);
-  if (!host) { const ping = () => nsend('ready', {}); ping(); net.readyIv = setInterval(ping, 600); }
+  // both players vote on the map; the host settles it and tells the guest (with both votes, so both see the same flip)
+  closeOnline(); start.classList.add('hidden'); $('results').classList.add('hidden'); $('enter').classList.add('hidden');
+  flowActive = true; document.body.classList.add('flow');
+  mapVote.show({ seconds: VOTE_SECONDS, me: { name: settings.name, color: TEAM_COLORS[0] }, opp: { name: opp.name || 'Opponent', color: TEAM_COLORS[1] },
+    onVote: (id) => { n.myVote = id; nsend('mv', { v: id }); if (n.host) hostMaybeResolve(); },
+    onTimeout: () => { if (n.host) hostResolve(); },
+    onLeave: () => leaveFlow() });
+  if (!host) { const ping = () => nsend('ready', { v: n.myVote }); ping(); n.readyIv = setInterval(ping, 600); }
+  else { n.voteDeadline = performance.now() + (VOTE_SECONDS + 2) * 1000; n.voteIv = setInterval(() => { if (net !== n || n.voteDone) { clearInterval(n.voteIv); return; } if (performance.now() > n.voteDeadline) hostResolve(); }, 250); }
+}
+function hostMaybeResolve() { const n = net; if (n && n.host && !n.voteDone && n.myVote && n.oppVote) setTimeout(() => { if (net === n) hostResolve(); }, 450); }
+function hostResolve() {
+  const n = net; if (!n || !n.host || n.voteDone) return;
+  n.voteDone = true; clearInterval(n.voteIv);
+  const r = resolveVote(n.myVote, n.oppVote);
+  n.map = r.map; n.startMsg = { map: r.map, a: n.myVote, b: n.oppVote, win: r.win };
+  nsend('start', n.startMsg);
+  revealThenStart(n, n.myVote, n.oppVote, r);
+}
+async function revealThenStart(n, mine, theirs, r) {
+  mapVote.setVote('opp', theirs);
+  await mapVote.reveal(mine, theirs, r.win, (MAPS[r.map] || { name: r.map }).name);
+  if (net !== n) return;
+  mapVote.hide();
+  startOnlineMatch(r.map);
 }
 
 function startOnlineMatch(mapId) {
@@ -1206,8 +1248,9 @@ function onNetMsg(k, d) {
   const n = net; if (!n) return;
   const r = n.remote;
   switch (k) {
-    case 'ready': if (n.host) { const ids = Object.keys(MAPS); const m = n.map || (n.map = settings.map === 'random' || !MAPS[settings.map] ? ids[Math.floor(Math.random() * ids.length)] : settings.map); nsend('start', { map: m }); if (!n.started) startOnlineMatch(m); } break;
-    case 'start': if (!n.host && !n.started) startOnlineMatch(d.map); break;
+    case 'ready': if (n.host) { if (d && d.v !== undefined && !n.voteDone) { n.oppVote = d.v; mapVote.setVote('opp', d.v); hostMaybeResolve(); } if (n.startMsg) nsend('start', n.startMsg); } break;
+    case 'mv': if (!n.voteDone) { n.oppVote = d.v; mapVote.setVote('opp', d.v); if (n.host) hostMaybeResolve(); } break;
+    case 'start': if (!n.host && !n.started && !n.voteDone) { n.voteDone = true; if (n.readyIv) { clearInterval(n.readyIv); n.readyIv = null; } revealThenStart(n, d.b, d.a, { map: d.map, win: d.win }); } break;
     case 'lr': n.peerLoaded = true; break;
     case 'lo': n.oppLocked = true; pickScreen.setOther(0, true); maybeStartRound(); break;
     case 'pg': nsend('po', d); break;
@@ -1279,7 +1322,7 @@ function netStep(dt) {
 function opponentLeft() {
   const n = net; if (!n || !n.ch) return;
   n.ch.leave(); n.ch = null;
-  if (!n.started) { onlineStatus('Your opponent left before the match started.'); return; }
+  if (!n.started) { closeFlowUI(); net = null; player.side = undefined; start.classList.remove('hidden'); $('online').classList.remove('hidden'); onlineStatus('Your opponent left before the match started.'); return; }
   closeFlowUI();
   if (match && match.state !== 'over') {
     match.winner = 0; match.state = 'over';

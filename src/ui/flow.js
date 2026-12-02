@@ -153,3 +153,77 @@ export class PickScreen {
   hide() { this.stop(); this.root.classList.add('out'); setTimeout(() => { if (this.root.classList.contains('out')) { this.root.classList.add('hidden'); this.root.innerHTML = ''; } }, 220); }
   stop() { this.done = true; clearInterval(this.iv); removeEventListener('keydown', this.keyH); }
 }
+
+// ---------------------------------------------------------------- map vote (1v1s)
+// Both players vote on a grid of map screenshots. Same pick = that map; different picks = a 50/50 flip
+// that flickers between the two cards and lands on the winner. A missing vote counts as "no preference".
+export class MapVote {
+  // o: { items: () => [{ id, name, img }], sfx }
+  constructor(root, o) { this.root = root; this.o = o; this.timer = 0; }
+
+  // cfg: { seconds, me: { name, color }, opp: { name, color, bot }, onVote(id), onTimeout(), onLeave() }
+  show(cfg) {
+    this.cfg = cfg; this.votes = { me: null, opp: null }; this.done = false;
+    const items = this.o.items();
+    this.root.innerHTML = `
+      <div class="mv-top"><div class="mv-title">Vote for a map</div><div class="mv-timer" id="mvTimer">0:${String(cfg.seconds).padStart(2, '0')}</div></div>
+      <div class="mv-sub">Same pick: that map. Different picks: 50/50.</div>
+      <div class="mv-grid">${items.map((it) => `<button class="mv-card" data-id="${it.id}"><span class="mg-img ${it.id === 'random' ? 'mg-rand' : ''}">${it.id === 'random' ? icon('dices', { size: 46, stroke: 1.7 }) : `<img src="${it.img}" alt="" draggable="false">`}<span class="mv-dots"></span></span><b>${esc(it.name)}</b></button>`).join('')}</div>
+      <div class="mv-who"><span class="mv-p" style="--tc:${hex(cfg.me.color)}">${esc(cfg.me.name)} <em id="mvMe">voting…</em></span><span class="mv-p" style="--tc:${hex(cfg.opp.color)}">${esc(cfg.opp.name)}${cfg.opp.bot ? ' <span class="botbadge">BOT</span>' : ''} <em id="mvOpp">voting…</em></span></div>
+      <div class="mv-result" id="mvResult"></div>
+      <button class="pk-leave" id="mvLeave">${icon('log-out', { size: 16 })} Leave</button>`;
+    this.root.querySelectorAll('.mv-card').forEach((b) => (b.onclick = () => { if (this.done) return; this.o.sfx && this.o.sfx.ui(); this.setVote('me', b.dataset.id); cfg.onVote && cfg.onVote(b.dataset.id); }));
+    this.root.querySelector('#mvLeave').onclick = () => { this.stop(); cfg.onLeave && cfg.onLeave(); };
+    this.root.classList.remove('hidden', 'out', 'rev');
+    const t0 = performance.now();
+    clearInterval(this.timer);
+    this.timer = setInterval(() => {
+      const left = Math.max(0, cfg.seconds - (performance.now() - t0) / 1000);
+      const el = this.root.querySelector('#mvTimer'); if (el) el.textContent = `0:${String(Math.ceil(left)).padStart(2, '0')}`;
+      if (left <= 0) { clearInterval(this.timer); this.done = true; cfg.onTimeout && cfg.onTimeout(); }
+    }, 100);
+  }
+
+  setVote(who, id) {
+    if (!this.cfg) return;
+    this.votes[who] = id;
+    const name = (this.o.items().find((x) => x.id === id) || { name: '—' }).name;
+    const el = this.root.querySelector(who === 'me' ? '#mvMe' : '#mvOpp'); if (el) el.textContent = id ? name : 'voting…';
+    this.root.querySelectorAll('.mv-card').forEach((c) => {
+      const dots = [['me', this.cfg.me.color], ['opp', this.cfg.opp.color]].filter(([w]) => this.votes[w] === c.dataset.id);
+      c.querySelector('.mv-dots').innerHTML = dots.map(([, col]) => `<i style="background:${hex(col)}"></i>`).join('');
+      c.classList.toggle('mine', this.votes.me === c.dataset.id);
+    });
+  }
+
+  // a, b: the two votes (ids or null); win: the vote that won; mapName: the map that will be played.
+  // Resolves once the flip has landed and the result has been shown.
+  reveal(a, b, win, mapName) {
+    this.stop(); this.done = true;
+    this.root.classList.add('rev');
+    const card = (id) => this.root.querySelector(`.mv-card[data-id="${id}"]`);
+    const res = this.root.querySelector('#mvResult');
+    const land = () => {
+      this.root.querySelectorAll('.mv-card').forEach((c) => c.classList.remove('hot'));
+      const c = card(win); if (c) c.classList.add('hot', 'won');
+      res.innerHTML = `<span>Map</span><b>${esc(mapName)}</b>${win === 'random' ? '<small>picked at random</small>' : ''}`;
+      res.classList.add('on');
+      this.o.sfx && this.o.sfx.countdown && this.o.sfx.countdown(true);
+    };
+    return new Promise((done) => {
+      if (!a || !b || a === b) { land(); setTimeout(done, 1500); return; }
+      // 50/50: flicker between the two picks, slowing down, and stop on the winner
+      const seq = []; let t = 0, gap = 70, on = Math.random() < 0.5 ? a : b;
+      while (gap < 340) { seq.push([t, on]); on = on === a ? b : a; t += gap; gap *= 1.22; }
+      if (seq[seq.length - 1][1] !== win) seq.push([t, win]), (t += gap);
+      seq.forEach(([at, id]) => setTimeout(() => {
+        this.root.querySelectorAll('.mv-card').forEach((c) => c.classList.remove('hot'));
+        const c = card(id); if (c) c.classList.add('hot'); this.o.sfx && this.o.sfx.ui();
+      }, at));
+      setTimeout(() => { land(); setTimeout(done, 1500); }, t + 120);
+    });
+  }
+
+  stop() { clearInterval(this.timer); }
+  hide() { this.stop(); this.cfg = null; this.root.classList.add('out'); setTimeout(() => { if (this.root.classList.contains('out')) { this.root.classList.add('hidden'); this.root.innerHTML = ''; } }, 220); }
+}
