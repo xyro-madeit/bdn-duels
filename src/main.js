@@ -14,7 +14,8 @@ import { hitFlash, tickHitFx, applyHitShake, restoreHitShake } from './fx/hitfx.
 import { Dummy } from './game/targets.js';
 import { Bot } from './bots/bot.js';
 import { NavGraph } from './bots/nav.js';
-import { Match, MODES } from './modes/match.js';
+import { Match, MODES, BREAK } from './modes/match.js';
+import { icon } from './ui/icons.js';
 import { Killcam } from './game/killcam.js';
 import { buildSoldier, poseSoldier, setSoldierLook, setSoldierGun, TEAM_COLORS } from './game/soldier.js';
 import { initFinishers, updateFinishers, playFinisher, FINISHERS } from './fx/finishers.js';
@@ -137,7 +138,7 @@ const me = new Mover(world);
 const fcam = new FPSCamera(camera);
 let nav = new NavGraph(world);
 function respawn() {
-  const s = map.spawns[0];
+  const s = (map.spawns || map.teamSpawns[0])[0]; // every map has team spawns; the range maps also list free spawns
   me.spawn(s.x, 0.01, s.z);
   input.yaw = s.yaw; input.pitch = 0;
 }
@@ -224,14 +225,45 @@ $('play').onclick = () => {
   offlineFlow(settings.mode);
 };
 $('resume').onclick = () => input.lock();
+// Esc during a real match never opens the lobby (so nobody can start a second match on top of it):
+// between rounds it opens the loadout picker, mid-round a pause menu with only Resume or Leave match.
+// The Practice Range keeps the full lobby.
+const inRealMatch = () => !!(match && !match.mode.range && match.state !== 'over' && match.state !== 'idle');
 input.onLockChange = (locked) => {
-  start.classList.toggle('hidden', locked || flowActive);
-  if (locked) $('enter').classList.add('hidden');
-  if (locked) { turntable.stop(); gridTT.stop(); detailTT.stop(); }
+  const lobby = !locked && !flowActive && !inRealMatch();
+  start.classList.toggle('hidden', !lobby);
+  if (locked) { $('enter').classList.add('hidden'); $('pause').classList.add('hidden'); if (breakPick) closeBreakPick(); }
+  if (!lobby) { turntable.stop(); gridTT.stop(); detailTT.stop(); }
   else if ($('tab-locker').classList.contains('on')) turntable.start();
   else if ($('tab-loadout').classList.contains('on')) { gridTT.start(); detailTT.start(); }
+  if (!locked && !flowActive && inRealMatch() && $('results').classList.contains('hidden') && !breakPick) {
+    if (match.between) openBreakPick(); else $('pause').classList.remove('hidden');
+  }
   if (!locked) $('resume').classList.toggle('hidden', !(match && match.state !== 'over'));
 };
+$('pzResume').innerHTML = `${icon('play', { size: 22, stroke: 2.4 })}<span>Resume</span>`;
+$('pzLeave').innerHTML = `${icon('log-out', { size: 18, stroke: 2.2 })}<span>Leave match</span>`;
+$('onClose').innerHTML = icon('x', { size: 20, stroke: 2.4 });
+$('pzResume').onclick = () => { $('pause').classList.add('hidden'); input.lock(); };
+$('pzLeave').onclick = () => { $('pause').classList.add('hidden'); leaveToLobby(); };
+function leaveToLobby() { clearMatch(); startMatch('range'); $('enter').classList.add('hidden'); start.classList.remove('hidden'); }
+// loadout picker during the break between rounds (Esc); it closes itself when the next round starts
+let breakPick = false;
+function openBreakPick() {
+  breakPick = true;
+  pickScreen.show({
+    loadout: loadout.slice(), seconds: Math.max(3, Math.ceil(match.state === 'roundEnd' ? match.timer + BREAK : match.timer)),
+    me: { name: settings.name, lvl: progress.level, color: TEAM_COLORS[0] }, others: pickOthers(),
+    onLock(lo) {
+      loadout = lo; try { localStorage.setItem(LOADOUT_KEY, JSON.stringify(loadout)); } catch (e) {}
+      ws.setLoadout(loadout);
+      try { input.lock(); } catch (e) {} // inside the click that picked the last item, so the browser allows it
+      setTimeout(() => { if (breakPick && !input.locked) { closeBreakPick(); if (inRealMatch()) $('enter').classList.remove('hidden'); } }, 400);
+    },
+    onLeave: () => { closeBreakPick(); leaveToLobby(); },
+  });
+}
+function closeBreakPick() { breakPick = false; pickScreen.stop(); pickScreen.hide(); }
 
 // ---------- debug HUD
 let peak = 0, peakT = 0, fpsN = 0, fpsT = 0;
@@ -303,6 +335,14 @@ function hitscan(o, d, range, attacker = player) {
 function lookDir() { const cp = Math.cos(input.pitch); return new THREE.Vector3(-Math.sin(input.yaw) * cp, Math.sin(input.pitch), -Math.cos(input.yaw) * cp); }
 function flatForward() { return new THREE.Vector3(-Math.sin(input.yaw), 0, -Math.cos(input.yaw)); }
 let lastCmd = { ...IDLE_CMD };
+// 8-way dash, d-pad style: forward, the diagonals, sideways and backwards follow your movement keys;
+// with no keys (or only forward) it goes exactly where you aim, up and down included
+function dashDir8() {
+  const f = Math.abs(lastCmd.fwd) > 0.3 ? Math.sign(lastCmd.fwd) : 0, sd = Math.abs(lastCmd.side) > 0.3 ? Math.sign(lastCmd.side) : 0;
+  if (sd === 0 && f >= 0) return lookDir();
+  const s = Math.sin(input.yaw), c = Math.cos(input.yaw);
+  return new THREE.Vector3(-s * f + c * sd, 0, -c * f - s * sd).normalize();
+}
 function moveDirOrForward() {
   const s = Math.sin(input.yaw), c = Math.cos(input.yaw);
   const v = new THREE.Vector3(-s * lastCmd.fwd + c * lastCmd.side, 0, -c * lastCmd.fwd - s * lastCmd.side);
@@ -503,7 +543,7 @@ function useAbility(def, a) {
     case 'fan': break;
     case 'flarefan': eyePos(_o); for (const off of [-0.14, 0, 0.14]) { const d = lookDir().applyAxisAngle(up, off); shootP(def, _o.clone().addScaledVector(d, 0.5), d); } vm.shot(); sfx.fire(def); break;
     // straight where the crosshair points (up/down too)
-    case 'reaper': me.dash(lookDir(), a.dist, 0.25, 9); dashHits = { set: new Set(), dmg: a.dmg, t: 0.32 }; sfx.dash(); fcam.shake(0.006, 0.2); break;
+    case 'reaper': me.dash(dashDir8(), a.dist, 0.25, 9); dashHits = { set: new Set(), dmg: a.dmg, t: 0.32 }; sfx.dash(); fcam.shake(0.006, 0.2); break;
     case 'lunge': me.dash(flatForward(), a.dist, 0.2, 7); sfx.dash(); break;
     case 'slam': if (!me.onGround) { me.vel.y = -28; pendingSlam = a; } break;
     // a fast, wide, flat-spinning boomerang: loops out ahead of you, then curves back to your hand
@@ -728,8 +768,7 @@ function statsOf(w) {
   const rps = 1 / w.rate;
   return [['Damage', shot / 120, Math.round(shot)], ['Fire rate', Math.min(1, rps / 15), rps.toFixed(1) + '/s'], ['Range', (w.falloff[1] || 60) / 80, w.falloff[1] + ' m'], ['Mobility', w.moveMul || 1, Math.round((w.moveMul || 1) * 100) + '%'], ['Magazine', Math.min(1, w.mag / 40), w.mag]];
 }
-const FIN_ICON = { ghost: '⚰', lightning: 'ϟ', confetti: '✦', shatter: '◆', ember: '♨', pixel: '▦', balloon: '●', spotlight: '✧' };
-const lockTag = (id) => (progress.has(id) ? '' : `<span class="lock">🔒 LV ${progress.levelFor(id)}</span>`);
+const lockTag = (id) => (progress.has(id) ? '' : `<span class="lock">${icon('lock', { size: 12, stroke: 2.5 })} LV ${progress.levelFor(id)}</span>`);
 function renderModes() {
   $('lmodes').innerHTML = Object.values(MODES).map((m) => `<button class="mcard ${settings.mode === m.id ? 'on' : ''}" data-m="${m.id}"><b>${m.name}</b><small>${m.desc}</small>${m.online ? '<span class="tag">ONLINE</span>' : m.range ? '<span class="tag">FREE PLAY</span>' : m.teams && m.teams.length === 3 ? '<span class="tag">NEW</span>' : ''}</button>`).join('');
   $('ldiff').innerHTML = ['easy', 'normal', 'hard'].map((d) => `<button class="${settings.diff === d ? 'on' : ''}" data-d="${d}">${d}</button>`).join('');
@@ -739,8 +778,16 @@ function renderModes() {
   const labPlay = lab && rng; // in the lab, Practice Range means "enter the lab"; any other pick plays normally
   $('play').querySelector('span').textContent = labPlay ? 'Enter Ledge Lab' : 'Play';
   $('ldiffBox').style.visibility = rng || onl ? 'hidden' : 'visible';
-  $('mapBlock').classList.toggle('off', !!(rng || onl)); // the map slider is for bot matches only
-  layoutMaps();
+  const grid = settings.mode === 'duel' || !!onl; // 1v1s pick from a grid of map screenshots; bigger bot modes use the slider
+  $('mapBlock').classList.toggle('off', !!rng);
+  $('mapCar').classList.toggle('hidden', grid); $('mapGrid').classList.toggle('hidden', !grid);
+  $('mapNote').textContent = onl ? "Online: the host's pick is used" : '';
+  if (grid) renderMapGrid(); else layoutMaps();
+}
+const mapShot = (id) => `${import.meta.env.BASE_URL}maps/${id}-shot.webp`;
+function renderMapGrid() {
+  $('mapGrid').innerHTML = mapItems().map((it) => `<button class="mg-card ${settings.map === it.id ? 'on' : ''}" data-id="${it.id}">${it.id === 'random' ? `<span class="mg-img mg-rand">${icon('dices', { size: 46, stroke: 1.7 })}</span>` : `<span class="mg-img"><img src="${mapShot(it.id)}" alt="" loading="lazy" draggable="false"></span>`}<b>${it.name}</b></button>`).join('');
+  $('mapGrid').querySelectorAll('.mg-card').forEach((b) => b.onclick = () => { settings.map = b.dataset.id; applySettings(); sfx.ui(); renderModes(); });
 }
 
 // ---- map slider: an endless carousel. The picked map sits in the middle on a 1:1 preview (45 degree view), the
@@ -751,10 +798,11 @@ let mapBuilt = false, mapDrag = null;
 function buildMaps() {
   const items = mapItems();
   $('mapTrack').innerHTML = items.map((it, i) => {
-    const img = it.id === 'random' ? `<span class="mc-img mc-rand">${['arena', 'crateyard', 'warehouse', 'courtyard'].map((k) => `<img src="${mapImg(k)}" alt="" draggable="false">`).join('')}<b>?</b></span>` : `<span class="mc-img"><img src="${mapImg(it.id)}" alt="" draggable="false"></span>`;
+    const img = it.id === 'random' ? `<span class="mc-img mc-rand">${['arena', 'crateyard', 'warehouse', 'courtyard'].map((k) => `<img src="${mapImg(k)}" alt="" draggable="false">`).join('')}<b>${icon('dices', { size: 54, stroke: 1.8 })}</b></span>` : `<span class="mc-img"><img src="${mapImg(it.id)}" alt="" draggable="false"></span>`;
     return `<button class="mc-card" data-i="${i}" data-id="${it.id}" aria-label="${it.name}">${img}<span class="mc-cap">${it.name}</span></button>`;
   }).join('');
   $('mapTrack').querySelectorAll('.mc-card').forEach((c) => c.onclick = () => { if (mapDrag && mapDrag.moved) return; stepMaps(wrapDelta(+c.dataset.i, mapIndex(), items.length)); });
+  $('mapPrev').innerHTML = icon('chevron-left', { size: 26, stroke: 2.6 }); $('mapNext').innerHTML = icon('chevron-right', { size: 26, stroke: 2.6 });
   $('mapPrev').onclick = () => stepMaps(-1);
   $('mapNext').onclick = () => stepMaps(1);
   // drag / swipe sideways, or scroll sideways over the slider
@@ -766,7 +814,7 @@ function buildMaps() {
   view.addEventListener('wheel', (e) => { if (Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return; e.preventDefault(); wheelAcc += e.deltaX; if (Math.abs(wheelAcc) > 70) { stepMaps(wheelAcc > 0 ? 1 : -1); wheelAcc = 0; } }, { passive: false });
   addEventListener('keydown', (e) => {
     if ((e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
-    if (!$('tab-home').classList.contains('on') || $('mapBlock').classList.contains('off') || $('mapBlock').offsetParent === null) return;
+    if (!$('tab-home').classList.contains('on') || $('mapBlock').classList.contains('off') || $('mapCar').classList.contains('hidden') || $('mapBlock').offsetParent === null) return;
     stepMaps(e.key === 'ArrowRight' ? 1 : -1);
   });
   mapBuilt = true;
@@ -852,7 +900,7 @@ const turntable = new HoverPreview();
 function renderLocker() {
   const sec = (title, kind, items, cur, img) => `<div class="lsec"><div class="lph">${title}</div><div class="lgrid small">${Object.entries(items).map(([k, it]) => {
     const id = kind + ':' + k, ok = progress.has(id);
-    const vis = img ? `<canvas class="sw" width="256" height="256" data-tt="${id}"></canvas>` : kind === 'color' ? `<div class="swatch" style="background:#${it.hex.toString(16).padStart(6, '0')}"></div>` : `<div class="ficon">${{ none: '⛑', beanie: '◗', cap: '◖', headset: '◎', bucket: '◒', crown: '♛', halo: '◯' }[k]}</div>`;
+    const vis = img ? `<canvas class="sw" width="256" height="256" data-tt="${id}"></canvas>` : kind === 'color' ? `<div class="swatch" style="background:#${it.hex.toString(16).padStart(6, '0')}"></div>` : `<div class="ficon">${icon({ none: 'ban', beanie: 'snowflake', cap: 'hard-hat', headset: 'headphones', bucket: 'sun', crown: 'crown', halo: 'circle-dashed' }[k], { size: 34, stroke: 1.8 })}</div>`;
     return `<button class="wcard ${cur === k ? 'on' : ''} ${ok ? '' : 'locked'}" data-kind="${kind}" data-k="${k}">${vis}<b>${it.name}</b>${it.desc ? `<small>${it.desc}</small>` : ''}${lockTag(id)}</button>`;
   }).join('')}</div></div>`;
   $('tab-locker').innerHTML = sec('Wrap · applies to every gun and blade', 'wrap', WRAPS, settings.wrap, true) 
@@ -938,6 +986,7 @@ function clearMatch() {
   flowToken++; loading.cancel(); pickScreen.stop(); document.body.classList.remove('flow'); flowActive = false;
   leaveOnline();
   for (const b of bots) scene.remove(b.model);
+  hud.intermission(null); $('pause').classList.add('hidden'); if (breakPick) closeBreakPick();
   bots = []; match = null; spectate = null; killcam.stop(); killcam.frames.length = 0; hud.killcam(null); hud.round(null);
   for (const s of [...shields]) { s.t = 0; } updateShields(0);
 }
@@ -972,9 +1021,14 @@ function onMatchEvent(type, d) {
     if (type === 'roundEnd') nsend('re', { win: sideOf(d.team), sc: sideScore(), final: d.final });
     if (type === 'matchOver') nsend('over', { win: sideOf(d.winner) });
   }
-  if (type === 'roundStart') { endFlowUI(); hud.big(`ROUND ${d.round}`, match.mode.ffa ? 'First to ' + match.mode.goal : scoreLine()); sfx.countdown(false); }
-  if (type === 'tick') { hud.big(String(d.n), ''); sfx.countdown(false); }
-  if (type === 'go') { hud.big('FIGHT', ''); sfx.countdown(true); ws.openLock = OPEN_LOCK; }
+  const escKey = document.body.classList.contains('pad') ? 'Start' : 'Esc';
+  if (type === 'roundStart') { endFlowUI(); hud.big(`ROUND ${d.round}`, match.mode.ffa ? 'First to ' + match.mode.goal : scoreLine()); sfx.countdown(false); if (match.between) hud.intermission(BREAK, escKey); }
+  if (type === 'tick') {
+    if (match.between && d.n > 3) hud.intermission(d.n, escKey); // the break: quiet timer, big numbers only for the last 3
+    else { hud.intermission(null); hud.big(String(d.n), ''); sfx.countdown(false); }
+  }
+  if (type === 'go') { hud.intermission(null); hud.big('FIGHT', ''); sfx.countdown(true); ws.openLock = OPEN_LOCK; if (breakPick && !pickScreen.done) pickScreen.lock(); }
+  if (type === 'roundEnd' || type === 'matchOver') hud.intermission(null);
   if (type === 'roundEnd') {
     const won = d.team === player.team;
     if (won && !match.mode.ffa) matchXP.rounds++;

@@ -1,17 +1,13 @@
 // Pre-match flow screens: the LOADING screen (who is playing, which mode and map, progress) and the
 // LOADOUT pick (10 s to choose primary, secondary, melee and utility; picking the utility with a full
 // setup locks it in and closes the screen). Pure DOM; main.js supplies the data and callbacks.
+import { icon } from './icons.js';
 import { WEAPONS, SLOTS, byslot } from '../weapons/defs.js';
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const hex = (n) => '#' + n.toString(16).padStart(6, '0');
 const SLOT_NAMES = ['Primary', 'Secondary', 'Melee', 'Utility'];
-const SLOT_ICON = {
-  0: '<svg viewBox="0 0 48 24"><path d="M2 11h26l3-4h10v5h5v4H33l-2 4h-6l-1-4H2z" fill="currentColor"/></svg>',
-  1: '<svg viewBox="0 0 48 24"><path d="M8 6h28v6h-9v6h-7v-6H8z" fill="currentColor"/></svg>',
-  2: '<svg viewBox="0 0 48 24"><path d="M6 20 28 4l4 4L12 22zM30 3l12-1-1 12-4-4z" fill="currentColor"/></svg>',
-  3: '<svg viewBox="0 0 48 24"><circle cx="24" cy="14" r="8" fill="currentColor"/><rect x="21" y="2" width="6" height="5" rx="1" fill="currentColor"/></svg>',
-};
+const SLOT_ICON = { 0: icon('crosshair', { size: 22 }), 1: icon('target', { size: 22 }), 2: icon('sword', { size: 22 }), 3: icon('bomb', { size: 22 }) };
 const avatar = (color) => `<svg viewBox="0 0 40 40" class="av"><rect x="6" y="9" width="28" height="26" rx="7" fill="#d9b48b"/><rect x="6" y="9" width="28" height="12" rx="6" fill="${hex(color)}"/><rect x="13" y="23" width="4" height="5" rx="2" fill="#23252b"/><rect x="23" y="23" width="4" height="5" rx="2" fill="#23252b"/><rect x="15" y="30" width="10" height="2.5" rx="1.2" fill="#23252b" opacity=".55"/></svg>`;
 const star = (n) => `<span class="lvlstar"><svg viewBox="0 0 24 24"><path d="M12 1.5l3 6.3 6.9.8-5.1 4.7 1.4 6.8L12 16.7 5.8 20.1l1.4-6.8L2.1 8.6l6.9-.8z" fill="#3fa9ff" stroke="#bfe3ff" stroke-width="1.2"/></svg><b>${n}</b></span>`;
 
@@ -37,11 +33,11 @@ export class LoadingScreen {
     const panels = info.teams.map((t, i) => (i ? mid(i) : '') + panel(t)).join('');
     this.root.innerHTML = `
       <div class="ld-title"><i></i><b>BDN DUELS</b><i></i></div>
-      <div class="ld-pill"><span class="ico">⚔</span><b>${esc(info.modeName)}</b><u></u><span class="ico pin">◉</span><b>${esc(info.mapName)}</b></div>
+      <div class="ld-pill"><span class="ico">${icon('swords', { size: 18 })}</span><b>${esc(info.modeName)}</b><u></u><span class="ico pin">${icon('map-pin', { size: 18 })}</span><b>${esc(info.mapName)}</b></div>
       <div class="ld-teams n${info.teams.length}">${panels}</div>
-      <div class="ld-load"><svg class="spin" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 1-8.5 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg><b id="ldLabel">LOADING MATCH…</b></div>
+      <div class="ld-load">${icon('loader', { size: 22, stroke: 2.4, cls: 'spin' })}<b id="ldLabel">LOADING MATCH…</b></div>
       <div class="ld-bar"><i id="ldFill"></i><span id="ldPct">0%</span></div>
-      <div class="ld-tip"><span>💡</span><b>TIP:</b> ${esc(TIPS[this.tipI++ % TIPS.length])}</div>`;
+      <div class="ld-tip"><span>${icon('lightbulb', { size: 16 })}</span><b>TIP:</b> ${esc(TIPS[this.tipI++ % TIPS.length])}</div>`;
     this.fill = this.root.querySelector('#ldFill'); this.pct = this.root.querySelector('#ldPct'); this.label = this.root.querySelector('#ldLabel');
     this.root.classList.remove('hidden', 'out');
     this.p = 0; this.draw();
@@ -89,7 +85,7 @@ export class PickScreen {
         <div class="pk-timer" id="pkTimer">0:${String(cfg.seconds).padStart(2, '0')}</div>
         <div class="pk-chips opp" id="pkOpp"></div>
       </div>
-      <button class="pk-leave" id="pkLeave">✕ Leave</button>
+      <button class="pk-leave" id="pkLeave">${icon('log-out', { size: 16 })} Leave</button>
       <div class="pk-title" id="pkTitle"></div>
       <div class="pk-tabs" id="pkTabs"></div>
       <div class="pk-grid" id="pkGrid"></div>
@@ -108,7 +104,7 @@ export class PickScreen {
   }
 
   renderChips() {
-    const c = this.cfg, chip = (p) => `<div class="pk-chip ${p.locked ? 'ok' : ''}" style="--tc:${hex(p.color ?? 0x36d6b0)}">${avatar(p.color ?? 0x36d6b0)}<span class="nm">${esc(p.name)}</span>${p.bot ? '<span class="botbadge">BOT</span>' : star(p.lvl ?? 1)}<em>${p.locked ? '✓ READY' : 'PICKING…'}</em></div>`;
+    const c = this.cfg, chip = (p) => `<div class="pk-chip ${p.locked ? 'ok' : ''}" style="--tc:${hex(p.color ?? 0x36d6b0)}">${avatar(p.color ?? 0x36d6b0)}<span class="nm">${esc(p.name)}</span>${p.bot ? '<span class="botbadge">BOT</span>' : star(p.lvl ?? 1)}<em>${p.locked ? icon('check', { size: 13, stroke: 3 }) + ' READY' : 'PICKING…'}</em></div>`;
     this.root.querySelector('#pkMe').innerHTML = chip({ ...c.me, locked: this.done && this.mine });
     this.root.querySelector('#pkOpp').innerHTML = this.others.map(chip).join('');
   }
@@ -121,11 +117,11 @@ export class PickScreen {
     this.root.querySelector('#pkTitle').textContent = i === 3 ? 'Select a Utility' : `Choose a ${SLOT_NAMES[i]}`;
     this.root.querySelector('#pkTabs').innerHTML = SLOTS.map((s, k) => {
       const w = WEAPONS[this.sel[k]];
-      return `<button class="pk-tab ${k === i ? 'on' : ''} ${this.conf[k] ? 'ok' : ''}" data-i="${k}"><span class="num">${k + 1}</span>${T[w.id] ? `<img src="${T[w.id]}" alt="">` : SLOT_ICON[k]}<b>${SLOT_NAMES[k]}</b><small>${esc(w.name)}</small>${this.conf[k] ? '<i class="chk">✓</i>' : ''}</button>`;
+      return `<button class="pk-tab ${k === i ? 'on' : ''} ${this.conf[k] ? 'ok' : ''}" data-i="${k}"><span class="num">${k + 1}</span>${T[w.id] ? `<img src="${T[w.id]}" alt="">` : SLOT_ICON[k]}<b>${SLOT_NAMES[k]}</b><small>${esc(w.name)}</small>${this.conf[k] ? `<i class="chk">${icon('check', { size: 14, stroke: 3 })}</i>` : ''}</button>`;
     }).join('');
     const list = byslot(SLOTS[i]);
-    this.root.querySelector('#pkGrid').innerHTML = `<button class="pk-card rand" data-id="random"><svg viewBox="0 0 24 24"><path d="M3 7h4l10 10h4M3 17h4l3-3M14 10l3-3h4M18 4l3 3-3 3M18 14l3 3-3 3" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><b>Random</b></button>`
-      + list.map((w) => { const ok = this.o.has(w.id); return `<button class="pk-card ${this.sel[i] === w.id ? 'on' : ''} ${ok ? '' : 'locked'}" data-id="${w.id}" title="${esc(w.desc || '')}">${T[w.id] ? `<img src="${T[w.id]}" alt="">` : ''}<b>${esc(w.name)}</b>${ok ? '' : `<i class="lk">🔒 LV ${this.o.levelFor(w.id)}</i>`}</button>`; }).join('');
+    this.root.querySelector('#pkGrid').innerHTML = `<button class="pk-card rand" data-id="random">${icon('dices', { size: 40, stroke: 1.8 })}<b>Random</b></button>`
+      + list.map((w) => { const ok = this.o.has(w.id); return `<button class="pk-card ${this.sel[i] === w.id ? 'on' : ''} ${ok ? '' : 'locked'}" data-id="${w.id}" title="${esc(w.desc || '')}">${T[w.id] ? `<img src="${T[w.id]}" alt="">` : ''}<b>${esc(w.name)}</b>${ok ? '' : `<i class="lk">${icon('lock', { size: 12, stroke: 2.5 })} LV ${this.o.levelFor(w.id)}</i>`}</button>`; }).join('');
     const left = this.conf.slice(0, 4).map((c, k) => (c ? null : SLOT_NAMES[k])).filter(Boolean);
     this.root.querySelector('#pkHint').textContent = left.length ? `Still to choose: ${left.join(' · ')}. Pick your utility last to lock in, or wait for the timer.` : 'Setup ready.';
     this.root.querySelectorAll('.pk-tab').forEach((b) => (b.onclick = () => this.go(+b.dataset.i)));

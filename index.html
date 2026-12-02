@@ -45,7 +45,8 @@
             <div class="hm-block" id="ldiffBox"><div class="hm-h">Bots</div><div class="seg" id="ldiff"></div></div>
           </div>
           <div class="hm-block mapblock" id="mapBlock">
-            <div class="hm-h">Map</div>
+            <div class="hm-h">Map <small id="mapNote"></small></div>
+            <div class="mapgrid hidden" id="mapGrid"></div>
             <div class="mapcar" id="mapCar" role="group" aria-label="Choose a map">
               <button class="mc-arrow" id="mapPrev" aria-label="Previous map">&#8249;</button>
               <div class="mc-view" id="mapView"><div class="mc-track" id="mapTrack"></div><i class="mc-sweep" id="mapSweep"></i></div>
@@ -120,6 +121,7 @@
   <div id="padHints"><span><b>A</b> Select</span><span><b>B</b> Back</span><span><b>LB</b><b>RB</b> Tabs</span><span><b>START</b> Play</span></div>
   <div id="loading" class="ov hidden"></div>
   <div id="pick" class="ov hidden"></div>
+  <div id="pause" class="ov hidden"><div class="pz"><div class="pz-t">Paused</div><small>The match keeps going while you're here.</small><button id="pzResume" class="bigplay"></button><button id="pzLeave" class="ghostbtn"></button></div></div>
   <div id="enter" class="ov hidden"><button id="enterBtn" class="bigplay"><span>Click to enter</span><small>The match is about to start</small></button></div>
   <div id="online" class="ov hidden">
     <div class="rcard panel oncard">

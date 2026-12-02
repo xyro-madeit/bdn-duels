@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { OPEN_LOCK } from '../weapons/weapons.js';
+import { icon } from './icons.js';
 
 // Combat HUD: dynamic crosshair (gap = real spread), hitmarker, kill X, damage numbers,
 // ammo + weapon slots. Sticker-style panels from the art direction.
@@ -15,11 +16,12 @@ export class Hud {
       <div id="slots"></div>
       <div id="lockBar"><i></i><span>ARMING</span></div>
       <div id="toast"></div>
-      <div id="hp"><div class="hpn"><span class="plus"></span><b>100</b><small>/ 150</small></div><div class="hpbar"><i></i><u></u></div></div>
+      <div id="hp"><div class="hpn"><span class="plus">${icon('plus', { size: 30, stroke: 3.4 })}</span><b>100</b><small>/ 150</small></div><div class="hpbar"><i></i><u></u></div></div>
       <div id="ping"></div>
       <div id="keyHints"></div>
       <div id="feed"></div>
       <div id="roundBar"></div>
+      <div id="breakBar"></div>
       <div id="bigMsg"><b></b><small></small></div>
       <div id="hurtRing"></div>
       <div id="vignette"></div>
@@ -139,6 +141,14 @@ export class Hud {
   ping(ms) { const el = this.root.querySelector('#ping'); if (ms == null) { if (el.textContent) el.textContent = ''; return; } const t = `ONLINE · ${Math.round(ms)} ms`; if (el.textContent !== t) { el.textContent = t; el.dataset.q = ms < 70 ? 'good' : ms < 130 ? 'ok' : 'bad'; } }
   hints(L) { const el = this.root.querySelector('#keyHints'), h = `<span><kbd>${L('ability')}</kbd>Ability</span><span><kbd>${L('util')}</kbd>Utility</span><span><kbd>${L('inspect')}</kbd>Inspect</span>`; if (el.innerHTML !== h) el.innerHTML = h; }
 
+  // the 10 s break between rounds: a small timer plus how to change loadout (null hides it)
+  intermission(n, key = 'Esc') {
+    const el = this.root.querySelector('#breakBar');
+    if (n == null) { el.classList.remove('on'); return; }
+    el.innerHTML = `<span>Next round in</span><b>${n}</b><span class="sep"></span><kbd>${key}</kbd><span>Change loadout</span>`;
+    el.classList.add('on');
+  }
+
   toast(text) { const t = this.root.querySelector('#toast'); t.textContent = text; t.style.opacity = 1; this.toastT = 1.4; }
 
   update(dt, ws, camera) {
@@ -190,16 +200,17 @@ export class Hud {
     const magEl = this.root.querySelector('#mag'), resEl = this.root.querySelector('#res');
     const rb = this.root.querySelector('#rbar');
     if (isGun) {
-      magEl.textContent = s.mag;
+      magEl.textContent = s.mag; magEl.dataset.k = '';
       magEl.className = s.mag === 0 ? 'empty' : s.mag <= d.mag * 0.25 ? 'low' : '';
       resEl.textContent = '/ ' + s.reserve;
       rb.style.opacity = ws.state === 'reload' ? 1 : 0;
       rb.firstElementChild.style.width = (ws.state === 'reload' ? ws.progress * 100 : 0) + '%';
     } else if (d.kind === 'melee') {
-      magEl.textContent = '∞'; magEl.className = ''; resEl.textContent = '';
+      if (magEl.dataset.k !== 'inf') { magEl.innerHTML = icon('infinity', { size: 34, stroke: 2.6 }); magEl.dataset.k = 'inf'; }
+      magEl.className = ''; resEl.textContent = '';
       rb.style.opacity = 0;
     } else {
-      magEl.textContent = '×' + s.charges; magEl.className = s.charges === 0 ? 'empty' : '';
+      magEl.textContent = '×' + s.charges; magEl.dataset.k = ''; magEl.className = s.charges === 0 ? 'empty' : '';
       resEl.textContent = ws.state === 'cook' ? `fuse ${Math.max(0, d.fuse - ws.cookT).toFixed(1)}s` : '';
       const rch = Math.min(d.recharge, ws.cdCap);
       rb.style.opacity = s.charges < d.charges && isFinite(rch) ? 1 : 0;

@@ -9,6 +9,7 @@ export const MOVE = {
   coyote: 0.09, jumpBuffer: 0.12,
   slideMin: 5, slideBoost: 11, slideTime: 0.6, slideCurve: 2.3, slideCd: 0.4, slideBuffer: 0.15,
   slideJumpBonus: 0.6, slideTurn: 1.6,
+  airSteer: 10,                                     // rad/s: mid-air momentum turns toward where you steer (camera + keys)
   maxSpeed: 16,
   bhopWindow: 0.08, bhopLoss: 0.02,
   stepUp: 0.55,
@@ -157,7 +158,18 @@ export class Mover {
         this.accelerate(wx, wz, wl > 0 ? wish * this.speedMul * Math.min(1, wl) : 0, M.accel, dt); // analog stick: partial tilt = slower
       } else {
         // Source-style air accel: tiny wishspeed cap, big accel = air strafing
-        if (wl > 0) this.airAccelerate(wx, wz, M.run * this.speedMul, dt);
+        if (wl > 0) {
+          this.airAccelerate(wx, wz, M.run * this.speedMul, dt);
+          // parkour air control: turning the camera mid-jump re-aims your momentum (speed is kept, not added)
+          const h = Math.hypot(this.vel.x, this.vel.z);
+          if (h > 0.5) {
+            const cur = Math.atan2(this.vel.z, this.vel.x);
+            let da = Math.atan2(wz, wx) - cur;
+            da = ((da + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;
+            const a = cur + Math.sign(da) * Math.min(Math.abs(da), M.airSteer * dt);
+            this.vel.x = Math.cos(a) * h; this.vel.z = Math.sin(a) * h;
+          }
+        }
       }
     }
 

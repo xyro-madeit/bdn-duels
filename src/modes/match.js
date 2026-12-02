@@ -11,6 +11,7 @@ export const MODES = {
 };
 
 const COUNTDOWN = 3, ROUND_END = 4;
+export const BREAK = 10; // seconds between rounds: everyone stands still and can change loadout (Esc)
 
 export class Match {
   // ctx: { map, player, makeBot(team, colorIdx), makeRemote(), respawnActor(actor, spawn), emit(type, data), passive }
@@ -38,6 +39,8 @@ export class Match {
 
   get live() { return this.state === 'live'; }
   get frozen() { return this.state === 'countdown' || this.state === 'idle'; }
+  // between rounds (the round-end banner, then the break): the only time Esc opens the loadout
+  get between() { return !!this.mode.rounds && ((this.state === 'roundEnd' && this.winner === null) || (this.state === 'countdown' && this.round > 1)); }
   enemiesOf(a) { return this.actors.filter((b) => b !== a && b.alive && (this.mode.ffa || b.team !== a.team)); }
   alliesOf(a) { return this.actors.filter((b) => b !== a && b.alive && !this.mode.ffa && b.team === a.team); }
 
@@ -69,7 +72,7 @@ export class Match {
       this.ctx.respawnActor(a, sp);
     }
     this.state = 'countdown';
-    this.timer = COUNTDOWN;
+    this.timer = this.round > 1 && this.mode.rounds ? BREAK : COUNTDOWN;
     this.ctx.emit('roundStart', { round: this.round });
   }
 
