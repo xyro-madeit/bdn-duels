@@ -1472,6 +1472,8 @@ const LOOP = {
   step(dt) {
     if (input.consume('respawn') && isRange()) respawn();
     matchTime += dt;
+    ws.cdCap = match && match.mode.range ? 1 : Infinity; // 1 s cooldowns only in the Practice Range, never in real modes
+    godMode = !!(match && match.mode.range); // immortal only in the Practice Range, never in real modes
     if (match && !match.mode.range) match.update(dt);
     const frozen = match && match.frozen, canAct = player.alive && !frozen && !(match && match.state === 'over');
     const cmd = input.active && canAct ? input.command() : { ...IDLE_CMD, yaw: input.yaw };
