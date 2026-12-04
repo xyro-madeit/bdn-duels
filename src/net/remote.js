@@ -14,7 +14,7 @@ export class RemotePlayer {
     this.maxHp = 150; this.hp = 150; this.alive = true;
     this.kills = 0; this.deaths = 0; this.dmgDealt = 0;
     this.finisher = meta.finisher || 'shatter';
-    this.soldier = buildSoldier(TEAM_COLORS[1]);
+    this.soldier = buildSoldier(TEAM_COLORS[1], 'enemy');
     setSoldierLook(this.soldier, { hat: meta.hat });
     this.model = this.soldier.group; scene.add(this.model);
     this.mover = { pos: new THREE.Vector3(), crouched: false, hSpeed: 0, onGround: true, h: 1.8, vel: new THREE.Vector3() };
@@ -38,7 +38,7 @@ export class RemotePlayer {
   // Their client decides if they die; we just show the predicted health. The net layer forwards
   // the hit (see main.js dealDamage), so these never kill locally.
   damage(n) { if (this.alive) this.hp = Math.max(1, this.hp - n); return false; }
-  knock() {} launch() {} burn() {} mark(time) { this.markT = Math.max(this.markT || 0, time); } blind() {} alert() {} hear() {}
+  chill() {} freeze() {} knock() {} launch() {} burn() {} mark(time) { this.markT = Math.max(this.markT || 0, time); } blind() {} alert() {} hear() {}
 
   spawn(x, z, yaw, y = 0) { this.hp = this.maxHp; this.alive = true; this.model.visible = true; this.model.rotation.set(0, 0, 0); this.snaps.length = 0; this.mover.pos.set(x, y, z); this.yaw = yaw; }
   die() { this.alive = false; this.hp = 0; this.deaths++; }

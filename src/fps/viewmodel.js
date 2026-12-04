@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { buildGun, buildArm } from '../weapons/models.js';
+import { WEAPONS } from '../weapons/defs.js';
 
 // First-person weapon rendered in its own scene + camera (fixed FOV, never clips walls).
 // Rig hierarchy: rig (pose/anim) > holder (scale + per-class base angle) > { item, rightArm, leftArm }.
@@ -8,6 +9,391 @@ const VM_SCALE = 0.6;
 const ease = (t) => t * t * (3 - 2 * t);
 const clamp01 = (t) => Math.max(0, Math.min(1, t));
 const TAU = Math.PI * 2;
+
+// Keyframe track: K = [[t, [v0, v1, ...]], ...] sorted by t; smoothstep between keys, held past the ends.
+function track(p, K) {
+  if (p <= K[0][0]) return K[0][1];
+  for (let i = 1; i < K.length; i++) {
+    if (p <= K[i][0]) {
+      const [t0, a] = K[i - 1], [t1, b] = K[i], k = ease((p - t0) / (t1 - t0));
+      return a.map((v, j) => v + (b[j] - v) * k);
+    }
+  }
+  return K[K.length - 1][1];
+}
+const Z6 = [0, 0, 0, 0, 0, 0], Z3 = [0, 0, 0];
+
+// Assault rifle animations, keyed from the reference clips. Rig offsets are [x, y, z, rx, ry, rz]
+// (rx > 0 muzzle up, ry > 0 muzzle left, rz > 0 rolls the top to the left, so the magazine side faces you).
+const RIFLE = {
+  // equip: swung up from low right, rolled over, settles with a small overshoot
+  equip: [[0, [0.05, -0.26, 0.04, 0.5, 0, 1.1]], [0.45, [0.01, -0.03, 0.01, 0.22, 0.05, 0.2]], [0.78, [0, 0.006, 0, -0.04, 0, -0.04]], [1, Z6]],
+  // reload: tilt the mag side toward you, left hand pulls the mag down and away, brings a fresh one up,
+  // seats it, then the rifle is tipped muzzle-up (charging check) and drops back into the hold
+  reload: [
+    [0, Z6], [0.12, [-0.03, 0.06, -0.015, 0.35, 0.18, -0.85]], [0.24, [-0.035, 0.065, -0.02, 0.32, 0.22, -1.0]],
+    [0.46, [-0.03, 0.06, -0.02, 0.3, 0.25, -1.05]], [0.56, [-0.03, 0.055, -0.015, 0.34, 0.2, -0.85]],
+    [0.68, [-0.04, 0.04, 0, 0.45, 0.08, -0.3]], [0.8, [-0.06, 0.02, 0.02, 0.75, 0, -0.1]], [0.91, [-0.01, -0.01, 0, 0.06, 0, 0.02]], [1, Z6],
+  ],
+  reloadHand: [[0, [0]], [0.08, [0]], [0.2, [1]], [0.58, [1]], [0.7, [0]], [1, [0]]],          // 1 = left hand on the mag
+  reloadMag: [[0, Z3], [0.2, Z3], [0.33, [-0.06, -0.42, 0.06]], [0.38, [-0.06, -0.42, 0.06]], [0.49, [-0.01, -0.1, 0]], [0.55, Z3], [1, Z3]],
+  // inspect: turn the left side toward you, pop the mag and hold it out to look at it, seat it,
+  // then stand the rifle muzzle-up to show the other side, and back to the hold
+  inspect: [
+    [0, Z6], [0.07, [-0.03, 0.06, -0.01, 0.36, 0.2, -0.9]], [0.3, [-0.025, 0.065, -0.015, 0.32, 0.24, -1.0]], [0.48, [-0.03, 0.06, -0.015, 0.34, 0.22, -0.95]],
+    [0.6, [-0.03, 0.055, -0.01, 0.32, 0.2, -0.85]], [0.66, [-0.02, 0.01, 0.01, 0.22, 0.05, -0.1]], [0.73, [-0.06, 0.02, 0.04, 1.05, -0.18, -0.36]],
+    [0.9, [-0.05, 0.022, 0.04, 0.95, -0.28, -0.26]], [0.97, [0, -0.006, 0, -0.04, 0, 0.02]], [1, Z6],
+  ],
+  inspectHand: [[0, [0]], [0.08, [0]], [0.14, [1]], [0.52, [1]], [0.6, [0]], [0.65, [0]], [0.72, [1]], [0.93, [1]], [0.99, [0]], [1, [0]]], // then holds the mag well while it stands upright
+  inspectDrop: [[0, [0]], [0.04, [0.5]], [0.08, [0]], [1, [0]]], // left hand lets go of the handguard
+  inspectMag: [[0, Z3], [0.14, Z3], [0.21, [-0.17, -0.1, 0.03]], [0.46, [-0.15, -0.08, 0.03]], [0.53, [-0.02, -0.05, 0]], [0.58, Z3], [1, Z3]],
+};
+const MAG_GRIP = [-0.035, -0.12, 0]; // left hand cups the bottom of the mag
+
+// Akimbo (Energy Pistols): each hand has its own track, [dx, dy, dz, rx, ry, rz] in gun units, applied to that
+// pistol around its grip and to its arm. With the muzzle up (rx ~1.3), rz rolls the pistol about its barrel so a side faces you.
+const AKIMBO = {
+  // equip: both come up from below muzzle-up, tip forward into the hold (the left one a beat later), small dip and settle
+  equipR: [[0, [-0.06, -0.4, 0.12, 1.5, 0, 0]], [0.45, [-0.03, -0.08, 0.05, 1.25, 0, 0]], [0.75, [0, 0.01, 0, -0.15, 0, 0]], [1, Z6]],
+  equipL: [[0, [0.06, -0.4, 0.12, 1.5, 0, 0]], [0.12, [0.06, -0.4, 0.12, 1.5, 0, 0]], [0.55, [0.03, -0.08, 0.05, 1.25, 0, 0]], [0.85, [0, 0.01, 0, -0.18, 0, 0]], [1, Z6]],
+  // inspect: both up, the right one crosses over to show its side while the left drops, both side-on together,
+  // then they swap (left one up and turned, right one lowered), both muzzle-up and back down into the hold
+  inspectR: [
+    [0, Z6], [0.09, Z6], [0.13, [-0.06, 0.04, 0.02, 1.3, 0, 0]], [0.19, [-0.2, 0.07, -0.02, 1.05, 0, -1.45]], [0.32, [-0.21, 0.07, -0.02, 1.0, 0.1, -1.5]],
+    [0.38, [-0.1, 0.03, 0, 1.15, 0, -1.45]], [0.54, [-0.09, 0.035, 0, 1.2, 0.05, -1.5]], [0.6, [0.03, -0.1, 0.04, 0.55, -0.35, -1.4]],
+    [0.8, [0.04, -0.11, 0.04, 0.5, -0.4, -1.45]], [0.86, [-0.05, 0.02, 0.02, 1.25, 0, 0]], [0.94, [0, 0.008, 0, -0.12, 0, 0]], [1, Z6],
+  ],
+  inspectL: [
+    [0, Z6], [0.09, Z6], [0.13, [0.06, 0.04, 0.02, 1.3, 0, 0]], [0.19, [0.06, -0.2, 0.06, 0.35, 0, 0.3]], [0.32, [0.06, -0.21, 0.06, 0.3, 0, 0.35]],
+    [0.38, [0.1, -0.02, 0.02, 1.05, 0, 1.4]], [0.54, [0.1, -0.01, 0.02, 1.1, 0.05, 1.45]], [0.6, [0.2, 0.06, -0.02, 1.1, 0, 1.45]],
+    [0.8, [0.21, 0.065, -0.02, 1.05, -0.1, 1.5]], [0.86, [0.05, 0.02, 0.02, 1.25, 0, 0]], [0.95, [0, 0.008, 0, -0.12, 0, 0]], [1, Z6],
+  ],
+};
+// Bolt sniper (Longshot). Rig offsets as RIFLE. Hand tracks: [bolt, mag] weights for the right hand (0 = on the grip),
+// `open` = how far the bolt is worked (0 closed, 0.5 lifted, 1 lifted and pulled back), mag = [dx, dy, dz] in gun units.
+const S1 = [1], S0 = [0];
+const SNIPER = {
+  // equip: comes up rolled over with the scope to the left, right hand works the bolt, swings into the hold
+  equip: [[0, [-0.05, -0.12, 0.03, 0.45, 0.1, 0.9]], [0.15, [-0.04, -0.04, 0.02, 0.3, 0.1, 0.8]], [0.45, [-0.035, -0.035, 0.02, 0.28, 0.12, 0.75]], [0.7, [-0.01, -0.01, 0.01, 0.1, 0.03, 0.25]], [0.85, [0, 0.004, 0, -0.03, 0, -0.03]], [1, Z6]],
+  equipHand: [[0, [0, 0]], [0.08, [0, 0]], [0.16, [1, 0]], [0.5, [1, 0]], [0.6, [0, 0]], [1, [0, 0]]],
+  equipOpen: [[0, S0], [0.16, S0], [0.24, [0.5]], [0.32, S1], [0.4, [0.5]], [0.48, S0], [1, S0]],
+  // empty reload: rolled scope-left, bolt open, the right hand swaps the mag from below, bolt closed, back
+  full: [[0, Z6], [0.1, [-0.04, 0.02, 0.02, 0.3, 0.12, 0.85]], [0.5, [-0.045, 0.025, 0.02, 0.28, 0.14, 0.9]], [0.84, [-0.04, 0.02, 0.02, 0.3, 0.12, 0.85]], [0.93, [0, -0.01, 0, 0.05, 0, 0.05]], [1, Z6]],
+  fullHand: [[0, [0, 0]], [0.08, [0, 0]], [0.14, [1, 0]], [0.25, [1, 0]], [0.31, [0, 1]], [0.62, [0, 1]], [0.68, [1, 0]], [0.82, [1, 0]], [0.9, [0, 0]], [1, [0, 0]]],
+  fullOpen: [[0, S0], [0.14, S0], [0.19, [0.5]], [0.24, S1], [0.7, S1], [0.75, [0.5]], [0.8, S0], [1, S0]],
+  fullMag: [[0, Z3], [0.32, Z3], [0.42, [0.05, -0.4, 0.05]], [0.48, [0.05, -0.4, 0.05]], [0.57, [0.01, -0.1, 0]], [0.62, Z3], [1, Z3]],
+  // partial reload: rolled the other way (scope right), the left hand swaps the mag, no bolt
+  part: [[0, Z6], [0.12, [0.0, 0.025, 0.02, 0.25, -0.1, -0.8]], [0.5, [0.005, 0.03, 0.02, 0.24, -0.12, -0.85]], [0.8, [0, 0.025, 0.02, 0.25, -0.1, -0.8]], [0.92, [0, -0.01, 0, 0.05, 0, -0.04]], [1, Z6]],
+  partLeft: [[0, S0], [0.1, S0], [0.22, S1], [0.68, S1], [0.8, S0], [1, S0]],
+  partMag: [[0, Z3], [0.22, Z3], [0.34, [-0.06, -0.4, 0.06]], [0.4, [-0.06, -0.4, 0.06]], [0.52, [-0.01, -0.1, 0]], [0.6, Z3], [1, Z3]],
+  // inspect: turned to show its left side while the left hand holds the mag up beside it; mag back in, then tipped
+  // muzzle-up and rolled to show the right side with the bolt open (chamber check), bolt closed, back to the hold
+  inspect: [
+    [0, Z6], [0.05, [0.02, 0.03, 0.01, 0.25, -0.85, -0.1]], [0.28, [0.025, 0.035, 0.01, 0.28, -0.9, -0.12]], [0.33, [0.01, 0.01, 0.01, 0.15, -0.3, 0]],
+    [0.4, [-0.03, 0.02, 0.02, 0.4, 0.1, 0.6]], [0.45, [-0.04, 0.03, 0.02, 0.7, 0.2, 0.8]], [0.62, [-0.04, 0.03, 0.02, 0.72, 0.24, 0.85]],
+    [0.72, [-0.03, 0.02, 0.02, 0.5, 0.15, 0.6]], [0.84, [0, -0.008, 0, 0.04, 0, 0.02]], [1, Z6],
+  ],
+  inspectHand: [[0, [0, 0]], [0.34, [0, 0]], [0.4, [1, 0]], [0.46, [1, 0]], [0.52, [0, 0]], [0.62, [0, 0]], [0.66, [1, 0]], [0.72, [1, 0]], [0.78, [0, 0]], [1, [0, 0]]],
+  inspectOpen: [[0, S0], [0.4, S0], [0.43, [0.5]], [0.46, S1], [0.66, S1], [0.69, [0.5]], [0.72, S0], [1, S0]],
+  inspectLeft: [[0, S0], [0.04, S0], [0.1, S1], [0.3, S1], [0.36, S0], [1, S0]],
+  inspectMag: [[0, Z3], [0.1, Z3], [0.16, [-0.12, 0.06, 0.12]], [0.27, [-0.11, 0.07, 0.12]], [0.33, Z3], [1, Z3]],
+  // after each shot (unscoped you see it): right hand up to the bolt, lift, pull, push, down, back to the grip
+  cycleHand: [[0, S0], [0.12, S0], [0.24, S1], [0.82, S1], [0.95, S0], [1, S0]],
+  cycleOpen: [[0, S0], [0.24, S0], [0.34, [0.5]], [0.45, S1], [0.58, S1], [0.68, [0.5]], [0.78, S0], [1, S0]],
+};
+// Wasp (SMG), keyed from its clips. Each clip: rig = rig offsets, hand = left hand on the mag (0..1), mag = mag offset
+// (gun units), hide = [from, to] while the mag is out of sight, spin = mag tumble (radians), jolts = when it slams home.
+const SMG = {
+  equip: { rig: [[0, [-0.06, -0.1, 0.03, 0.2, 0.55, 0.35]], [0.55, [0.005, 0.006, 0, -0.04, -0.04, -0.05]], [0.8, [0, -0.002, 0, 0.01, 0.01, 0.01]], [1, Z6]] },
+  // short reload: tipped up and rolled so the mag points left, left hand swaps it from below
+  reload: {
+    rig: [[0, Z6], [0.15, [-0.02, 0.05, 0, 0.55, 0.25, -0.95]], [0.5, [-0.025, 0.055, 0, 0.58, 0.28, -1.0]], [0.75, [-0.02, 0.05, 0, 0.5, 0.22, -0.9]], [0.9, [0, -0.008, 0, 0.04, 0, 0.02]], [1, Z6]],
+    hand: [[0, S0], [0.1, S0], [0.25, S1], [0.7, S1], [0.85, S0], [1, S0]],
+    mag: [[0, Z3], [0.25, Z3], [0.36, [-0.07, -0.38, 0.05]], [0.44, [-0.07, -0.38, 0.05]], [0.58, [-0.01, -0.1, 0]], [0.66, Z3], [1, Z3]],
+    hide: [0.36, 0.44], jolts: [0.64],
+  },
+  // empty reload: the left hand yanks the mag and flings it away down to the right, brings a fresh one up from
+  // the lower left, seats it, then the gun is cocked with a snap
+  empty: {
+    rig: [[0, Z6], [0.12, [-0.02, 0.05, 0, 0.6, 0.3, -1.0]], [0.3, [-0.025, 0.06, 0, 0.75, 0.45, -0.6]], [0.45, [-0.02, 0.05, 0, 0.55, 0.25, -1.05]],
+      [0.72, [-0.02, 0.05, 0, 0.55, 0.25, -1.0]], [0.8, [0, 0.02, 0, 0.25, 0, -0.2]], [0.9, [0, -0.01, 0, 0.05, 0, 0.03]], [1, Z6]],
+    hand: [[0, S0], [0.08, S0], [0.18, S1], [0.3, S1], [0.34, S0], [0.42, S0], [0.52, S1], [0.7, S1], [0.8, S0], [1, S0]],
+    mag: [[0, Z3], [0.18, Z3], [0.28, [-0.06, -0.14, 0.02]], [0.3, [-0.06, -0.14, 0.02]], [0.4, [0.6, -0.12, 0.1]], [0.48, [-0.15, -0.45, 0.05]], [0.6, [-0.01, -0.1, 0]], [0.68, Z3], [1, Z3]],
+    spin: [[0, S0], [0.3, S0], [0.4, [4]], [0.41, S0], [1, S0]],
+    hide: [0.4, 0.48], jolts: [0.66, 0.79],
+  },
+  // inspect: mag side up, flip to the other side and back, pull the mag and hold it up beside the gun, look the gun
+  // over side-on, then seat the mag and back to the hold
+  inspect: {
+    rig: [[0, Z6], [0.1, Z6], [0.14, [-0.02, 0.05, 0.01, 0.45, 0.3, -0.95]], [0.22, [-0.02, 0.055, 0.01, 0.5, 0.35, -1.0]], [0.25, [-0.01, 0.05, 0.01, 0.9, 0.1, -0.2]],
+      [0.29, [0, 0.05, 0.01, 0.5, -0.3, 1.0]], [0.32, [0, 0.05, 0.01, 0.5, -0.3, 0.95]], [0.36, [-0.02, 0.05, 0.01, 0.45, 0.3, -0.95]], [0.42, [0.01, 0.04, 0, 0.5, -0.3, -0.35]],
+      [0.54, [0.01, 0.04, 0, 0.52, -0.32, -0.38]], [0.58, [0, 0.03, 0, 0.75, -0.1, -0.1]], [0.66, [0, 0.03, 0, 0.78, -0.12, -0.12]], [0.7, [-0.02, 0.05, 0.01, 0.45, 0.3, -0.95]],
+      [0.78, [-0.02, 0.05, 0.01, 0.45, 0.28, -0.9]], [0.84, [0, -0.008, 0, 0.04, 0, 0.02]], [0.88, Z6], [1, Z6]],
+    hand: [[0, S0], [0.34, S0], [0.4, S1], [0.72, S1], [0.78, S0], [1, S0]],
+    mag: [[0, Z3], [0.4, Z3], [0.46, [-0.14, -0.02, 0.05]], [0.55, [-0.16, 0, 0.05]], [0.6, [-0.12, 0.1, 0.06]], [0.66, [-0.12, 0.1, 0.06]], [0.71, [-0.01, -0.06, 0]], [0.74, Z3], [1, Z3]],
+    held: true, jolts: [0.73],
+  },
+};
+
+const BOLT_GRIP = [0.025, 0.0, 0.035]; // where the right hand holds the bolt knob (behind and right of it)
+
+const _m1 = new THREE.Matrix4(), _m2 = new THREE.Matrix4(), _e = new THREE.Euler(), _v = new THREE.Vector3(), _q = new THREE.Quaternion(), _one = new THREE.Vector3(1, 1, 1);
+
+// Gunblade, keyed from the reference clips. Both forms show the same rifle model; the sword form (gunblade_blade)
+// holds it up to the right like a blade through its def's fixed pose, rolled so its flat side faces you. Sword-form
+// offsets are relative to that hold. Inspect tracks run over the def's inspect.dur (4.2 s rifle, 5.2 s sword).
+const GBD = WEAPONS.gunblade_blade, GB_POSE = new THREE.Euler(GBD.pose.x, GBD.pose.y, GBD.pose.z);
+const GB_DHIP = WEAPONS.gunblade.vm.hip.map((v, i) => v - GBD.vm.hip[i]); // rifle hip minus sword hip
+const gbAdd = (a, b) => a.map((v, i) => v + b[i]);
+// the sword rig turned back so the model lines up with the rifle hold (start of the rifle -> sword flip)
+const GB_ASGUN = (() => { const e = new THREE.Euler().setFromQuaternion(new THREE.Quaternion().setFromEuler(GB_POSE).invert(), 'XYZ'); return [...GB_DHIP, e.x, e.y, e.z]; })();
+const GB = {
+  // rifle equip: comes up from low right with the barrel stood up, swings into the hold with a small overshoot
+  equip: [[0, [0.05, -0.26, 0.03, 0.95, 0, -0.35]], [0.3, [0.01, -0.06, 0.01, 0.4, 0.08, 0.18]], [0.5, [0, 0.006, 0, -0.04, 0, -0.02]], [0.65, Z6]],
+  // weapon swap onto the Gunblade while it's a sword: rises from below into the hold
+  bladeEquip: [[0, [0.04, -0.28, 0.04, -0.5, 0, 0.3]], [0.6, [0, 0.008, 0, 0.05, 0, -0.04]], [1, Z6]],
+  // rifle -> sword (after a shot lands): tips up and over to the left, then drops into the sword hold with an overshoot
+  toBlade: [[0, GB_ASGUN], [0.4, gbAdd(GB_ASGUN.map((v) => v * 0.45), [-0.03, 0.06, 0.02, 0.35, 0.3, 0])], [0.75, [0.01, 0.01, 0, 0.08, -0.06, -0.1]], [1, Z6]],
+  // sword -> rifle (after a slash lands): the reverse flip
+  toGun: [[0, [-GB_DHIP[0], -GB_DHIP[1], 0, GB_POSE.x, GB_POSE.y, GB_POSE.z]], [0.4, [-0.04, 0.06, 0.02, 0.75, 0.05, -0.25]], [0.75, [0, -0.005, 0, -0.05, 0, -0.03]], [1, Z6]],
+  // rifle inspect (4.2 s): raised and turned to show the right side with the folded blade, then across to show the left, back
+  inspect: [[0.09, Z6], [0.2, [0.03, 0.05, 0.02, 0.95, 0.55, 0.12]], [0.43, [0.035, 0.055, 0.02, 0.9, 0.5, 0.18]],
+    [0.52, [-0.1, 0.0, 0.03, 0.85, 0.25, -0.85]], [0.74, [-0.09, 0.0, 0.03, 0.88, 0.22, -0.75]], [0.84, [0, -0.004, 0, -0.04, 0, 0.02]], [0.92, Z6]],
+  // sword inspect (5.2 s): stood straight up, turned on its long axis a few times to flash both faces, back down
+  // (the ry slot here is that twirl; animGunblade applies it to the gun alone)
+  bladeInspect: [[0.2, Z6], [0.31, [0.03, 0.02, 0.02, 0, 0, 0.75]], [0.38, [0.02, 0.02, 0.02, 0, 0.75, 0.75]], [0.46, [0.04, 0.02, 0.02, 0, -0.7, 0.75]],
+    [0.54, [0.02, 0.02, 0.02, 0, 0.7, 0.75]], [0.62, [0.04, 0.02, 0.02, 0, -0.6, 0.75]], [0.7, [0.03, 0.02, 0.02, 0, 0.3, 0.75]],
+    [0.74, [0.03, 0.02, 0.02, 0, 0, 0.75]], [0.82, [0, 0.006, 0, 0.04, 0, -0.03]], [0.88, Z6]],
+};
+// one sword slash: s = +1 sweeps right to left, -1 left to right. Roll the blade flat (rz), wind it out to the side,
+// sweep it across the middle (the hit lands mid-sweep), carry it off-screen, then come back up into the hold
+const GB_FLAT = -0.81;
+function gbSlash(s) {
+  // the backhand (s = -1) rolls the blade over the top so it lies flat pointing left, then mirrors the forehand
+  const r = s > 0 ? GB_FLAT : GB_FLAT + Math.PI, a = -0.5 * s, b = 1.1 * s;
+  return [[0, Z6], [0.28, [0.13 * s, 0.02, 0.03, 0.1, a, r]], [0.5, [-0.24 * s, -0.04, 0, 0, b, r]],
+    [0.68, [-0.3 * s, -0.16, 0.05, -0.2, b + 0.15 * s, r + 0.21 * s]], [1, Z6]];
+}
+const GB_SLASH = { 1: gbSlash(1), '-1': gbSlash(-1) };
+const _zAxis = new THREE.Vector3(0, 0, 1);
+
+// Clip-keyed guns that use animKeyed (same format as SMG). Times are fractions of the state's duration.
+const KEYED = {
+  // Permafrost: equip swings up from the lower right and overshoots toward you; the reload tips it up, rolls it over,
+  // drops the mag out of sight and brings a fresh one up; inspect shows the gauge side, then the other side
+  permafrost: {
+    equip: { rig: [[0, [0.05, -0.14, 0.05, -0.55, -0.35, -0.5]], [0.5, [-0.01, 0.012, 0.03, 0.06, 0.05, 0.1]], [0.8, [0, -0.003, 0.005, -0.01, 0, -0.01]], [1, Z6]] },
+    reload: {
+      rig: [[0, Z6], [0.12, [-0.02, 0.05, 0, 0.6, 0.15, 0.5]], [0.25, [-0.03, 0.05, 0, 0.55, 0.2, 0.85]], [0.45, [-0.04, 0.06, 0, 0.8, 0.1, 0.3]],
+        [0.75, [-0.04, 0.06, 0, 0.85, 0.1, 0.25]], [0.88, [0, -0.01, 0, 0.04, 0, 0.02]], [1, Z6]],
+      hand: [[0, S0], [0.12, S0], [0.2, S1], [0.75, S1], [0.86, S0], [1, S0]],
+      mag: [[0, Z3], [0.2, Z3], [0.32, [-0.05, -0.4, 0.05]], [0.5, [-0.08, -0.45, 0.05]], [0.64, [-0.01, -0.1, 0]], [0.72, Z3], [1, Z3]],
+      hide: [0.33, 0.5], jolts: [0.72],
+    },
+    inspect: {
+      rig: [[0, Z6], [0.08, Z6], [0.15, [-0.06, 0.05, 0.02, 0.6, 0.6, -0.2]], [0.38, [-0.07, 0.06, 0.02, 0.65, 0.55, -0.15]],
+        [0.5, [-0.08, 0.04, 0, 0.7, -0.5, 0.6]], [0.8, [-0.08, 0.05, 0, 0.72, -0.45, 0.55]], [0.88, [0, -0.01, 0, 0.04, 0, 0.02]], [0.94, Z6], [1, Z6]],
+      drop: [[0.4, S0], [0.47, S1], [0.8, S1], [0.87, S0]],
+    },
+  },
+  // Buzzsaw (minigun): equip snaps up from below with a small overshoot; inspect hefts it up and turns the
+  // ammo-box side toward you, holds it there, then lowers it back
+  minigun: {
+    equip: { rig: [[0, [0.02, -0.22, 0, -0.45, 0, 0]], [0.18, [0.03, 0.012, 0, 0.06, -0.04, -0.05]], [0.4, [0, -0.006, 0, -0.02, 0.02, 0.02]], [0.65, Z6]] },
+    inspect: {
+      rig: [[0, Z6], [0.16, Z6], [0.26, [0, 0.05, 0.02, 0.5, 0.6, 0.2]], [0.32, [-0.03, 0.04, 0.02, 0.45, 0.75, 0.15]], [0.5, [-0.035, 0.045, 0.02, 0.48, 0.72, 0.12]],
+        [0.68, [-0.03, 0.045, 0.02, 0.47, 0.74, 0.14]], [0.74, [0, -0.01, 0, 0.03, 0, 0.01]], [0.78, Z6], [1, Z6]],
+    },
+  },
+  // Tri-Burst: equip rises from the lower left and overshoots; the reload drops the mag while lowering the rifle,
+  // swings it side-on (muzzle left) to seat a new one, then back; inspect: side-on profile, then flipped toward the
+  // upper right showing the other side, a quick dip and back up
+  burst: {
+    equip: { rig: [[0, [-0.06, -0.18, 0.02, -0.5, 0.4, 0.6]], [0.3, [0.01, 0.02, 0.02, 0.08, -0.03, -0.08]], [0.55, [0, -0.004, 0, -0.02, 0.01, 0.01]], [0.75, Z6]] },
+    reload: {
+      rig: [[0, Z6], [0.14, [0.02, -0.06, 0, 0.3, 0.3, 0.6]], [0.29, [-0.03, -0.02, 0, 0.6, 0.4, 0.9]], [0.43, [-0.05, 0.04, 0.03, 0.05, 1.3, 0.1]],
+        [0.57, [-0.04, 0.05, 0.03, 0.15, 1.15, 0.15]], [0.71, [-0.02, 0.06, 0.04, 0.25, 0.9, -0.3]], [0.86, [0.01, 0, 0.01, 0.05, 0.3, 0]], [1, Z6]],
+      hand: [[0, S0], [0.06, S0], [0.12, S1], [0.62, S1], [0.72, S0], [1, S0]],
+      mag: [[0, Z3], [0.12, Z3], [0.2, [-0.04, -0.35, 0.04]], [0.42, [-0.08, -0.4, 0.04]], [0.52, [-0.01, -0.08, 0]], [0.58, Z3], [1, Z3]],
+      hide: [0.21, 0.42], jolts: [0.58],
+    },
+    inspect: {
+      rig: [[0, Z6], [0.19, Z6], [0.24, [0, 0.03, 0.02, 0.1, 0.9, 0.1]], [0.29, [-0.1, 0.07, 0, 0, 1.45, 0]], [0.52, [-0.1, 0.07, 0, 0.03, 1.4, 0.03]],
+        [0.57, [-0.1, 0.02, 0.04, 0.5, -0.9, -0.3]], [0.76, [-0.1, 0.02, 0.04, 0.55, -0.85, -0.25]], [0.81, [-0.02, -0.05, 0.04, 0.3, -0.4, -0.2]],
+        [0.86, [0, -0.2, 0, -0.6, 0, 0]], [0.9, Z6], [1, Z6]],
+    },
+  },
+  // Breacher (pump shotgun): equip rises from below; inspect turns it side-on (muzzle up-left), then stands it
+  // up on the left with the right hand while the left lets go. Shell reloads are in animShotgun.
+  shotgun: {
+    equip: { rig: [[0, [0, -0.2, 0.02, -0.6, 0.1, 0.2]], [0.45, [0.005, 0.01, 0.01, 0.06, -0.02, -0.04]], [0.75, [0, -0.004, 0, -0.01, 0, 0.01]], [1, Z6]] },
+    inspect: {
+      rig: [[0, Z6], [0.16, Z6], [0.21, [-0.02, 0.03, 0.02, 0.15, 0.6, 0.25]], [0.26, [-0.05, 0.05, 0.02, 0.2, 0.95, 0.3]], [0.42, [-0.05, 0.05, 0.02, 0.22, 0.9, 0.3]],
+        [0.47, [-0.02, 0.02, 0.02, 0.4, 0.3, 0.1]], [0.53, [-0.1, 0, 0.02, 1.0, 0.1, -0.3]], [0.84, [-0.1, 0.01, 0.02, 1.05, 0.1, -0.25]],
+        [0.89, [0, 0, 0, 0.2, -0.2, 0.3]], [0.95, Z6], [1, Z6]],
+      drop: [[0.48, S0], [0.53, S1], [0.84, S1], [0.89, S0]],
+    },
+  },
+  // Signal (flare pistol): equip whips in from the right across to the left, then centres; inspect tilts it to
+  // show the side, swings it left, stands it up, twirls it over and brings it back, one-handed
+  flare: {
+    equip: { rig: [[0, [0.05, -0.12, 0.08, 0.4, -0.6, -0.4]], [0.3, [0, 0, 0.06, 0, 1.1, 0.2]], [0.55, [-0.08, -0.03, 0, -0.2, 0.6, 0.3]], [0.8, [0, 0.005, 0, 0.03, -0.03, 0]], [1, Z6]] },
+    inspect: {
+      rig: [[0, Z6], [0.2, Z6], [0.27, [0, 0.04, 0.03, 0.6, 0.6, 0.6]], [0.33, [-0.06, 0.03, 0.04, 0.4, 0.9, 0.5]], [0.4, [-0.08, 0.03, 0.04, 0.5, 0.8, 0.4]],
+        [0.47, [-0.01, 0.03, 0.04, 1.1, 0, 0]], [0.53, [-0.01, 0.03, 0.04, 1.15, 0.05, -0.05]], [0.6, [0, 0, 0.05, 0.3, -1.2, -1.5]],
+        [0.67, [0.02, -0.02, 0.04, -0.3, -1.6, -0.4]], [0.73, [0.03, 0.04, 0.08, 1.2, 0, 0]], [0.8, [0, -0.005, 0, 0.03, 0, 0]], [0.84, Z6], [1, Z6]],
+      drop: [[0.18, S0], [0.25, S1], [0.78, S1], [0.84, S0]],
+    },
+  },
+  // Judge (revolver), one-handed: equip sweeps in from the right; reload tips it muzzle-up and the left hand comes
+  // up to the cylinder, then it snaps shut rolled right; inspect twirls it on the trigger finger and looks it over
+  revolver: {
+    equip: { rig: [[0, [0.08, -0.1, 0.05, 0.2, -0.7, -0.3]], [0.45, [0, 0.005, 0, 0.03, 0.02, 0]], [0.7, Z6]] },
+    reload: {
+      rig: [[0, Z6], [0.1, [-0.02, 0.02, 0, 0.4, 0.2, 0.6]], [0.25, [-0.04, 0.04, 0.02, 1.0, 0.1, 0.3]], [0.65, [-0.04, 0.04, 0.02, 1.05, 0.1, 0.25]],
+        [0.78, [0.01, 0.01, 0, 0.3, -0.1, -0.5]], [0.9, [0, -0.005, 0, 0.03, 0, 0.02]], [1, Z6]],
+      reach: { at: 'muzzle', off: [-0.02, -0.05, 0.12], w: [[0.12, S0], [0.28, S1], [0.66, S1], [0.78, S0]], push: [0.35, 0.6, 0.04] },
+      jolts: [0.78],
+    },
+    inspect: {
+      rig: [[0, Z6], [0.1, Z6], [0.2, [0, 0.04, 0.02, 0.5, 0, 0]], [0.42, [0, 0.04, 0.02, 0.5 - 6.283, 0, 0]], [0.5, [-0.03, 0.03, 0.02, 0.9 - 6.283, 0.1, 0.3]],
+        [0.72, [-0.03, 0.03, 0.02, 0.95 - 6.283, 0.1, 0.25]], [0.8, [0, 0.02, 0.01, 0.2 - 6.283, -0.3, -0.6]], [0.9, [0, 0, 0, -6.283, 0, 0]], [1, [0, 0, 0, -6.283, 0, 0]]],
+    },
+  },
+  // Twin Fang (double-barrel, from the Shorty clips): equip sweeps up from the right; reload breaks it open tipped
+  // up-left, the left hand fetches shells and feeds the breech, then it snaps shut muzzle-up; inspect turns it side-on
+  shorty: {
+    equip: { rig: [[0, [0.07, -0.14, 0.04, -0.2, -0.6, -0.3]], [0.4, [0, 0.01, 0, 0.05, 0.02, -0.02]], [0.7, Z6]] },
+    reload: {
+      rig: [[0, Z6], [0.15, [-0.03, 0.02, 0, 0.5, 0.4, 0.5]], [0.35, [-0.04, 0.04, 0.02, 0.75, 0.2, 0.2]], [0.65, [-0.03, 0.04, 0.02, 0.8, 0.1, 0.1]],
+        [0.78, [0, 0.03, 0.02, 1.0, 0, 0]], [0.9, [0, -0.005, 0, 0.04, 0, 0]], [1, Z6]],
+      drop: [[0.18, S0], [0.28, S1], [0.4, S1], [0.5, S0]],
+      reach: { at: 'home', off: [0, 0.05, 0.16], w: [[0.45, S0], [0.55, S1], [0.7, S1], [0.8, S0]], push: [0.55, 0.7, 0.04] },
+      jolts: [0.78],
+    },
+    inspect: {
+      rig: [[0, Z6], [0.12, Z6], [0.22, [-0.08, 0.04, 0.02, 0.15, 1.2, 0.1]], [0.43, [-0.08, 0.05, 0.02, 0.2, 1.15, 0.1]], [0.55, [-0.06, 0.05, 0.02, 0.5, 0.8, 0.4]],
+        [0.72, [-0.06, 0.05, 0.02, 0.55, 0.75, 0.45]], [0.8, [0, 0, 0, 0.05, 0, 0]], [0.86, Z6], [1, Z6]],
+      drop: [[0.15, S0], [0.22, S1], [0.75, S1], [0.82, S0]],
+    },
+  },
+  // ---- melee (swing keys are for one side; mirror: alternate swings flip x / yaw / roll) ----
+  // Katana: wide right-to-left slash; inspect tilts the edge to the light, points it down, then lays it across
+  katana: {
+    swing: { mirror: true, rig: [[0, Z6], [0.3, [0.08, 0.08, 0.03, 0.4, -0.7, -0.9]], [0.42, [-0.02, 0, -0.06, -0.9, 0.3, 1.2]], [0.55, [-0.16, -0.04, -0.02, -1.0, 1.1, 1.3]], [0.8, [-0.06, -0.02, 0, -0.4, 0.4, 0.5]], [1, Z6]] },
+    inspect: { rig: [[0, Z6], [0.12, Z6], [0.22, [0.03, 0.03, 0, 0.1, -0.4, -0.5]], [0.42, [0.04, 0.04, 0, 0.15, -0.5, -0.6]], [0.55, [0, 0, 0, -0.9, 0.2, 0]],
+      [0.66, [-0.02, 0.03, 0, 0.2, 0.3, 0.4]], [0.77, [-0.04, 0.02, 0, 0.1, 0.2, 1.3]], [0.86, Z6], [1, Z6]] },
+  },
+  // Knife: flipped up out of the hand and caught on equip; diagonal down slash; inspect spins it in the fingers
+  knife: {
+    equip: { rig: [[0, [0.02, -0.15, 0.03, -0.6, 0, 0]], [0.3, [0, 0.01, 0, 0.05, 0, 0]], [0.6, Z6]], itemPos: [[0.1, Z3], [0.3, [0, 0.12, 0]], [0.5, Z3]], itemRot: [[0.1, Z3], [0.5, [-6.283, 0, 0]], [1, [-6.283, 0, 0]]] },
+    swing: { mirror: true, rig: [[0, Z6], [0.28, [0.05, 0.07, 0.03, 0.6, -0.4, -0.6]], [0.4, [-0.06, -0.02, -0.06, -0.6, 0.5, 0.6]], [0.55, [-0.14, -0.08, -0.02, -1.0, 0.8, 0.8]], [0.8, [-0.04, -0.03, 0, -0.3, 0.2, 0.2]], [1, Z6]] },
+    inspect: { rig: [[0, Z6], [0.08, Z6], [0.2, [-0.03, 0.04, 0, 0.1, 0.2, 0.3]], [0.75, [-0.03, 0.04, 0, 0.1, 0.2, 0.3]], [0.85, Z6], [1, Z6]],
+      itemRot: [[0.15, Z3], [0.35, [0, 3.14, 0]], [0.5, [0, 3.14, 1.4]], [0.65, [0, 6.283, 1.4]], [0.78, [-6.283, 6.283, 0]], [1, [-6.283, 6.283, 0]]] },
+  },
+  // Scythe: swung round into both hands on equip; a low sweep from right to left; inspect shows the blade off
+  scythe: {
+    equip: { rig: [[0, [0.1, -0.15, 0.05, 0.8, -0.6, -0.5]], [0.25, [0.02, 0.02, 0.02, 0.3, -0.3, -0.2]], [0.5, [0, 0.01, 0, 0.02, 0.02, 0]], [0.7, Z6]] },
+    swing: { rig: [[0, Z6], [0.3, [0.12, 0.04, 0.04, 0.2, -0.9, -0.4]], [0.5, [-0.1, -0.04, -0.06, -0.3, 0.9, 0.6]], [0.62, [-0.16, -0.04, -0.02, -0.2, 1.2, 0.5]], [0.8, [-0.02, 0.06, 0, 0.6, 0.2, 0]], [1, Z6]] },
+    inspect: { rig: [[0, Z6], [0.12, Z6], [0.3, [0, 0.05, 0.03, 0.4, 0.3, 0.3]], [0.44, [-0.04, 0.06, 0.08, 0.6, 0.6, 0.5]], [0.55, [0, 0.03, 0.02, 0.2, -0.6, -0.2]],
+      [0.77, [0, 0.03, 0.02, 0.25, -0.7, -0.25]], [0.88, Z6], [1, Z6]] },
+  },
+  // Axe: overhead chop, then a flat horizontal swing on the next click
+  axe: {
+    swing: { rig: [[0, Z6], [0.35, [0.02, 0.12, 0.06, 1.1, 0, 0.1]], [0.5, [-0.04, -0.02, -0.06, -0.8, 0.1, 0.2]], [0.62, [-0.05, -0.06, -0.03, -1.0, 0.1, 0.2]], [0.85, [0, -0.02, 0, -0.3, 0, 0]], [1, Z6]] },
+    swing2: { rig: [[0, Z6], [0.3, [0.1, 0.02, 0.04, 0.2, -0.8, -0.9]], [0.5, [-0.12, -0.02, -0.05, -0.2, 0.9, 1.1]], [0.62, [-0.18, -0.04, -0.02, -0.2, 1.2, 1.2]], [0.85, [-0.04, 0, 0, -0.05, 0.3, 0.3]], [1, Z6]] },
+  },
+  // Trowel: scoop-and-jab swing; the wall build swings the flat of it toward you; inspect flips it up and catches it
+  trowel: {
+    swing: { rig: [[0, Z6], [0.25, [0.06, 0.06, 0.02, 0.6, -0.3, -0.3]], [0.4, [-0.03, -0.03, -0.08, -0.8, 0.2, 0.3]], [0.55, [-0.05, -0.05, -0.04, -0.9, 0.3, 0.3]], [0.8, [0, -0.01, 0, -0.2, 0, 0]], [1, Z6]] },
+    ability: { rig: [[0, Z6], [0.25, [-0.08, 0.05, 0.08, 0.4, 0.6, 0.9]], [0.45, [-0.04, -0.02, 0, -0.5, 0.2, 0.3]], [0.7, [0, 0, 0, -0.1, 0, 0]], [1, Z6]] },
+    inspect: { rig: [[0, Z6], [0.12, Z6], [0.22, [0, 0.03, 0, 0.3, 0.2, 0.4]], [0.33, [0, -0.04, 0, -0.2, 0, 0]], [0.44, [0.02, -0.08, 0, -0.3, 0, 0]], [0.55, [0, 0.01, 0, 0.1, 0, 0]],
+      [0.65, [-0.02, 0.03, 0, 0.2, -0.4, -0.5]], [0.87, [-0.02, 0.03, 0, 0.25, -0.35, -0.45]], [0.95, Z6], [1, Z6]],
+      itemPos: [[0.36, Z3], [0.44, [0.05, 0.35, 0]], [0.52, Z3]], itemRot: [[0.36, Z3], [0.52, [-6.283, 0, 0]], [1, [-6.283, 0, 0]]] },
+  },
+  // Glass Shard: a straight forward stab; inspect brings it up close and turns it in the light
+  shard: {
+    equip: { rig: [[0, [0, -0.2, 0.02, -0.5, 0, 0]], [0.4, [0, 0.008, 0, 0.04, 0, 0]], [0.7, Z6]] },
+    swing: { rig: [[0, Z6], [0.25, [0, 0.06, 0.06, 0.5, 0, 0]], [0.4, [-0.04, 0, -0.2, -0.6, 0, 0]], [0.55, [-0.04, -0.02, -0.15, -0.5, 0, 0]], [0.8, [0, -0.01, 0, -0.1, 0, 0]], [1, Z6]] },
+    inspect: { rig: [[0, Z6], [0.25, Z6], [0.32, [-0.05, 0.03, 0.04, 0.3, 0.3, 0.2]], [0.42, [-0.08, 0.05, 0.1, 0.4, 0.6, 0.3]], [0.53, [-0.08, 0.05, 0.1, 0.4, 1.2, 0.3]],
+      [0.64, [-0.04, 0.02, 0.05, 0.3, 0.4, 0.2]], [0.74, Z6], [1, Z6]] },
+  },
+  // ---- utilities ----
+  // Grenades (frag, flash, molotov, smoke): swing in big from the right; inspect holds it up, turns it, tosses it
+  nade: {
+    equip: { rig: [[0, [0.1, 0.02, 0.1, 0.3, -0.9, -0.6]], [0.4, [0.02, 0.01, 0.03, 0.05, -0.1, -0.05]], [0.7, Z6]] },
+    inspect: { rig: [[0, Z6], [0.25, Z6], [0.33, [-0.04, 0.05, 0.06, 0.3, 0.4, 0.2]], [0.55, [-0.05, 0.05, 0.07, 0.35, 0.6, 0.25]], [0.65, [0, -0.02, 0, 0, 0, 0]],
+      [0.76, [0, -0.04, 0, -0.2, 0, 0]], [0.86, Z6], [1, Z6]],
+      itemPos: [[0.68, Z3], [0.74, [0, 0.15, 0]], [0.8, Z3]], itemRot: [[0.68, Z3], [0.8, [-6.283, 0, 0]], [1, [-6.283, 0, 0]]] },
+  },
+  // Medkit: healing lifts it toward you while the left hand works at it; inspect turns it over and holds it up close
+  medkit: {
+    channel: { rig: [[0, Z6], [0.12, [-0.03, 0.04, 0.06, 0.5, 0.3, 0.3]], [0.85, [-0.03, 0.04, 0.06, 0.55, 0.3, 0.3]], [1, Z6]],
+      reach: { at: 'home', off: [0.06, 0.08, -0.04], w: [[0.08, S0], [0.2, S1], [0.8, S1], [0.92, S0]] } },
+    inspect: { rig: [[0, Z6], [0.08, Z6], [0.15, [0, 0.02, 0, 0.2, 0.3, 0.4]], [0.3, [-0.02, 0.03, 0.02, 0.4, -0.3, -0.3]], [0.55, [-0.04, 0.06, 0.1, 0.7, 0.2, 0.2]],
+      [0.76, [-0.04, 0.06, 0.1, 0.75, 0.25, 0.25]], [0.87, [0, -0.1, 0, -0.4, 0, 0]], [0.95, Z6], [1, Z6]],
+      drop: [[0.18, S0], [0.25, S1], [0.85, S1], [0.92, S0]] },
+  },
+  // War Horn: rises from below; the blast raises it to your mouth; inspect turns it to show off the bell
+  horn: {
+    equip: { rig: [[0, [0.02, -0.2, 0.03, -0.6, 0, 0.2]], [0.45, [0, 0.01, 0, 0.05, 0, 0]], [0.7, Z6]] },
+    throw: { rig: [[0, Z6], [0.3, [-0.1, 0.08, 0.15, 1.2, 0.3, 0.2]], [0.8, [-0.1, 0.08, 0.15, 1.25, 0.3, 0.2]], [1, Z6]], keep: true },
+    inspect: { rig: [[0, Z6], [0.2, Z6], [0.32, [-0.04, 0.06, 0.04, 0.4, 0.6, 0.5]], [0.5, [-0.04, 0.06, 0.04, 0.45, 0.55, 0.5]], [0.56, [-0.02, 0.03, 0.04, 0.3, 1.2, 0.2]],
+      [0.78, [-0.02, 0.03, 0.04, 0.32, 1.15, 0.2]], [0.88, Z6], [1, Z6]],
+      drop: [[0.2, S0], [0.28, S1], [0.8, S1], [0.88, S0]] },
+  },
+  // Glass Cannon, one-handed: rises in from below; after the shot the left hand comes up alongside to set a new
+  // crystal; inspect rolls it to one side, then the other
+  cannon: {
+    equip: { rig: [[0, [0.02, -0.18, 0.03, -0.5, 0, 0.1]], [0.45, [0, 0.008, 0, 0.04, 0, -0.02]], [0.7, Z6]] },
+    reload: {
+      rig: [[0, Z6], [0.2, [-0.02, 0.03, 0, 0.25, 0.15, 0.2]], [0.8, [-0.02, 0.03, 0, 0.27, 0.15, 0.18]], [1, Z6]],
+      reach: { at: 'muzzle', off: [-0.03, -0.03, 0.12], w: [[0.1, S0], [0.25, S1], [0.75, S1], [0.9, S0]], push: [0.3, 0.6, 0.05] },
+      jolts: [0.62],
+    },
+    inspect: {
+      rig: [[0, Z6], [0.12, Z6], [0.22, [-0.03, 0.03, 0.02, 0.3, 0.5, 0.6]], [0.4, [-0.03, 0.03, 0.02, 0.35, 0.45, 0.55]], [0.5, [0, 0.03, 0.02, 0.3, -0.4, -0.6]],
+        [0.75, [0, 0.03, 0.02, 0.35, -0.35, -0.55]], [0.85, Z6], [1, Z6]],
+    },
+  },
+};
+
+// Shotgun shell loading (one reload state per shell, chained). The gun holds a loading pose while shells go in:
+// TUBE = rolled top-right so the loading port faces the left hand; PORT = the first shell into an empty gun, swung
+// up-left with the ejection port on top.
+// Flare reload after each shot: muzzle up, the left hand feeds a flare in at the muzzle end, snapped shut rolled right.
+const FLARE_RELOAD = [[0, [0, 0.02, 0.02, 0.6, 0, 0.3]], [0.15, [-0.03, 0.03, 0.03, 0.9, 0.1, 0.1]], [0.55, [-0.03, 0.03, 0.03, 0.95, 0.1, 0.05]],
+  [0.7, [0.01, 0, 0.01, 0.3, -0.1, -0.4]], [0.85, [0, -0.005, 0, 0.03, 0, 0.02]], [1, Z6]];
+const FLARE_HAND = [[0.05, S0], [0.2, S1], [0.6, S1], [0.72, S0]];
+const SHELL_TUBE = [-0.03, 0.04, 0.02, 0.35, -0.1, -0.75], SHELL_PORT = [-0.06, 0.05, 0.02, 0.55, 0.5, 0.9];
+
+// Crossbow (Quill), keyed from the reference clips. The string is the model's 'string' group: it snaps forward when
+// a bolt is fired (squashed toward the cams) and the left hand draws it back during the reload; the bolt shows once cocked.
+const QUILL = {
+  // reload: tips muzzle-up to near vertical, the left hand comes up and draws the string, swings back down past the hold
+  reload: [[0, Z6], [0.12, [-0.03, 0.02, 0.01, 0.55, 0.15, 0.45]], [0.28, [-0.09, 0.05, 0.03, 1.25, 0.05, 0.12]], [0.6, [-0.09, 0.05, 0.03, 1.3, 0, 0.05]], [0.8, [-0.02, 0, 0, -0.22, 0.05, -0.1]], [0.94, Z6]],
+  hand: [[0.2, [0]], [0.34, [1]], [0.6, [1]], [0.74, [0]]],  // left hand on the string
+  pull: [[0.36, [0.03]], [0.56, [1]]],                       // string: 0.03 forward (fired) .. 1 drawn
+  // inspect: hold, turned to show the left side (limbs arcing up-left), then the right side (limbs up-right), back
+  inspect: [[0.17, Z6], [0.24, [-0.02, 0.04, -0.02, 0.94, 0.69, 0.44]], [0.46, [-0.03, 0.05, -0.02, 1.0, 0.64, 0.4]],
+    [0.55, [-0.1, 0.03, 0, 1.3, 0.4, -0.25]], [0.77, [-0.1, 0.04, 0, 1.25, 0.45, -0.2]], [0.83, [-0.03, 0, 0, -0.3, 0.1, 0.1]], [0.88, Z6]],
+  inspectLeft: [[0.15, [0]], [0.21, [1]], [0.82, [1]], [0.87, [0]]], // the left hand lets go while it is turned
+};
+
+// RPG, keyed from the reference clips. The warhead is the model's 'ball' group (hidden while the tube is empty).
+const RPG = {
+  // equip: starts tipped down and back with the rear flare toward you, swings forward and settles
+  equip: [[0, [0.06, 0.05, 0.12, -1.1, 0.7, 0.6]], [0.25, [0.02, -0.04, 0.04, 0.25, 0.1, 0.3]], [0.5, [0, 0.008, 0, -0.04, 0, -0.03]], [0.75, Z6]],
+  // reload (after every shot): tip the muzzle up and left, rolled so the tube's side faces you; the left hand drops
+  // out of view for a fresh warhead, brings it up to the muzzle and pushes it in, then the launcher comes back down
+  reload: [[0, Z6], [0.15, [-0.04, 0.03, 0.02, 0.35, 0.45, 0.5]], [0.78, [-0.045, 0.03, 0.02, 0.38, 0.42, 0.48]], [1, Z6]],
+  ball: [[0.28, [-0.3, -0.45, 0.15]], [0.48, [0, 0, -0.28]], [0.72, Z3]],   // warhead offset from its seat (gun space)
+  hand: [[0, [0]], [0.22, [1]], [0.72, [1]], [0.92, [0]]],                   // left hand: home -> on the warhead
+  // inspect (12.4 s): drop the launcher out of view, juggle three warheads, then bring the launcher back up
+  inspect: [[0.1, Z6], [0.16, [0.02, -0.5, 0.05, -0.5, 0, 0.2]]],
+  back: [[0.87, [0.06, 0.05, 0.12, -1.1, 0.7, 0.6]], [0.93, [0.02, -0.04, 0.04, 0.25, 0.1, 0.3]], [0.96, [0, 0.008, 0, -0.04, 0, -0.03]], [0.98, Z6]],
+};
+const JUGGLE = { t0: 3.2, t1: 9.7, beat: 0.42, flight: 2.4 }; // seconds into the inspect; cascade timing in beats
 
 class Spring {
   constructor(k = 220, c = 24) { this.k = k; this.c = c; this.x = 0; this.v = 0; }
@@ -32,10 +418,13 @@ export class Viewmodel {
     this.rig = null;
     this.def = null;
     this.kickZ = new Spring(260, 26); this.kickR = new Spring(240, 22);
+    this.kickX = new Spring(220, 22); this.kickRz = new Spring(200, 20); // rifle: sideways shove and roll per shot
+    this.kickGR = new Spring(300, 24); this.kickGL = new Spring(300, 24);   // akimbo: each pistol flips on its own shot
+    this.akSide = 1;
     this.swayX = new Spring(120, 18); this.swayY = new Spring(120, 18); this.swayR = new Spring(120, 18);
     this.bob = 0;
     this.flashT = 0;
-    this.pumpT = 1; this.spinA = 0;
+    this.pumpT = 1; this.spinA = 0; this.shellW = 0; this.shellPort = 0; this.shellLast = undefined;
     this.flash = makeFlash();
     this.hidden = false;
     addEventListener('resize', () => { this.cam.aspect = innerWidth / innerHeight; this.cam.updateProjectionMatrix(); });
@@ -52,7 +441,7 @@ export class Viewmodel {
 
   setWeapon(def) {
     if (this.def === def) return;
-    this.def = def;
+    this.def = def; this.shellW = 0; this.shellPort = 0; this.shellLast = undefined;
     if (!this.rigs[def.id]) {
       const gun = buildGun(def, this.cos);
       if (gun.previewOnly) gun.previewOnly.visible = false; // e.g. the fists' locker model: in first person the arms are the fists
@@ -84,6 +473,15 @@ export class Viewmodel {
       gun.magHome = gun.mag ? gun.mag.position.clone() : null;
       gun.pumpHome = gun.pump ? gun.pump.position.clone() : null;
       gun.boltHome = gun.bolt ? gun.bolt.position.clone() : null;
+      gun.leftGunHome = gun.leftGun ? gun.leftGun.position.clone() : null;
+      gun.ballHome = gun.ball ? gun.ball.position.clone() : null;
+      if (gun.string) { // the string's extent along the bow: cams (front) .. nock (back), in its own frame
+        gun.stringHome = gun.string.position.clone(); gun.stringSz = gun.string.scale.z;
+        const b = new THREE.Box3(); gun.string.updateMatrixWorld(true);
+        const inv = gun.string.matrixWorld.clone().invert();
+        gun.string.traverse((o) => { if (o.geometry) { o.geometry.computeBoundingBox(); b.union(o.geometry.boundingBox.clone().applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld))); } });
+        gun.stringZ = [b.min.z, b.max.z, (b.min.y + b.max.y) / 2];
+      }
       this.rigs[def.id] = { rig, gun, holder };
       this.root.add(rig);
     }
@@ -98,6 +496,26 @@ export class Viewmodel {
     if (!d || !d.kick) return;
     this.kickZ.v += d.kick * 30;
     this.kickR.v += d.kickRot * 30;
+    if (d.anim === 'akimbo' && this.rig.gun.leftGun) { // alternate guns: flash and flip on the one that fired
+      this.akSide = -this.akSide;
+      const g = this.rig.gun, left = this.akSide < 0;
+      (left ? g.leftGun : g.group).add(this.flash);
+      if (left) this.flash.position.copy(g.muzzle).sub(g.leftGunHome); else this.flash.position.copy(g.muzzle);
+      (left ? this.kickGL : this.kickGR).v += 2.2;
+    }
+    if (d.anim === 'smg') { this.kickX.v -= d.kick * (6 + Math.random() * 8); this.kickRz.v += (Math.random() - 0.5) * d.kickRot * 45; this.kickR.v += d.kickRot * 12; }
+    if (d.anim === 'permafrost') { this.kickX.v -= d.kick * (5 + Math.random() * 3); this.kickRz.v -= d.kickRot * (8 + Math.random() * 4); this.kickZ.v += d.kick * 12; }
+    if (d.anim === 'minigun') { this.kickX.v += (Math.random() - 0.5) * d.kick * 12; this.kickRz.v += (Math.random() - 0.5) * d.kickRot * 30; }
+    if (d.anim === 'burst') { this.kickX.v += d.kick * 4; this.kickRz.v += d.kickRot * (6 + Math.random() * 4); }
+    if (d.anim === 'shotgun') { this.kickRz.v += d.kickRot * (8 + Math.random() * 4); this.kickX.v -= d.kick * 2; }
+    if (d.anim === 'flare') { this.kickZ.v += d.kick * 15; this.kickRz.v += d.kickRot * 6; }
+    if (d.anim === 'revolver') { this.kickR.v += d.kickRot * 25; this.kickZ.v += d.kick * 8; this.kickRz.v += d.kickRot * 6; }
+    if (d.anim === 'shorty') { this.kickR.v += d.kickRot * 18; this.kickRz.v += d.kickRot * (6 + Math.random() * 4); }
+    if (d.anim === 'cannon') { this.kickZ.v += d.kick * 15; this.kickR.v += d.kickRot * 12; }
+    if (d.anim === 'crossbow') { this.kickR.v += d.kickRot * 10; this.kickRz.v -= d.kickRot * 4; }
+    if (d.anim === 'rpg') { this.kickX.v -= d.kick * 6; this.kickRz.v += d.kickRot * 6; }
+    if (d.anim === 'gunblade') { this.kickX.v += d.kick * (7 + Math.random() * 3); this.kickRz.v -= d.kickRot * (9 + Math.random() * 4); }
+    if (d.anim === 'rifle') { this.kickX.v += d.kick * (9 + Math.random() * 6); this.kickRz.v += (Math.random() - 0.35) * d.kickRot * 22; }
     this.flashT = 0.045;
     this.flash.material.rotation = Math.random() * Math.PI;
     this.flash.scale.setScalar(0.12 * (0.8 + Math.random() * 0.5) * (d.pellets > 1 ? 1.6 : 1));
@@ -117,7 +535,7 @@ export class Viewmodel {
     this.root.visible = !this.hidden;
     const a = ease(ws.adsT);
     // hold the weapon a little further out than the raw hip pose (less crowded view)
-    const far = d.kind === 'melee' ? 0 : 1;
+    const far = d.kind === 'melee' && d.anim !== 'gunblade' ? 0 : 1;
     const hip = [d.vm.hip[0] + 0.012 * far, d.vm.hip[1] - 0.008 * far, d.vm.hip[2] - 0.075 * far];
     let x = hip[0] * (1 - a), y = hip[1] + (-d.vm.sightY * VM_SCALE - hip[1]) * a, z = hip[2] + (d.vm.adsZ - hip[2]) * a;
     let rx = 0, ry = 0, rz = 0;
@@ -141,17 +559,42 @@ export class Viewmodel {
     // recoil spring
     z += this.kickZ.step(dt) * (1 - 0.5 * a);
     rx += this.kickR.step(dt) * (1 - 0.6 * a);
+    x += this.kickX.step(dt) * (1 - 0.7 * a);
+    rz += this.kickRz.step(dt) * (1 - 0.7 * a);
 
     // reset animated sub-parts
     const item = g.group;
+    this.itemAway = false; // set by an animation that puts the weapon away for a while (the RPG's juggling inspect)
     item.position.set(0, 0, 0); item.rotation.set(0, 0, 0);
     if (g.handleA) g.handleA.rotation.x = 0; if (g.handleB) g.handleB.rotation.x = 0; if (g.cyl) g.cyl.rotation.z = 0;
     g.rightArm.position.copy(g.rightHome); g.rightArm.rotation.set(0, 0, 0);
     if (g.leftArm) { g.leftArm.position.copy(g.leftHome); g.leftArm.visible = true; }
-    if (g.mag) { g.mag.position.copy(g.magHome); g.mag.visible = true; }
+    if (g.mag) { g.mag.position.copy(g.magHome); g.mag.rotation.set(0, 0, 0); g.mag.visible = true; }
+    if (g.ball && g.ballHome) g.ball.position.copy(g.ballHome);
+    if (g.juggle) for (const b of g.juggle) b.visible = false;
 
     const p = ws.progress;
-    if (ws.state === 'equip') {
+    const rifle = d.anim === 'rifle' && (ws.state === 'equip' || ws.state === 'reload' || ws.state === 'inspect');
+    const KS = d.anim === 'smg' ? SMG : KEYED[d.anim];
+    const kspec = KS && (ws.state === 'reload' ? (KS.empty && Math.abs(ws.stateDur - d.reloadEmpty) < 1e-3 && d.reloadEmpty !== d.reload ? KS.empty : KS.reload)
+      : ws.state === 'swing' ? (KS.swing2 && ws.swingN % 2 ? KS.swing2 : KS.swing)
+      : ws.state === 'equip' || ws.state === 'inspect' || ws.state === 'ability' || ws.state === 'channel' || ws.state === 'throw' ? KS[ws.state] : null);
+    this.kMirror = !!(kspec && kspec.mirror && ws.swingN % 2);
+    let gb = d.anim === 'gunblade' ? this.animGunblade(ws, p, d, g) : d.anim === 'rpg' ? this.animRpg(ws, p, d, g, item) : d.anim === 'crossbow' ? this.animCrossbow(ws, p, d, g) : d.anim === 'shotgun' ? this.animShotgun(ws, p, dt, g) : d.anim === 'flare' && ws.state === 'reload' ? this.animFlareReload(p, g) : null;
+    if (gb) {
+      x += gb[0]; y += gb[1]; z += gb[2]; rx += gb[3]; ry += gb[4]; rz += gb[5];
+    } else if (kspec) {
+      const r = this.animKeyed(kspec, p, g);
+      x += r[0]; y += r[1]; z += r[2]; rx += r[3]; ry += r[4]; rz += r[5];
+    } else if (d.anim === 'sniper') {
+      const r = this.animSniper(ws, p, g, d);
+      x += r[0]; y += r[1]; z += r[2]; rx += r[3]; ry += r[4]; rz += r[5];
+    } else if (rifle) {
+      const r = this.animRifle(ws.state, p, g);
+      x += r[0]; y += r[1]; z += r[2]; rx += r[3]; ry += r[4]; rz += r[5];
+    } else if (d.anim === 'akimbo' && g.leftGun && (ws.state === 'equip' || ws.state === 'inspect')) {
+      // handled per hand in animAkimbo
+    } else if (ws.state === 'equip') {
       const e = ease(p);
       y -= (1 - e) * 0.28; rx -= (1 - e) * 0.9;
     } else if (ws.state === 'reload') {
@@ -166,20 +609,289 @@ export class Viewmodel {
       x += r[0]; y += r[1]; z += r[2]; rx += r[3];
       if (ws.state === 'throw' && p > 0.35 && !d.instant) item.visible = false;
     }
-    if (!(ws.state === 'throw' && p > 0.35 && !d.instant)) item.visible = !(ws.axeAway > 0 && d.id === 'axe');
+    if (!(ws.state === 'throw' && p > 0.35 && !d.instant && !(kspec && kspec.keep)) && !this.itemAway) item.visible = !(ws.axeAway > 0 && d.id === 'axe');
+
+    if (d.anim === 'akimbo' && g.leftGun) this.animAkimbo(ws, dt, g, item);
 
     // weapon-specific moving parts
     this.pumpT = Math.min(1, this.pumpT + dt / Math.max(0.2, (d.rate || 0.5) * 0.7));
-    if (g.pump) { const k = Math.sin(clamp01((this.pumpT - 0.25) / 0.6) * Math.PI); g.pump.position.z = g.pumpHome.z + k * 0.09; if (g.leftArm) g.leftArm.position.z += k * 0.09; }
-    if (g.bolt && d.id === 'longshot') { const k = Math.sin(clamp01((this.pumpT - 0.2) / 0.6) * Math.PI); g.bolt.position.z = g.boltHome.z + k * 0.08; rz += k * 0.12; }
-    if (g.bolt && d.id === 'quill') g.bolt.visible = ws.slot.mag > 0;
+    if (g.pump) { const k = Math.sin(clamp01((this.pumpT - 0.25) / 0.6) * Math.PI); g.pump.position.z = g.pumpHome.z + k * 0.09; if (d.anim === 'shotgun') { rz += k * 0.22; x -= k * 0.01; } if (g.leftArm) g.leftArm.position.z += k * 0.09; }
+    if (g.bolt && d.id === 'longshot' && d.anim !== 'sniper') { const k = Math.sin(clamp01((this.pumpT - 0.2) / 0.6) * Math.PI); g.bolt.position.z = g.boltHome.z + k * 0.08; rz += k * 0.12; }
+    if (d.anim === 'crossbow' && ws.state !== 'reload') { if (g.bolt) g.bolt.visible = ws.slot.mag > 0; this.xbString(g, ws.slot.mag > 0 ? 1 : 0.03); }
     if (g.spin) { this.spinA += (ws.spinT / (d.spinUp || 1)) * dt * 40; g.spin.rotation.z = this.spinA; }
-    if (g.ball) g.ball.visible = ws.slot.mag > 0;
+    if (g.ball && !(d.anim === 'rpg' && (ws.state === 'reload' || ws.state === 'inspect'))) g.ball.visible = ws.slot.mag > 0;
 
     rig.position.set(x, y, z);
     rig.rotation.set(rx, ry, rz);
 
     if (this.flashT > 0) { this.flashT -= dt; this.flash.visible = true; } else this.flash.visible = false;
+  }
+
+  // Assault rifle equip / reload / inspect (keyframed, see RIFLE). Moves the mag and left hand, returns rig offsets.
+  animRifle(state, p, g) {
+    if (state === 'equip') return track(p, RIFLE.equip);
+    const ins = state === 'inspect';
+    const w = track(p, ins ? RIFLE.inspectHand : RIFLE.reloadHand)[0];
+    const off = track(p, ins ? RIFLE.inspectMag : RIFLE.reloadMag);
+    if (g.mag) {
+      g.mag.position.set(g.magHome.x + off[0], g.magHome.y + off[1], g.magHome.z + off[2]);
+      if (ins) { const held = Math.min(1, Math.hypot(off[0], off[1]) / 0.12); g.mag.rotation.set(0.25 * held, 0.5 * held + Math.sin(p * 9) * 0.15 * held, 0.35 * held); }
+      else g.mag.visible = !(p > 0.33 && p < 0.38); // swap: old mag is let go below the screen, a fresh one comes up
+    }
+    if (g.leftArm && g.magHome) {
+      const hx = g.magHome.x + MAG_GRIP[0] + off[0], hy = g.magHome.y + MAG_GRIP[1] + off[1], hz = g.magHome.z + MAG_GRIP[2] + off[2];
+      g.leftArm.position.set(g.leftHome.x + (hx - g.leftHome.x) * w, g.leftHome.y + (hy - g.leftHome.y) * w, g.leftHome.z + (hz - g.leftHome.z) * w);
+      if (ins) { const dr = track(p, RIFLE.inspectDrop)[0]; g.leftArm.position.y -= 0.22 * dr; g.leftArm.position.x -= 0.06 * dr; }
+    }
+    const r = track(p, ins ? RIFLE.inspect : RIFLE.reload).slice();
+    if (!ins) { const j = Math.sin(clamp01((p - 0.53) / 0.07) * Math.PI); r[1] += 0.012 * j; r[3] -= 0.06 * j; } // mag seats: small jolt
+    else { const h = clamp01((p - 0.14) / 0.38) * (1 - clamp01((p - 0.5) / 0.04)); r[4] += Math.sin(p * 7) * 0.03 * h; } // idle turn while looking
+    return r;
+  }
+
+  // Keyframed mag-fed gun (see SMG): rig offsets, left hand to the mag, mag offset / tumble / hide, slam-home jolts.
+  // RPG (see RPG): equip, the reload after each shot (left hand loads a fresh warhead at the muzzle) and the juggling
+  // inspect. Returns rig offsets, or null to fall through.
+  // Crossbow string: s = 1 drawn (as modelled), down to ~0 snapped forward onto the cams.
+  xbString(g, s) {
+    if (!g.string || !g.stringZ) return;
+    g.string.scale.z = g.stringSz * s;
+    g.string.position.z = g.stringHome.z + g.stringZ[0] * g.stringSz * (1 - s);
+  }
+
+  animCrossbow(ws, p, d, g) {
+    if (ws.state === 'inspect') {
+      const k = track(p, QUILL.inspectLeft)[0];
+      if (g.leftArm) { g.leftArm.position.y -= 0.3 * k; g.leftArm.position.z += 0.15 * k; g.leftArm.visible = k < 0.6; }
+      return track(p, QUILL.inspect);
+    }
+    if (ws.state !== 'reload') return null;
+    const pull = track(p, QUILL.pull)[0];
+    this.xbString(g, pull);
+    if (g.bolt) g.bolt.visible = p > 0.62;
+    const w = track(p, QUILL.hand)[0];
+    if (g.leftArm && g.string && g.stringZ && w > 0) { // left hand on the nock (string centre), in holder space
+      g.string.updateMatrix();
+      _v.set(0, g.stringZ[2], g.stringZ[1]).applyMatrix4(g.string.matrix).applyMatrix4(g.string.parent.matrixWorld);
+      this.rig.holder.worldToLocal(_v);
+      const hx = _v.x, hy = _v.y - 0.04, hz = _v.z + 0.05;
+      g.leftArm.position.set(g.leftHome.x + (hx - g.leftHome.x) * w, g.leftHome.y + (hy - g.leftHome.y) * w, g.leftHome.z + (hz - g.leftHome.z) * w);
+    }
+    return track(p, QUILL.reload);
+  }
+
+  // Shotgun shells: a smoothed weight holds the loading pose across chained shell states; each shell the left hand
+  // dips away for a shell and pushes it in.
+  animShotgun(ws, p, dt, g) {
+    const loading = ws.state === 'reload';
+    if (loading && this.shellLast === undefined) { this.shellLast = p; this.shellN = 0; this.shellEmpty = ws.slot.mag === 0; }
+    if (loading && p < this.shellLast - 0.3) this.shellN++;
+    if (!loading) this.shellLast = undefined; else this.shellLast = p;
+    this.shellW = (this.shellW || 0) + ((loading ? 1 : 0) - (this.shellW || 0)) * Math.min(1, dt * 12);
+    this.shellPort = (this.shellPort || 0) + ((loading && this.shellEmpty && this.shellN === 0 ? 1 : 0) - (this.shellPort || 0)) * Math.min(1, dt * 8);
+    if (this.shellW < 0.002 || ws.state === 'equip' || ws.state === 'inspect') return null;
+    const w = ease(clamp01(this.shellW)), q = this.shellPort;
+    const r = SHELL_TUBE.map((v, i) => (v + (SHELL_PORT[i] - v) * q) * w);
+    if (loading) {
+      const fetch = Math.sin(clamp01(p / 0.6) * Math.PI), push = Math.sin(clamp01((p - 0.6) / 0.3) * Math.PI);
+      r[3] -= 0.04 * push; r[2] += 0.01 * push;
+      if (g.leftArm) {
+        g.leftArm.position.x += (-0.05 * fetch) * w;
+        g.leftArm.position.y += (0.01 + 0.08 * q - 0.2 * fetch) * w;
+        g.leftArm.position.z += (0.2 - 0.04 * push) * w;
+      }
+    } else if (g.leftArm) { g.leftArm.position.y += 0.01 * w; g.leftArm.position.z += 0.2 * w; }
+    return r;
+  }
+
+  animFlareReload(p, g) {
+    const w = track(p, FLARE_HAND)[0];
+    if (g.leftArm && g.muzzle && w > 0) { // left hand to the muzzle end, pushing the flare in
+      const push = clamp01((p - 0.25) / 0.3) * 0.06;
+      const hx = g.muzzle.x - 0.02, hy = g.muzzle.y - 0.05, hz = g.muzzle.z + 0.02 + push;
+      g.leftArm.position.set(g.leftHome.x + (hx - g.leftHome.x) * w, g.leftHome.y + (hy - g.leftHome.y) * w, g.leftHome.z + (hz - g.leftHome.z) * w);
+    }
+    return track(p, FLARE_RELOAD);
+  }
+
+  animRpg(ws, p, d, g, item) {
+    if (ws.state === 'equip') return track(p, RPG.equip);
+    if (ws.state === 'reload') {
+      const r = track(p, RPG.reload);
+      if (g.ball && g.ballHome) {
+        const o = track(p, RPG.ball);
+        g.ball.position.set(g.ballHome.x + o[0], g.ballHome.y + o[1], g.ballHome.z + o[2]);
+        g.ball.visible = p > 0.22;
+        if (g.leftArm) { // the hand rides just under and behind the warhead while it carries it
+          const w = track(p, RPG.hand)[0];
+          g.leftArm.position.set(
+            g.leftHome.x + (g.ball.position.x - g.leftHome.x) * w,
+            g.leftHome.y + (g.ball.position.y - 0.06 - g.leftHome.y) * w,
+            g.leftHome.z + (g.ball.position.z + 0.05 - g.leftHome.z) * w);
+        }
+      }
+      return r;
+    }
+    if (ws.state !== 'inspect') return null;
+    const T = p * ws.stateDur;
+    if (p < 0.2) return track(p, RPG.inspect);          // launcher (and hands) drop out of view
+    if (p >= 0.85) { if (g.ball) g.ball.visible = ws.slot.mag > 0; return track(p, RPG.back); } // launcher comes back up
+    if (g.ball) g.ball.visible = false;
+    item.visible = false; this.itemAway = true;
+    // juggling: the rig sits at the camera so the hands can be placed in screen terms (holder units = metres / 0.6)
+    const H = [d.vm.hip[0] + 0.012, d.vm.hip[1] - 0.008, d.vm.hip[2] - 0.075];
+    const J = JUGGLE, B = J.beat;
+    const up = clamp01((T - J.t0) / 0.3) - clamp01((T - J.t1) / 0.35);   // hands rise into view, later drop away
+    const drop = (1 - ease(up)) * 0.7;
+    const tb = Math.max(0, T - J.t0 - 0.2) / B;                             // time in beats since the first throw
+    const throwing = T < J.t1 - 0.5;
+    const hand = (i, t) => { // i: 0 right, 1 left. Each hand dips as it catches and scoops inward to throw
+      const ph = ((t - i) % 2 + 2) % 2 / 2, s = i ? -1 : 1;
+      return [s * (0.24 - 0.06 * Math.sin(ph * TAU)), -0.3 - drop - 0.07 * (1 - Math.cos(ph * TAU)) / 2, -1.05];
+    };
+    const tStop = throwing ? tb : (J.t1 - 0.5 - J.t0 - 0.2) / B;           // no new throws in the last half second
+    if (!g.juggle && g.ball) {
+      g.juggle = [0, 1, 2].map(() => { const c = g.ball.clone(true); c.visible = false; c.scale.setScalar(0.6); this.rig.holder.add(c); return c; });
+    }
+    if (g.juggle) g.juggle.forEach((b, k) => {
+      let pos;
+      if (tb < k) pos = hand(k % 2, tb);                                     // still waiting in a hand for its first throw
+      else {
+        const n = k + 3 * Math.floor((Math.min(tb, tStop + 3) - k) / 3), u = tb - n;
+        if (u < J.flight) { // in the air: a parabola from one hand to the other
+          const A = hand(n % 2, n), Bp = hand((n + 1) % 2, n + J.flight), q = u / J.flight;
+          pos = [A[0] + (Bp[0] - A[0]) * q, A[1] + (Bp[1] - A[1]) * q + 4 * 0.75 * q * (1 - q), A[2]];
+          b.rotation.set(u * 2.4 + k, 0.6, u * 0.8);
+        } else pos = hand((n + 1) % 2, tb);
+        if (u >= J.flight || tb < k) b.rotation.set(-0.3, 0.2 * k, 0);
+      }
+      b.position.set(pos[0], pos[1], pos[2]);
+      b.visible = up > 0.01 && pos[1] > -1.3;
+    });
+    // the arms follow the hands
+    const r = hand(0, tb), l = hand(1, tb);
+    g.rightArm.position.set(r[0], r[1] - 0.06, r[2] + 0.04);
+    if (g.leftArm) g.leftArm.position.set(l[0], l[1] - 0.06, l[2] + 0.04);
+    return [-H[0], -H[1], -H[2], 0, 0, 0];
+  }
+
+  // Gunblade (see GB): rifle equip / inspect, the morph flips, and the whole sword form (hold, slashes, dash, inspect).
+  // Returns rig offsets, or null to fall through to the shared animations.
+  animGunblade(ws, p, d, g) {
+    const blade = d.kind === 'melee';
+    if (blade && g.poseGroup) g.poseGroup.rotation.set(d.pose.x, d.pose.y, d.pose.z); // undo last frame's backhand roll
+    if (ws.state === 'equip') {
+      // flipping back to the rifle: the left hand lets go and re-grabs the barrel once it has come down
+      if (ws.morphAnim && !blade && g.leftArm && p < 0.45) g.leftArm.visible = false;
+      return track(p, ws.morphAnim ? (blade ? GB.toBlade : GB.toGun) : blade ? GB.bladeEquip : GB.equip);
+    }
+    if (ws.state === 'inspect') {
+      if (!blade) return track(p, GB.inspect);
+      // sword inspect: the twirl (keyed in the ry slot) turns the gun on its own long axis so the hands stay on it
+      const r = track(p, GB.bladeInspect); g.group.rotation.z = r[4] * 1.8;
+      return [r[0], r[1], r[2], r[3], 0, r[5]];
+    }
+    if (!blade) return null;
+    if (ws.state === 'swing') {
+      const s = ws.swingN % 2 ? 1 : -1, r = track(p, GB_SLASH[s]);
+      if (s > 0) return r;
+      // backhand: roll the gun alone about the grip (rolling the whole rig would swing the arms up into view)
+      // and let go with the left hand while the blade is rolled over
+      _q.setFromAxisAngle(_zAxis, r[5]); g.poseGroup.quaternion.premultiply(_q);
+      if (g.leftArm) g.leftArm.visible = Math.abs(r[5]) < 0.9;
+      return [r[0], r[1], r[2], r[3], r[4], 0];
+    }
+    if (ws.state === 'ability') return this.animMelee(p, ws, d, g); // dash: thrust forward
+    return Z6;
+  }
+
+  animKeyed(spec, p, g) {
+    const r = track(p, spec.rig).slice();
+    const w = spec.hand ? track(p, spec.hand)[0] : 0, off = spec.mag ? track(p, spec.mag) : Z3;
+    if (g.mag && spec.mag) {
+      g.mag.position.set(g.magHome.x + off[0], g.magHome.y + off[1], g.magHome.z + off[2]);
+      if (spec.hide) g.mag.visible = !(p > spec.hide[0] && p < spec.hide[1]);
+      if (spec.spin) g.mag.rotation.x = track(p, spec.spin)[0];
+      if (spec.held) { const h = Math.min(1, Math.hypot(off[0], off[1]) / 0.12); g.mag.rotation.set(0.3 * h, 0.5 * h + Math.sin(p * 11) * 0.15 * h, 0.3 * h); }
+    }
+    if (g.leftArm && g.magHome && spec.hand) {
+      const hx = g.magHome.x + MAG_GRIP[0] + off[0], hy = g.magHome.y + MAG_GRIP[1] + off[1], hz = g.magHome.z + MAG_GRIP[2] + off[2];
+      g.leftArm.position.set(g.leftHome.x + (hx - g.leftHome.x) * w, g.leftHome.y + (hy - g.leftHome.y) * w, g.leftHome.z + (hz - g.leftHome.z) * w);
+    }
+    if (g.leftArm && spec.reach) { // left hand to a point near the muzzle or its own home (+off), pushing in along z
+      const R = spec.reach, w = track(p, R.w)[0];
+      if (w > 0) {
+        const b = R.at === 'muzzle' ? g.muzzle : g.leftHome, ps = R.push ? clamp01((p - R.push[0]) / (R.push[1] - R.push[0])) * R.push[2] : 0;
+        const hx = b.x + R.off[0], hy = b.y + R.off[1], hz = b.z + R.off[2] - ps, a = g.leftArm.position;
+        a.set(a.x + (hx - a.x) * w, a.y + (hy - a.y) * w, a.z + (hz - a.z) * w);
+      }
+    }
+    if (g.leftArm && spec.drop) { const k = track(p, spec.drop)[0]; g.leftArm.position.y -= 0.3 * k; g.leftArm.position.z += 0.15 * k; g.leftArm.visible = k < 0.6; }
+    if (spec.itemRot) { const q = track(p, spec.itemRot); g.group.rotation.set(q[0], q[1], q[2]); }
+    if (spec.itemPos) { const q = track(p, spec.itemPos); g.group.position.set(q[0], q[1], q[2]); }
+    if (this.kMirror) { r[0] = -r[0]; r[4] = -r[4]; r[5] = -r[5]; }
+    for (const t of spec.jolts || []) { const j = Math.sin(clamp01((p - t + 0.03) / 0.06) * Math.PI); r[1] += 0.01 * j; r[3] -= 0.06 * j; }
+    return r;
+  }
+
+  // Bolt sniper: equip, empty (full) and partial reload, inspect, and the bolt cycle after each shot.
+  animSniper(ws, p, g, d) {
+    const st = ws.state, S = SNIPER;
+    let rig = Z6, hand = [0, 0], open = 0, left = 0, mag = Z3;
+    if (st === 'equip') { rig = track(p, S.equip); hand = track(p, S.equipHand); open = track(p, S.equipOpen)[0]; }
+    else if (st === 'reload') {
+      const full = Math.abs(ws.stateDur - d.reloadEmpty) < 1e-3 && d.reloadEmpty !== d.reload;
+      if (full) { rig = track(p, S.full); hand = track(p, S.fullHand); open = track(p, S.fullOpen)[0]; mag = track(p, S.fullMag); }
+      else { rig = track(p, S.part); left = track(p, S.partLeft)[0]; mag = track(p, S.partMag); }
+      if (g.mag) g.mag.visible = !(full ? p > 0.42 && p < 0.48 : p > 0.34 && p < 0.4);
+    } else if (st === 'inspect') {
+      rig = track(p, S.inspect); hand = track(p, S.inspectHand); open = track(p, S.inspectOpen)[0]; left = track(p, S.inspectLeft)[0]; mag = track(p, S.inspectMag);
+      const h = clamp01((p - 0.47) / 0.04) * (1 - clamp01((p - 0.6) / 0.04)); rig = rig.slice(); rig[5] += Math.sin(p * 30) * 0.04 * h; // turn it in the light
+    } else if (this.pumpT < 1) { // bolt cycle after a shot
+      hand = [track(this.pumpT, S.cycleHand)[0], 0]; open = track(this.pumpT, S.cycleOpen)[0];
+      rig = [0, 0, 0, 0.04 * hand[0], 0, 0.18 * hand[0]];
+    }
+    // bolt: lift (rotate up about the barrel axis), then slide back
+    const lift = clamp01(open * 2), slide = clamp01(open * 2 - 1);
+    if (g.bolt) { g.bolt.position.copy(g.boltHome); g.bolt.position.z += 0.075 * slide; g.bolt.rotation.set(0, 0, 1.15 * lift); }
+    if (g.mag) g.mag.position.set(g.magHome.x + mag[0], g.magHome.y + mag[1], g.magHome.z + mag[2]);
+    // right hand: grip -> bolt knob / mag
+    const rh = g.rightHome;
+    if (g.bolt && (hand[0] > 0 || hand[1] > 0)) {
+      const kx = g.boltHome.x + 0.085 * Math.cos(1.15 * lift) + BOLT_GRIP[0], ky = g.boltHome.y + 0.085 * Math.sin(1.15 * lift) + BOLT_GRIP[1], kz = g.boltHome.z + 0.075 * slide + BOLT_GRIP[2];
+      const mx = g.magHome.x + mag[0] + 0.03, my = g.magHome.y + mag[1] - 0.1, mz = g.magHome.z + mag[2];
+      const w0 = 1 - hand[0] - hand[1];
+      g.rightArm.position.set(rh.x * w0 + kx * hand[0] + mx * hand[1], rh.y * w0 + ky * hand[0] + my * hand[1], rh.z * w0 + kz * hand[0] + mz * hand[1]);
+    }
+    // left hand: handguard -> mag
+    if (g.leftArm && left > 0 && g.magHome) {
+      const hx = g.magHome.x + MAG_GRIP[0] + mag[0], hy = g.magHome.y + MAG_GRIP[1] + mag[1], hz = g.magHome.z + MAG_GRIP[2] + mag[2];
+      g.leftArm.position.set(g.leftHome.x + (hx - g.leftHome.x) * left, g.leftHome.y + (hy - g.leftHome.y) * left, g.leftHome.z + (hz - g.leftHome.z) * left);
+    }
+    if (st === 'inspect' && g.mag) g.mag.rotation.set(0.3 * left, 0.6 * left, 0);
+    return rig;
+  }
+
+  // Akimbo: pose each pistol (and its arm) from its own track. The right pistol is the item itself; the left one is a
+  // child of it, so its local transform is solved so it ends up where its own track puts it.
+  animAkimbo(ws, dt, g, item) {
+    const p = ws.progress, st = ws.state;
+    const R = st === 'equip' ? track(p, AKIMBO.equipR) : st === 'inspect' ? track(p, AKIMBO.inspectR) : Z6;
+    const L = st === 'equip' ? track(p, AKIMBO.equipL) : st === 'inspect' ? track(p, AKIMBO.inspectL) : Z6;
+    const kr = this.kickGR.step(dt) * 0.35, kl = this.kickGL.step(dt) * 0.35;
+    const pose = (t, pivot, k, out) => { // holder-space matrix that turns the pistol about `pivot` and moves it by t
+      _e.set(t[3] + k, t[4], t[5]); _q.setFromEuler(_e);
+      _v.copy(pivot).applyQuaternion(_q).negate().add(pivot).add(new THREE.Vector3(t[0], t[1], t[2] + k * 0.25));
+      return out.compose(_v, _q, _one);
+    };
+    const pr = g.rightHome, pl = g.leftGunHome;
+    pose(R, pr, kr, _m1); _m1.decompose(item.position, item.quaternion, _v);
+    g.rightArm.position.set(pr.x + R[0], pr.y + R[1], pr.z + R[2] + kr * 0.25); g.rightArm.rotation.set(R[3] * 0.55, R[4] * 0.55, R[5] * 0.35);
+    // left pistol: world = T(pl + t) * Rot, local = item^-1 * world
+    _e.set(L[3] + kl, L[4], L[5]); _q.setFromEuler(_e);
+    _m2.compose(_v.set(pl.x + L[0], pl.y + L[1], pl.z + L[2] + kl * 0.25), _q, _one);
+    _m1.invert().multiply(_m2).decompose(g.leftGun.position, g.leftGun.quaternion, _v);
+    if (g.leftArm) { g.leftArm.position.set(g.leftHome.x + L[0], g.leftHome.y + L[1], g.leftHome.z + L[2] + kl * 0.25); g.leftArm.rotation.set(L[3] * 0.55, L[4] * 0.55, L[5] * 0.35); }
   }
 
   animReload(p, ws, g, d, add) {

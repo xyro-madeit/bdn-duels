@@ -112,7 +112,8 @@ function meshFromTris(map) {
     else { tu = new THREE.Vector3(nr.z, 0, -nr.x).normalize(); tv = up.clone().addScaledVector(nr, -nr.y).normalize(); }
     let u0 = Infinity, u1 = -Infinity, v0 = Infinity, v1 = -Infinity;
     for (const f of tris) for (let k = 0; k < 3; k++) { const p = P(f * 3 + k), u = p.dot(tu), v = p.dot(tv); u0 = Math.min(u0, u); u1 = Math.max(u1, u); v0 = Math.min(v0, v); v1 = Math.max(v1, v); }
-    const nu = Math.max(1, Math.round((u1 - u0) / GRID_TILE)), nv = Math.max(1, Math.round((v1 - v0) / GRID_TILE));
+    const gt = map.gridTile || GRID_TILE; // a map can set its own tile unit (the Arena: long side = 26 tiles)
+    const nu = Math.max(1, Math.round((u1 - u0) / gt)), nv = Math.max(1, Math.round((v1 - v0) / gt));
     const wall = Math.abs(nr.y) < 0.5;
     for (const f of tris) for (let k = 0; k < 3; k++) {
       const i = f * 3 + k, p = P(i);

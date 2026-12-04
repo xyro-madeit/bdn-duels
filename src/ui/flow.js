@@ -82,7 +82,7 @@ export class PickScreen {
     this.root.innerHTML = `
       <div class="pk-top">
         <div class="pk-chips me" id="pkMe"></div>
-        <div class="pk-timer" id="pkTimer">0:${String(cfg.seconds).padStart(2, '0')}</div>
+        <div class="pk-timer" id="pkTimer">${isFinite(cfg.seconds) ? '0:' + String(cfg.seconds).padStart(2, '0') : icon('infinity', { size: 26, stroke: 2.6 })}</div>
         <div class="pk-chips opp" id="pkOpp"></div>
       </div>
       <button class="pk-leave" id="pkLeave">${icon('log-out', { size: 16 })} Leave</button>
@@ -93,12 +93,17 @@ export class PickScreen {
     this.root.querySelector('#pkLeave').onclick = () => { this.stop(); this.cfg.onLeave && this.cfg.onLeave(); };
     this.renderChips(); this.render();
     clearInterval(this.iv); const t0 = performance.now();
+    if (!isFinite(cfg.seconds)) return this.listen(); // between rounds: no timer, the round waits until you've chosen
     this.iv = setInterval(() => {
       this.left = Math.max(0, cfg.seconds - (performance.now() - t0) / 1000);
       const el = this.root.querySelector('#pkTimer'); if (!el) return;
       const s = Math.ceil(this.left); el.textContent = '0:' + String(s).padStart(2, '0'); el.classList.toggle('hot', this.left <= 3);
       if (this.left <= 0) this.lock('timer');
     }, 100);
+    this.listen();
+  }
+  listen() {
+    removeEventListener('keydown', this.keyH);
     this.keyH = (e) => { if (this.done) return; const n = +e.key; if (n >= 1 && n <= 4) { this.go(n - 1); e.preventDefault(); } };
     addEventListener('keydown', this.keyH);
   }

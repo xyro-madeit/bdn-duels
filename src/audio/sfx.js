@@ -12,7 +12,7 @@ const SAMPLES = {
   deflect: ['deflect.mp3', 1], unlock: ['unlock.mp3', 0.9],
 };
 // combat sounds; gains level them by loudest-50 ms RMS (guns -15, booms -13, hits -17, swings -19 dBFS)
-const GAINS = 'bolt:0.76 boom_frag:0.57 boom_slam:0.41 boom_small:0.53 bounce:0.36 dash:0.48 dry:0.42 flashbang:0.33 gun_rpg:0.23 gun_breacher:0.23 gun_buzzsaw:0.28 gun_hornet:0.25 gun_judge:0.23 gun_longshot:0.23 gun_quill:0.29 gun_sidekick:0.25 gun_signal:0.52 gun_striker:0.23 gun_triburst:0.23 gun_twinfang:0.23 gun_wasp:0.25 impact:0.25 land:0.15 mhit_blade:0.30 mhit_blunt:0.35 mhit_heavy:0.32 pin:0.63 pump:0.37 slide:0.16 smoke:0.23 swing_blade:0.30 swing_fist:0.56 swing_heavy:0.35 swing_light:0.28 throw:0.26 shell:0.82 pad:0.19 burn:0.59 ignite:0.63 fire:0.14 ghost:0.46 zap:0.29 pop:0.43 shatter:0.18 hurt:0.23 inspect:0.14 land_soft:0.12 step:0.05 step2:0.10 pixel:0.41 spotlight:0.28 balloon:0.15';
+const GAINS = 'bolt:0.76 boom_frag:0.57 boom_slam:0.41 boom_small:0.53 bounce:0.36 dash:0.48 dry:0.42 flashbang:0.33 gun_rpg:0.23 gun_breacher:0.23 gun_buzzsaw:0.28 gun_hornet:0.25 gun_judge:0.23 gun_longshot:0.23 gun_quill:0.29 gun_sidekick:0.25 gun_signal:0.52 gun_striker:0.23 gun_triburst:0.23 gun_twinfang:0.23 gun_wasp:0.25 impact:0.25 land:0.15 mhit_blade:0.30 mhit_blunt:0.35 mhit_heavy:0.32 pin:0.63 pump:0.37 slide:0.16 smoke:0.23 swing_blade:0.30 swing_fist:0.56 swing_heavy:0.35 swing_light:0.28 throw:0.26 shell:0.82 pad:0.19 burn:0.59 ignite:0.63 fire:0.14 ghost:0.46 zap:0.29 pop:0.43 shatter:0.18 hurt:0.23 inspect:0.14 land_soft:0.12 step:0.05 step2:0.10 pixel:0.41 spotlight:0.28 balloon:0.15 gun_energy:0.34 horn:0.88 heal:0.38 brick_build:0.41 brick_break:0.46';
 for (const kv of GAINS.split(' ')) { const [k, g] = kv.split(':'); SAMPLES[k] = [k + '.mp3', +g]; }
 const SWING = { fists: 'swing_fist', knife: 'swing_light', butterfly: 'swing_light', katana: 'swing_blade', doubleedge: 'swing_blade', scythe: 'swing_heavy', hammer: 'swing_heavy', axe: 'swing_heavy' };
 const MHIT = { fists: 'mhit_blunt', hammer: 'mhit_heavy', axe: 'mhit_heavy' }; // the rest are blades
@@ -73,6 +73,8 @@ export const sfx = {
       case 'quill': tone(220, 0.12, 0.25, 'triangle', 0.5); noise(0.08, 1500, 3, 0.3); break;
       case 'rpg': noise(0.4, 300, 0.7, 0.9, 'lowpass'); tone(60, 0.3, 0.5, 'sine', 0.5); break;
       case 'signal': noise(0.25, 1800, 0.5, 0.5); tone(500, 0.2, 0.15, 'sawtooth', 2); break;
+      case 'permafrost': noise(0.05, 4400, 0.8, 0.35); tone(1100, 0.05, 0.12, 'triangle', 0.7); tone(420, 0.09, 0.18, 'sine', 0.5); break;
+      case 'gunblade': noise(0.1, 2200, 0.7, 0.6); noise(0.22, 300, 0.7, 0.75, 'lowpass'); tone(150, 0.1, 0.3, 'square', 0.5); tone(1800, 0.05, 0.1, 'triangle', 0.5); break;
       case 'judge': noise(0.25, 900, 0.6, 0.7, 'lowpass'); noise(0.06, 3000, 0.8, 0.5); tone(110, 0.15, 0.35, 'square', 0.4); break;
       default: noise(0.05, 3200, 0.8, 0.45); noise(0.12, 420, 0.8, 0.55, 'lowpass'); tone(180, 0.05, 0.25, 'square', 0.5);
     }
@@ -122,5 +124,10 @@ export const sfx = {
   head() { if (sample('head', 0.9, 1.15)) return; tone(2150, 0.09, 0.22, 'triangle', 1.15); tone(3300, 0.06, 0.08, 'sine', 1, 0.012); },
   kill() { if (sample('kill', 1)) return; tone(520, 0.09, 0.24, 'square', 1.5); tone(820, 0.16, 0.2, 'square', 1.25, 0.06); },
   land(v) { if (v <= 4) { sample('land_soft', Math.min(1, 0.4 + v * 0.12), jit()); return; } if (sample('land', Math.min(1, v * 0.07), jit())) return; if (v > 4) noise(0.08, 300, 0.6, Math.min(0.35, v * 0.025), 'lowpass'); },
+  // War Horn: two-note brass call (tools/build_item_sfx.py); synth only until the sample loads
+  horn() { if (sample('horn', 1)) return; for (const [f, d] of [[196, 0], [262, 0.6]]) tone(f, 1.2, 0.18, 'sawtooth', 1.01, d); },
+  heal() { if (sample('heal', 1, jit(0.03))) return; [880, 1175, 1568].forEach((f, i) => tone(f, 0.4, 0.08, 'sine', 1.02, i * 0.07)); },
+  brickBuild() { if (!sample('brick_build', 1, jit(0.05))) sfx.thud(); },
+  brickBreak() { if (!sample('brick_break', 1, jit(0.08))) sfx.impact(); },
   slide() { if (sample('slide', 1, jit())) return; noise(0.35, 1400, 0.5, 0.18, 'bandpass'); },
 };

@@ -59,10 +59,20 @@ kbd { display: inline-block; min-width: 28px; padding: 3px 8px; border: 1px soli
 .slot.on { color: var(--text); border-color: var(--accent); transform: translateY(-3px); }
 .slot .ch { color: var(--muted); font-size: 12px; }
 #toast { position: absolute; left: 50%; top: 24%; transform: translateX(-50%); font: 700 22px "Chakra Petch", sans-serif; letter-spacing: .12em; color: #fff; text-shadow: 0 2px 10px rgba(0,0,0,.7); opacity: 0; transition: opacity .2s; }
-#scopeOv { position: absolute; inset: 0; opacity: 0; background: radial-gradient(circle at center, transparent 0, transparent 34vh, #050608 34.3vh); }
+@property --sr { syntax: '<length>'; inherits: false; initial-value: 41vh; }
+#scopeOv { --sr: 41vh; position: absolute; inset: 0; opacity: 0; background: radial-gradient(circle at center, transparent 0, transparent var(--sr), rgba(5, 6, 8, 0.78) calc(var(--sr) + 3vh), #050608 calc(var(--sr) + 5vh)); }
+#scopeOv.on { animation: scopeIn 0.2s cubic-bezier(0.2, 0.8, 0.3, 1); }
+@keyframes scopeIn { from { --sr: 9vh; } to { --sr: 41vh; } }
 #scopeOv:before, #scopeOv:after { content: ""; position: absolute; background: #050608; }
-#scopeOv:before { left: 50%; top: 16vh; bottom: 16vh; width: 1px; }
-#scopeOv:after { top: 50%; left: calc(50% - 34vh); right: calc(50% - 34vh); height: 1px; }
+#scopeOv:before { left: 50%; top: 4vh; bottom: 4vh; width: 3px; margin-left: -1.5px; background: linear-gradient(#050608, #050608) center / 1px 100% no-repeat, linear-gradient(180deg, #050608 0 14%, transparent 14% 86%, #050608 86% 100%) center / 3px 100% no-repeat; }
+#scopeOv:after { top: 50%; left: calc(50% - 46vh); right: calc(50% - 46vh); height: 3px; margin-top: -1.5px; background: linear-gradient(#050608, #050608) center / 100% 1px no-repeat, linear-gradient(90deg, #050608 0 14%, transparent 14% 86%, #050608 86% 100%) center / 100% 3px no-repeat; }
+/* crossbow optic: big lens, dark vignette toward the rim, the world left visible outside it, crosshair thick in the outer half */
+#scopeOv.xb { --sr: 48vh; background: radial-gradient(circle at center, rgba(255, 255, 255, 0.07) 0, rgba(255, 255, 255, 0.02) calc(var(--sr) * 0.6), rgba(8, 9, 12, 0.22) calc(var(--sr) * 0.8), rgba(8, 9, 12, 0.8) calc(var(--sr) - 0.6vh), #08090c var(--sr), transparent calc(var(--sr) + 0.35vh)); }
+#scopeOv.xb.on { animation-name: scopeInXb; }
+@keyframes scopeInXb { from { --sr: 12vh; } to { --sr: 48vh; } }
+#scopeOv.xb:before { top: calc(50% - 48vh); bottom: calc(50% - 48vh); background: linear-gradient(#14161a, #14161a) center / 1px 100% no-repeat, linear-gradient(180deg, #14161a 0 25%, transparent 25% 75%, #14161a 75% 100%) center / 3px 100% no-repeat; }
+#scopeOv.xb:after { left: calc(50% - 48vh); right: calc(50% - 48vh); background: linear-gradient(#14161a, #14161a) center / 100% 1px no-repeat, linear-gradient(90deg, #14161a 0 25%, transparent 25% 75%, #14161a 75% 100%) center / 100% 3px no-repeat; }
+#scopeOv.xb i { display: none; }
 #scopeOv i { position: absolute; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px; border-radius: 50%; background: var(--red); z-index: 1; }
 #flashOv { position: absolute; inset: 0; background: #fff; opacity: 0; }
 
@@ -90,6 +100,8 @@ kbd { display: inline-block; min-width: 28px; padding: 3px 8px; border: 1px soli
 #feed { position: absolute; right: 24px; top: 24px; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
 #feed .fi { display: flex; gap: 10px; align-items: center; padding: 6px 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; font: 600 14px "Chakra Petch", sans-serif; animation: fin .2s ease-out; }
 #feed .fi em { font-style: normal; color: var(--muted); font-size: 12px; }
+#feed .fi .kfi { height: 26px; width: auto; display: block; filter: drop-shadow(0 1px 1px rgba(0, 0, 0, .55)); }
+#feed .fi .kfh { width: 18px; height: 18px; margin-left: -4px; fill: none; stroke: #ff6b5e; stroke-width: 2.2; color: #ff6b5e; }
 #feed .fi.mine { border-color: rgba(54,214,176,.5); } #feed .fi.dead { border-color: rgba(255,77,61,.5); }
 @keyframes fin { from { transform: translateX(20px); opacity: 0; } }
 .me { color: #fff; } .ally { color: var(--accent); } .enemy { color: #ff6b5e; }

@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { addChill, addFreeze, tickStatus, slowOf, iceLevel } from './status.js';
+import { iceTint } from '../fx/hitfx.js';
 
 // Practice targets: training mannequins with head/body hitboxes, HP bar, marker (shows through
 // walls when marked/pinged/burning), knockback, launch (uppercut), burn and a respawn.
@@ -70,6 +72,8 @@ export class Dummy {
   launch(vy) { this.vy = vy; }
   burn(dps, time) { this.burnDps = dps; this.burnT = time; this.burnTick = 0; }
   mark(time) { this.markT = Math.max(this.markT || 0, time); }
+  chill(n, t) { addChill(this, n, t); }
+  freeze(t) { addFreeze(this, t); }
 
   damage(n) {
     if (!this.alive) return false;
@@ -82,9 +86,10 @@ export class Dummy {
   // onDot(dummy, dmg) is called for burn ticks
   update(dt, lookAt, onDot) {
     this.t += dt;
+    tickStatus(this, dt); this.mt = (this.mt || 0) + dt * slowOf(this); // movement clock: chilled dummies walk slower, frozen ones stop
     if (this.alive && this.move) {
       const prev = this.pos.clone();
-      const off = Math.sin(this.t * this.move.speed) * this.move.range;
+      const off = Math.sin(this.mt * this.move.speed) * this.move.range;
       this.pos.copy(this.home); this.pos[this.move.axis] += off;
       this.vel.subVectors(this.pos, prev).divideScalar(dt);
     }
@@ -107,13 +112,14 @@ export class Dummy {
       this.model.rotation.x = -k * 1.4; // topple backward
       this.respawnT -= dt;
       if (this.respawnT <= 0) {
-        this.alive = true; this.hp = this.maxHp; this.bar.draw(1); this.popT = 0; this.burnT = 0; this.markT = 0;
+        this.alive = true; this.hp = this.maxHp; this.bar.draw(1); this.popT = 0; this.burnT = 0; this.markT = 0; this.chillT = 0; this.freezeT = 0;
         this.home.copy(this.spawnHome); this.pos.copy(this.home); this.model.rotation.x = 0; this.yOff = 0; this.vy = 0; this.finished = false;
       }
     } else if (this.popT !== undefined && this.popT < 1) {
       this.popT += dt / 0.25;
       this.model.scale.setScalar(Math.min(1, 0.6 + this.popT * 0.4));
     } else this.model.scale.setScalar(1);
+    iceTint(this.model, this.alive ? iceLevel(this) : 0);
     this.model.position.set(this.pos.x, this.pos.y + this.yOff, this.pos.z);
     if (lookAt && this.alive) this.model.rotation.y = Math.atan2(lookAt.x - this.pos.x, lookAt.z - this.pos.z) + Math.PI;
     this.model.visible = this.alive || (this.deathT < 1.2 && !this.finished);

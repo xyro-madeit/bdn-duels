@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { Mover } from '../physics/move.js';
+import { addChill, addFreeze, tickStatus, slowOf, isFrozen, iceLevel } from '../game/status.js';
+import { iceTint } from '../fx/hitfx.js';
 import { WEAPONS } from '../weapons/defs.js';
-import { buildSoldier, setSoldierGun, poseSoldier, TEAM_COLORS } from '../game/soldier.js';
+import { buildSoldier, setSoldierGun, poseSoldier, TEAM_COLORS, nextBotOutfit } from '../game/soldier.js';
 
 // Difficulty = human-like limits: how fast they notice you, how fast and how accurately they turn,
 // how often they go for the head, and how much movement tech they use.
@@ -36,7 +38,7 @@ export class Bot {
     this.yaw = 0; this.pitch = 0;
     this.kills = 0; this.deaths = 0; this.dmgDealt = 0;
     this.finisher = opts.finisher || ['ghost', 'lightning', 'confetti', 'shatter', 'ember'][Math.floor(Math.random() * 5)];
-    this.soldier = buildSoldier(TEAM_COLORS[opts.colorIdx ?? team] ?? 0xd8433a);
+    this.soldier = buildSoldier(TEAM_COLORS[opts.colorIdx ?? team] ?? 0xd8433a, opts.outfit || nextBotOutfit());
     this.model = this.soldier.group;
     scene.add(this.model);
     this.marker = new THREE.Sprite(new THREE.SpriteMaterial({ map: markerTex, depthTest: false, transparent: true }));
@@ -79,6 +81,8 @@ export class Bot {
   launch(vy) { this.mover.launch(vy); }
   burn(dps, time) { this.burnDps = dps; this.burnT = time; this.burnTick = 0; }
   mark(time) { this.markT = Math.max(this.markT, time); }
+  chill(n, t) { addChill(this, n, t); }
+  freeze(t) { addFreeze(this, t); }
   blind(t) { this.blindT = Math.max(this.blindT, t); this.target = null; this.visible = false; }
   // got shot: turn toward the shooter (they can still be out of sight)
   alert(attacker) {
@@ -231,7 +235,9 @@ export class Bot {
       if (sp > 1 && m.onGround && !ctx.safe(m.pos.x + (v.x / sp) * (0.5 + sp * 0.12), m.pos.y, m.pos.z + (v.z / sp) * (0.5 + sp * 0.12))) { wx = -v.x; wz = -v.z; jump = false; crouch = false; }
     }
     const wl = Math.hypot(wx, wz);
-    m.speedMul = D.speed * (this.def.moveMul || 1); m.jumpMul = this.def.jumpMul || 1;
+    tickStatus(this, dt); iceTint(this.soldier.group, iceLevel(this));
+    if (this.hornT > 0) this.hornT -= dt;
+    m.speedMul = D.speed * (this.def.moveMul || 1) * slowOf(this) * (this.hornT > 0 ? 1.25 : 1); m.jumpMul = isFrozen(this) ? 0 : (this.def.jumpMul || 1);
     const cmd = { fwd: wl > 0.01 ? 1 : 0, side: 0, jumpHeld: jump, jumpPressed: jump, crouchHeld: crouch || m.sliding, crouchPressed: crouch, yaw: wl > 0.01 ? Math.atan2(-wx / wl, -wz / wl) : this.yaw, ads: false };
     m.step(dt, cmd);
     if (m.onGround) this.lastGround = m.pos.clone();

@@ -1,6 +1,6 @@
 # Builds src/world/maps/arena.js from tools/maps/arena.stl (Z-up, one merged solid).
 #  - render mesh: the STL's own triangles, moved to game space (Y-up, metres, floor at y = 0, centred)
-#  - colliders: the solid sliced on a grid (exact on the box faces; slanted faces become 0.29 m steps)
+#  - colliders: the solid sliced on a grid (exact on the box faces; slanted faces become ~0.08 m risers, so ramps walk like slopes)
 # Run: /usr/local/bin/python3 tools/maps/arena_from_stl.py
 import struct, json, os
 import numpy as np
@@ -8,12 +8,14 @@ import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__))
 STL = os.path.join(HERE, 'arena.stl')
 OUT = os.path.join(HERE, '..', '..', 'src', 'world', 'maps', 'arena.js')
-S = 0.102              # metres per STL unit (floor plan): inside is ~30 x 22 m
+SCALE = 1.05           # whole map scaled up 1.05x so a player fits a floor tile with room to spare
+S = 0.102 * SCALE      # metres per STL unit (floor plan): inside is ~33 x 24 m
 SY = 0.75              # heights are squashed to 75%: ramps go from ~52 to ~44 degrees, blocks ~4.6 m, low walls ~0.58 m
 FLOOR = 20.0           # STL height of the arena floor
 CX, CY = 7.9, -26.0    # STL centre of the inner area
-STEP = 2.5             # slicing step on slanted faces (STL units); ramp steps stay well under the 0.55 m step-up
-STEP_Z = 1.0
+STEP = 0.6             # slicing step on slanted faces (STL units): fine enough that ramps walk like slopes (~0.08 m risers)
+STEP_Z = 0.6
+TILES_LONG = 26        # the long side of the floor holds exactly this many grid tiles (the texture unit)
 
 data = open(STL, 'rb').read()
 n = struct.unpack('<I', data[80:84])[0]
@@ -126,6 +128,7 @@ export const ARENA = {{
   // triangle soup, 9 numbers per triangle
   mesh: {json.dumps(tris, separators=(',', ':'))},
   blocks: [],
+  gridTile: {round((cb[:,3].max()-cb[:,0].min())/TILES_LONG, 4)}, // metres per floor tile: long side = {TILES_LONG} tiles
 }};
 """
 open(OUT, 'w').write(js)

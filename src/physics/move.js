@@ -6,12 +6,17 @@ export const MOVE = {
   accel: 15, friction: 9, stopSpeed: 3.2,          // snappy starts, crisp stops
   airAccel: 70, airCap: 0.9,
   gravity: 27, fallMul: 1.15, apexMul: 0.65, apexBand: 1.6, jumpV: 9.0, // ~1.45 m jump with a little hang at the top
-  coyote: 0.09, jumpBuffer: 0.12,
-  slideMin: 5, slideBoost: 11, slideTime: 0.6, slideCurve: 2.3, slideCd: 0.4, slideBuffer: 0.15,
-  slideJumpBonus: 0.6, slideTurn: 1.6,
+  coyote: 0.12, jumpBuffer: 0.12,
+  // Sliding is the main source of speed: it starts faster and carries further, and jumping out of it costs some momentum
+  // (slideJumpKeep) so chains of jumps and turns can't replace it.
+  slideMin: 5, slideBoost: 14.4, slideTime: 0.72, slideCurve: 1.9, slideCd: 0.4, slideBuffer: 0.15,
+  slideJumpKeep: 0.82, slideTurn: 1.6,
+  airExcessDecay: 0.5,                              // 1/s: speed above running speed bleeds off slowly in the air
+  airSlideBoost: 2.6,                               // crouch in mid-air: instant burst toward where you steer (once per jump)
+  trimpMinRise: 0.9, trimpMinRatio: 0.75, trimpMax: 13, // run up a steep ramp and its lip throws you upward
   airSteer: 10,                                     // rad/s: extra mid-air speed (slide-jump, bhop) turns toward where you steer
   airControl: 9,                                    // 1/s: in the air you can still go left, right and back almost like on the ground
-  maxSpeed: 16,
+  maxSpeed: 18,
   bhopWindow: 0.08, bhopLoss: 0.02,
   stepUp: 0.55,
   ledgeForgive: 0.4, ledgeMaxFall: 7,             // ledge snap: lift onto a ledge your feet just missed (airborne)
@@ -36,6 +41,8 @@ export class Mover {
     this.slideT = 0;
     this.slideCd = 0;
     this.slideDir = new THREE.Vector3(1, 0, 0);
+    this.airSlid = false;                      // already used the mid-air slide burst this jump
+    this.climbRise = 0; this.climbT = 9; this.climbN = 0; this.climbT0 = 0; this.climbT1 = 0; this.simT = 0; // a run of step-ups (a ramp) for the trimp launch
     this.jumpBuf = 0;
     this.justLanded = false;
     this.stepOffset = 0; // how far we were lifted by step-up this tick (camera smooths it)
@@ -65,6 +72,7 @@ export class Mover {
     this.prevPos.copy(this.pos);
     this.stepOffset = 0;
     this.events.length = 0;
+    this.simT += dt; this.climbT += dt;
 
     this.jumpBuf = c.jumpPressed ? M.jumpBuffer : Math.max(0, this.jumpBuf - dt);
     const wantJump = this.jumpBuf > 0 || c.jumpHeld; // holding jump = auto-hop
@@ -115,8 +123,8 @@ export class Mover {
 
     if (this.sliding) {
       if (wantJump && canJump) {
-        // slide-jump: keep slide speed + bonus
-        const v = Math.min(M.maxSpeed, this.slideSpeed + M.slideJumpBonus);
+        // slide-jump: keeps most of the slide's speed, not all of it
+        const v = Math.min(M.maxSpeed, this.slideSpeed * M.slideJumpKeep);
         this.vel.x = this.slideDir.x * v; this.vel.z = this.slideDir.z * v;
         this.vel.y = M.jumpV * (this.jumpMul ?? 1);
         this.endSlide();
@@ -162,6 +170,13 @@ export class Mover {
         if (this.groundTime >= M.bhopWindow) this.applyFriction(dt);
         const wish = c.ads ? M.ads : this.crouched ? M.crouch : M.run;
         this.accelerate(wx, wz, wl > 0 ? wish * this.speedMul * Math.min(1, wl) : 0, M.accel, dt); // analog stick: partial tilt = slower
+      } else if (!this.onGround && c.crouchPressed && !this.airSlid) {
+        // mid-air slide: an instant burst of speed toward where you steer; the tucked hitbox comes with the crouch
+        const k = hs > 0.5 ? 1 / hs : 0;
+        const dx = wl > 0 ? wx : hs > 0.5 ? this.vel.x * k : -s, dz = wl > 0 ? wz : hs > 0.5 ? this.vel.z * k : -co;
+        const sp = Math.min(M.maxSpeed, Math.max(hs, M.run) + M.airSlideBoost);
+        this.vel.x = dx * sp; this.vel.z = dz * sp; this.airSlid = true;
+        this.events.push({ type: 'airslide', v: sp });
       } else {
         // Source-style air accel: tiny wishspeed cap, big accel = air strafing
         if (wl > 0) {
@@ -182,6 +197,12 @@ export class Mover {
           }
         }
       }
+    }
+
+    // speed above running speed bleeds off slowly in the air, so slides (not jump-and-turn chains) are the fast way to move
+    if (!this.onGround && !this.sliding) {
+      const h = this.hSpeed, run = M.run * this.speedMul;
+      if (h > run + 0.3) { const ns = run + (h - run) * Math.exp(-M.airExcessDecay * dt); this.vel.x *= ns / h; this.vel.z *= ns / h; }
     }
 
     // horizontal speed cap
@@ -217,9 +238,22 @@ export class Mover {
       if (best !== null) { this.stepOffset += best - this.pos.y; this.pos.y = best; this.vel.y = 0; this.onGround = true; }
     }
 
+    // trimp: you ran or slid up a steep ramp (a quick run of step-ups) and its top edge just ended: the climb turns into
+    // an upward launch instead of dropping you flat
+    if (!this.onGround && wasGround && !jumped && this.climbN >= 4 && this.climbRise >= M.trimpMinRise && this.climbT < 0.3) { // 0.3 s: your body overhangs the last step by about a radius
+      const rate = this.climbRise / Math.max(0.08, (this.climbT1 - this.climbT0) * this.climbN / (this.climbN - 1)), h = this.hSpeed;
+      if (h > 4 && rate / h >= M.trimpMinRatio) {
+        this.vel.y = Math.max(this.vel.y, Math.min(M.trimpMax, rate));
+        this.airTime = M.coyote + 1;
+        this.events.push({ type: 'trimp', v: this.vel.y });
+      }
+      this.climbRise = 0; this.climbN = 0;
+    }
+
     // ---- landing / timers
     this.justLanded = false;
     if (this.onGround) {
+      this.airSlid = false;
       if (!wasGround) {
         this.justLanded = true;
         this.vel.x *= 1 - M.bhopLoss; this.vel.z *= 1 - M.bhopLoss;
@@ -305,7 +339,7 @@ export class Mover {
   // edge and you're not plummeting, so we lift you onto it and keep your sideways speed.
   tryLedge(b, boxes) {
     const rise = b.max[1] - this.pos.y;
-    if (rise <= 0 || rise > (this.ledgeForgive ?? MOVE.ledgeForgive) || this.vel.y < -MOVE.ledgeMaxFall) return false;
+    if (rise <= 0 || rise > (this.ledgeForgive ?? MOVE.ledgeForgive) + (this.crouched ? 0.25 : 0) || this.vel.y < -MOVE.ledgeMaxFall) return false; // a tucked (air-crouched) body clears a bit more
     if (!this.free(boxes, b.max[1] + EPS, this.h)) return false;
     this.pos.y = b.max[1] + EPS;
     this.vel.y = Math.max(0, this.vel.y * 0.3);
@@ -315,11 +349,21 @@ export class Mover {
   }
 
   tryStep(b, boxes) {
-    const rise = b.max[1] - this.pos.y;
-    if (rise <= 0 || rise > MOVE.stepUp) return false;
-    if (!this.free(boxes, b.max[1] + EPS, this.h)) return false;
-    this.pos.y = b.max[1] + EPS;
+    // A ramp is built from thin risers, so several can be under the front of the body at once: if the first one's top is
+    // blocked by the next riser, step onto that one instead (as long as the total rise stays within a step), never stall.
+    let top = b.max[1];
+    for (let k = 0; ; k++) {
+      if (top - this.pos.y <= 0 || top - this.pos.y > MOVE.stepUp || k > 8) return false;
+      let blk = null;
+      for (const o of boxes) if (this.overlaps(o, top + EPS, this.h) && (!blk || o.max[1] > blk.max[1])) blk = o;
+      if (!blk) break;
+      top = blk.max[1];
+    }
+    const rise = top - this.pos.y;
+    this.pos.y = top + EPS;
     this.stepOffset += rise;
+    if (this.climbT > 0.12) { this.climbRise = 0; this.climbN = 0; this.climbT0 = this.simT; } // a new run of steps starts
+    this.climbRise += rise; this.climbN++; this.climbT1 = this.simT; this.climbT = 0;
     return true;
   }
 }

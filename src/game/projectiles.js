@@ -22,7 +22,7 @@ export class Projectiles {
     const obj = buildProjectile(p.model);
     obj.position.copy(origin);
     this.scene.add(obj);
-    const glow = p.model === 'flare' ? new THREE.PointLight(0xff8a2a, 3, 8) : p.model === 'rocket' ? new THREE.PointLight(0xff8a2a, 5, 12) : null;
+    const glow = p.model === 'flare' ? new THREE.PointLight(0xff8a2a, 3, 8) : p.model === 'rocket' ? new THREE.PointLight(0xff8a2a, 5, 12) : p.model === 'frost' ? new THREE.PointLight(0x6fd0ff, 3, 9) : null;
     if (glow) obj.add(glow);
     this.list.push({ type: 'proj', def, obj, pos: origin.clone(), vel: dir.clone().multiplyScalar(p.speed), g: p.gravity, life: 4, ...extra, cfg: p });
   }
@@ -92,7 +92,7 @@ export class Projectiles {
     for (let i = this.smokes.length - 1; i >= 0; i--) {
       const s = this.smokes[i]; s.t += dt;
       const k = s.t < 0.6 ? s.t / 0.6 : s.t > s.life - 1.5 ? Math.max(0, (s.life - s.t) / 1.5) : 1;
-      for (const b of s.blobs) { b.m.scale.setScalar(b.s * (0.4 + 0.6 * Math.min(1, s.t / 0.8))); b.m.material.opacity = 0.92 * k; b.m.position.y += dt * 0.05; }
+      for (const b of s.blobs) { b.m.scale.setScalar(b.s * (0.4 + 0.6 * Math.min(1, s.t / 0.8))); b.m.material.opacity = (s.own ? 0.08 : 0.92) * k; b.m.position.y += dt * 0.05; }
       if (s.t >= s.life) { for (const b of s.blobs) { this.scene.remove(b.m); b.m.material.dispose(); } this.smokes.splice(i, 1); }
     }
     for (let i = (this.fires || []).length - 1; i >= 0; i--) {
@@ -114,15 +114,29 @@ export class Projectiles {
     if (hit) {
       const point = p.pos.clone().addScaledVector(dir, hit.t);
       this.cb.onHit(p, hit, point, dir);
-      if (p.cfg.splash) this.explosion(point, 0xff8a3d, p.cfg.splash.r);
+      if (p.cfg.splash) this.explosion(point, 0xff8a3d, p.cfg.splash.r, p.cfg.splash.core);
       return true;
     }
     p.pos.addScaledVector(p.vel, dt);
     p.obj.position.copy(p.pos);
     p.obj.lookAt(p.pos.clone().add(p.vel));
+    if (p.cfg.model === 'flare') this.flareTrail(p, dt);
     if (p.spin) { p.spinA = (p.spinA || 0) + dt * p.spin; p.obj.rotateX(p.spinA); }
     if (p.life <= 0 && this.cb.onExpire) this.cb.onExpire(p);
     return p.life <= 0;
+  }
+
+  // sparks and a thin smoke trail behind a flying flare, so you can see (and dodge) the arc
+  flareTrail(p, dt) {
+    p.trailT = (p.trailT || 0) - dt;
+    if (p.trailT > 0) return;
+    p.trailT = 0.016;
+    const map = this.flameTex('orange'), smoke = Math.random() < 0.4;
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial(smoke ? { color: 0x9a9aa6, transparent: true, opacity: 0.35, depthWrite: false } : { map, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
+    sp.position.copy(p.pos).add(new THREE.Vector3((Math.random() - 0.5) * 0.12, (Math.random() - 0.5) * 0.12, (Math.random() - 0.5) * 0.12));
+    const sz = smoke ? 0.35 : 0.22, vy = smoke ? 0.5 : 0.8;
+    sp.scale.setScalar(sz); this.scene.add(sp);
+    this.fx.push({ obj: sp, t: 0, step: (t) => { const k = t / (smoke ? 0.9 : 0.35); sp.position.y += vy * 0.016; sp.scale.setScalar(sz * (1 + (smoke ? 2.2 : 0.2) * k)); sp.material.opacity = (smoke ? 0.35 : 1) * (1 - k); if (k >= 1) { sp.material.dispose(); } return k >= 1; } });
   }
 
   // sphere (r = 0.08) vs boxes, bounce with restitution; utilities settle, frags keep fusing
@@ -178,40 +192,61 @@ export class Projectiles {
     const id = p.def.id;
     if (id === 'frag') this.explosion(p.pos, 0xff8a3d, p.def.radius * 0.5);
     if (id === 'flash') this.explosion(p.pos, 0xffffff, 1.2);
-    if (id === 'smoke') this.makeSmoke(p.pos, p.def);
+    if (id === 'smoke') { this.makeSmoke(p.pos, p.def, !p.ghost && !(p.owner && p.owner.isBot)); for (const f of this.fires || []) if (f.pos.distanceTo(p.pos) < p.def.radius + f.r * 0.5) f.t = f.life; } // smoke puts fires (flares, molotovs) out
     if (id === 'molotov') this.makeFire(p.pos, p.def, p.owner);
     this.cb.onExplode && this.cb.onExplode(id, p.pos.clone(), p.def, p);
   }
 
   // Molotov fire pool: flickering flame sprites + a warm light; the game damages anyone standing in it.
-  makeFire(pos, def, owner) {
-    if (!this.fireTex) {
-      const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d');
-      const gr = g.createRadialGradient(32, 40, 2, 32, 36, 30); gr.addColorStop(0, 'rgba(255,240,180,1)'); gr.addColorStop(0.35, 'rgba(255,150,40,0.9)'); gr.addColorStop(1, 'rgba(255,60,0,0)');
-      g.fillStyle = gr; g.beginPath(); g.moveTo(32, 2); g.quadraticCurveTo(60, 40, 32, 62); g.quadraticCurveTo(4, 40, 32, 2); g.fill();
-      this.fireTex = new THREE.CanvasTexture(c); this.fireTex.colorSpace = THREE.SRGBColorSpace;
-    }
+  flameTex(kind) {
+    this.flameTexs = this.flameTexs || {};
+    if (this.flameTexs[kind]) return this.flameTexs[kind];
+    const C = { orange: ['255,240,180', '255,150,40', '255,60,0'], red: ['255,225,200', '255,70,50', '200,0,10'], green: ['235,255,215', '90,235,110', '10,150,40'] }[kind];
+    const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d');
+    const gr = g.createRadialGradient(32, 40, 2, 32, 36, 30); gr.addColorStop(0, `rgba(${C[0]},1)`); gr.addColorStop(0.35, `rgba(${C[1]},0.9)`); gr.addColorStop(1, `rgba(${C[2]},0)`);
+    g.fillStyle = gr; g.beginPath(); g.moveTo(32, 2); g.quadraticCurveTo(60, 40, 32, 62); g.quadraticCurveTo(4, 40, 32, 2); g.fill();
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+    return (this.flameTexs[kind] = t);
+  }
+
+  // Fire pool. Molotov: orange, 26 low flames. Flare (opts.flare): a roaring column in the middle, a ring of smaller flames
+  // and a glowing outline of the damage radius, all green when the flare is on your side (safe to walk through) and red
+  // when it is an enemy's. opts: { flare, friendly, ghost, weapon }.
+  makeFire(pos, def, owner, opts = {}) {
     // The pool always sits on the surface below the impact: a wall hit or a mid-air burst drops to the floor
     // (or the ramp / platform that is directly under it).
     const down = this.world.raycast([pos.x, pos.y + 0.3, pos.z], [0, -1, 0], 60);
     const gy = down ? pos.y + 0.3 - down.t + 0.02 : pos.y;
     const obj = new THREE.Group(); obj.position.set(pos.x, Math.round(gy * 10) / 10, pos.z);
+    const kind = opts.flare ? (opts.friendly ? 'green' : 'red') : 'orange';
+    const map = this.flameTex(kind);
     const flames = [];
-    for (let i = 0; i < 26; i++) {
-      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.fireTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
-      const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * def.radius * 0.9;
-      sp.position.set(Math.cos(a) * r, 0.3, Math.sin(a) * r); sp.userData = { ph: Math.random() * 10, s: 0.5 + Math.random() * 0.6 };
+    const add = (r, a, s) => {
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
+      sp.position.set(Math.cos(a) * r, 0.3, Math.sin(a) * r); sp.userData = { ph: Math.random() * 10, s };
       obj.add(sp); flames.push(sp);
-    }
-    const scorch = new THREE.Mesh(new THREE.CircleGeometry(def.radius, 24), new THREE.MeshBasicMaterial({ color: 0x1a0d06, transparent: true, opacity: 0.55, depthWrite: false }));
+    };
+    if (opts.flare) {
+      for (let i = 0; i < 16; i++) add(Math.sqrt(Math.random()) * def.radius * 0.92, Math.random() * Math.PI * 2, 0.4 + Math.random() * 0.5);
+      for (let i = 0; i < 9; i++) add(Math.random() * 0.35, Math.random() * Math.PI * 2, 1.3 + Math.random() * 1.0); // the column
+      const col = opts.friendly ? 0x55ff88 : 0xff3322;
+      const ring = new THREE.Mesh(new THREE.RingGeometry(def.radius - 0.14, def.radius, 56), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.55, depthWrite: false, side: THREE.DoubleSide }));
+      ring.rotation.x = -Math.PI / 2; ring.position.y = 0.05; obj.add(ring);
+      const disc = new THREE.Mesh(new THREE.CircleGeometry(def.radius, 40), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.1, depthWrite: false }));
+      disc.rotation.x = -Math.PI / 2; disc.position.y = 0.04; obj.add(disc);
+    } else for (let i = 0; i < 26; i++) add(Math.sqrt(Math.random()) * def.radius * 0.9, Math.random() * Math.PI * 2, 0.5 + Math.random() * 0.6);
+    const scorch = new THREE.Mesh(new THREE.CircleGeometry(opts.flare ? def.radius * 0.5 : def.radius, 24), new THREE.MeshBasicMaterial({ color: 0x1a0d06, transparent: true, opacity: 0.55, depthWrite: false }));
     scorch.rotation.x = -Math.PI / 2; scorch.position.y = 0.03; obj.add(scorch);
-    const light = new THREE.PointLight(0xff7a1a, 6, def.radius * 4); light.position.y = 0.8; obj.add(light);
+    const light = new THREE.PointLight(opts.flare ? (opts.friendly ? 0x55ff88 : 0xff4422) : 0xff7a1a, opts.flare ? 8 : 6, def.radius * 4); light.position.y = 0.8; obj.add(light);
     this.scene.add(obj);
-    (this.fires = this.fires || []).push({ obj, flames, light, pos: obj.position.clone(), r: def.radius, life: def.life, t: 0, def, owner, tick: 0 });
+    const f = { obj, flames, light, pos: obj.position.clone(), r: def.radius, life: def.life, t: 0, def, owner, tick: 0, flare: !!opts.flare, friendly: !!opts.friendly, ghost: !!opts.ghost, weapon: opts.weapon };
+    (this.fires = this.fires || []).push(f);
+    return f;
   }
   fireAt(p) { return (this.fires || []).find((f) => f.t < f.life && Math.hypot(p.x - f.pos.x, p.z - f.pos.z) < f.r && Math.abs(p.y - f.pos.y) < 1.6); }
 
-  makeSmoke(pos, def) {
+  // own = thrown by you: you see only a faint haze (to know where it is), never a wall of smoke on your own screen
+  makeSmoke(pos, def, own = false) {
     const blobs = [];
     for (let i = 0; i < 26; i++) {
       const s = 1.2 + Math.random() * 1.2;
@@ -221,14 +256,16 @@ export class Projectiles {
       this.scene.add(m);
       blobs.push({ m, s });
     }
-    this.smokes.push({ pos: pos.clone(), r: def.radius, t: 0, life: def.life, blobs });
+    this.smokes.push({ pos: pos.clone(), r: def.radius, t: 0, life: def.life, blobs, own });
   }
 
-  explosion(pos, color, radius) {
+  // Explosion flash: a quick fireball that grows and fades. (`core` is accepted but unused: the old transparent blast
+  // dome that showed the radius was removed.)
+  explosion(pos, color, radius, core = 0) { // eslint-disable-line no-unused-vars
     const m = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 1), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9, depthWrite: false }));
     m.position.copy(pos);
     this.scene.add(m);
-    this.fx.push({ obj: m, t: 0, step: (t) => { const k = t / 0.35; m.scale.setScalar(0.2 + radius * Math.sqrt(k)); m.material.opacity = 0.9 * (1 - k); return k >= 1; } });
+    this.fx.push({ obj: m, t: 0, step: (t) => { const k = t / 0.35; m.scale.setScalar(0.2 + radius * Math.sqrt(k)); m.material.opacity = 0.9 * (1 - k); if (k >= 1) { m.geometry.dispose(); m.material.dispose(); } return k >= 1; } });
   }
 
   // jump pads: returns the pad the feet are standing on (and ready), else null

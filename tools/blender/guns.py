@@ -821,11 +821,80 @@ def axe():
     marker('tip', (0, 0.48, -0.15))
     return {}
 
+
+# ---------------------------------------------------------------- Permafrost / Gunblade (rough drafts)
+def permafrost():
+    """Cryo SMG (rough draft): frosted receiver, finned cooling shroud, glowing coolant-cell magazine."""
+    m = K.std_mats(furniture='#dfe9f0', accent='#2a9fd6')
+    ice = K.material('M_Furniture', '#dfe9f0', 0.2, 0.4)
+    cool = K.material('M_Coolant', '#6fd0ff', 0.2, 0.15, emit=('#2a9fd6', 1.6))
+    rc = prism('receiver', [(0.06, -0.02), (0.06, 0.05), (0.045, 0.06), (-0.27, 0.06), (-0.28, 0.045), (-0.28, -0.02)], 0.05, m['body'], bevel=0.002)
+    cut(rc, cutter_box('eject', (0.02, 0.018, 0.05), (0.026, 0.035, -0.05)))
+    rail('rail_top', 0.2, (0, 0.063, -0.08), m['body'])
+    cyl('shroud', 0.022, 0.2, (0, 0.03, -0.38), m['poly'], segs=20)
+    for i in range(5):
+        cyl(f'fin{i}', 0.03, 0.008, (0, 0.03, -0.3 - i * 0.04), cool, segs=20)
+    cyl('barrel', 0.009, 0.1, (0, 0.03, -0.52), m['steel'], segs=20)
+    trigger_group(m, z0=-0.03, y0=-0.02)
+    prism('grip', [(-0.004, -0.02), (0.038, -0.02), (0.05, -0.03), (0.062, -0.12), (0.056, -0.132), (0.028, -0.132), (0.02, -0.118), (0.006, -0.05)], 0.03, ice, bevel=0.003, seg=3)
+    prism('magwell', [(-0.105, -0.02), (-0.105, -0.06), (-0.155, -0.06), (-0.155, -0.02)], 0.036, m['body'], bevel=0.002)
+    g = group('mag', at=(0, -0.04, -0.13))
+    mb = box('mag_body', (0.034, 0.2, 0.04), (0, -0.12, -0.13), cool, 0.003)
+    box('mag_plate', (0.04, 0.012, 0.048), (0, -0.224, -0.13), m['poly'], 0.002)
+    reparent([mb, K.bpy.data.objects['mag_plate']], g)
+    box('fg_mount', (0.026, 0.012, 0.04), (0, -0.026, -0.24), m['body'], 0.0015)
+    cyl('fg', 0.014, 0.09, (0, -0.075, -0.24), ice, axis='y', segs=24, bevel=0.002)
+    for yy in (0.035, -0.005):
+        cyl(f'stock_rod{yy}', 0.0045, 0.22, (0.031, yy, -0.06), ice, segs=12)
+    box('stock_butt', (0.01, 0.06, 0.014), (0.031, 0.015, -0.17), m['rubber'], 0.002)
+    iron_sights(m, 0.075, 0.03, -0.26)
+    marker('muzzle', (0, 0.03, -0.58))
+    marker('left_hand', (0, -0.1, -0.24))
+    return {}
+
+def gunblade():
+    """Gunblade, rifle form (rough draft): carbine with a thick blade folded flat under the barrel."""
+    m = mm()
+    rc = prism('receiver', [(0.08, -0.025), (0.08, 0.055), (0.05, 0.065), (-0.30, 0.065), (-0.32, 0.045), (-0.32, -0.025)], 0.05, m['body'], bevel=0.002)
+    cut(rc, cutter_box('eject', (0.02, 0.018, 0.05), (0.026, 0.035, -0.06)))
+    rail('rail_top', 0.26, (0, 0.068, -0.09), m['body'])
+    cyl('barrel', 0.011, 0.44, (0, 0.035, -0.54), m['steel'], segs=20)
+    cyl('muzzle_brake', 0.016, 0.04, (0, 0.035, -0.77), m['steel'], segs=16)
+    blade('blade', [(-0.2, -0.032), (-0.78, -0.032), (-0.86, -0.052), (-0.78, -0.078), (-0.2, -0.078)], 0.016, m['blade'])
+    box('guard', (0.07, 0.012, 0.03), (0, -0.088, -0.22), K.material('M_Hilt', '#a8843c', 1.0, 0.3), 0.003)
+    trigger_group(m, z0=-0.03, y0=-0.025)
+    prism('grip', [(-0.004, -0.025), (0.04, -0.025), (0.052, -0.035), (0.066, -0.13), (0.058, -0.142), (0.03, -0.142), (0.022, -0.126), (0.006, -0.055)], 0.032, m['furn'], bevel=0.003, seg=3)
+    prism('stock', [(0.08, 0.05), (0.2, 0.04), (0.22, -0.07), (0.08, -0.06)], 0.04, m['furn'], bevel=0.004, seg=2)
+    g = group('mag', at=(0, -0.04, -0.14))
+    mb = box('mag_body', (0.028, 0.13, 0.04), (0, -0.1, -0.14), m['steel'], 0.002)
+    reparent([mb], g)
+    iron_sights(m, 0.078, 0.03, -0.3)
+    marker('muzzle', (0, 0.035, -0.8))
+    marker('left_hand', (0, -0.085, -0.3))
+    return {}
+
+def gunblade_blade():
+    """Gunblade, sword form (rough draft): the rifle body becomes the hilt, a wide blade swings out."""
+    m = mm()
+    brass = K.material('M_Hilt', '#a8843c', 1.0, 0.3)
+    blade('blade', [(0.042, 0.2), (0.042, 0.78), (0.0, 0.97), (-0.042, 0.78), (-0.042, 0.2)], 0.026, m['blade'])
+    cut(K.bpy.data.objects['blade'], cutter_box('fuller', (0.01, 0.5, 0.018), (0, 0.5, 0)))
+    box('hilt_body', (0.06, 0.1, 0.13), (0, 0.13, 0.0), m['body'], 0.004, seg=2)
+    box('guard', (0.16, 0.016, 0.06), (0, 0.2, 0), brass, 0.004, seg=3)
+    cyl('barrel_stub', 0.013, 0.09, (0, 0.215, -0.04), m['steel'], axis='y', segs=16)
+    cyl('grip', 0.019, 0.2, (0, 0.0, 0), m['furn'], axis='y', segs=16)
+    for i in range(5):
+        cyl(f'grip_ring{i}', 0.0205, 0.005, (0, -0.07 + i * 0.045, 0), m['rubber'], axis='y', segs=16)
+    cyl('pommel', 0.026, 0.03, (0, -0.115, 0), m['steel'], axis='y', segs=20)
+    marker('tip', (0, 0.97, 0))
+    return {}
+
 BUILD = {'striker': striker, 'triburst': triburst, 'wasp': wasp, 'breacher': breacher, 'twinfang': twinfang,
          'longshot': longshot, 'quill': quill, 'buzzsaw': buzzsaw,
          'sidekick': sidekick, 'judge': judge, 'glasscannon': glasscannon, 'hornet': hornet, 'rpg': rpg, 'signal': signal,
          'knife': knife, 'butterfly': butterfly, 'karambit': karambit, 'rapier': rapier, 'bat': bat, 'shard': shard, 'katana': katana,
-         'doubleedge': doubleedge, 'scythe': scythe, 'hammer': hammer, 'axe': axe}
+         'doubleedge': doubleedge, 'scythe': scythe, 'hammer': hammer, 'axe': axe,
+         'permafrost': permafrost, 'gunblade': gunblade, 'gunblade_blade': gunblade_blade}
 
 if __name__ == '__main__':
     argv = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []

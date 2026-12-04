@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { killIcon } from './killicons.js';
 import { OPEN_LOCK } from '../weapons/weapons.js';
 import { icon } from './icons.js';
 
@@ -91,7 +92,10 @@ export class Hud {
     const nm = (a) => !a ? '' : `<span class="${a.isPlayer ? 'me' : a.team === 0 ? 'ally' : 'enemy'}">${a.name}</span>`;
     const d = document.createElement('div');
     d.className = 'fi' + (killer && killer.isPlayer ? ' mine' : '') + (victim.isPlayer ? ' dead' : '');
-    d.innerHTML = killer ? `${nm(killer)}<em>${weapon ? weapon.name : ''}${head ? ' · HEAD' : ''}</em>${nm(victim)}` : `${nm(victim)}<em>fell</em>`;
+    const icon = weapon && killIcon(weapon);
+    const wpn = !weapon ? '' : icon ? `<img class="kfi" src="${icon}" alt="${weapon.name}" title="${weapon.name}">` : `<em>${weapon.name}</em>`;
+    const hs = head ? `<svg class="kfh" viewBox="0 0 24 24" aria-label="headshot"><circle cx="12" cy="12" r="7.5"/><path d="M12 1.5v5M12 17.5v5M1.5 12h5M17.5 12h5"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/></svg>` : '';
+    d.innerHTML = killer ? `${nm(killer)}${wpn}${hs}${nm(victim)}` : `${nm(victim)}<em>fell</em>`;
     f.prepend(d);
     while (f.children.length > 5) f.lastChild.remove();
     setTimeout(() => d.remove(), 6000);
@@ -164,7 +168,11 @@ export class Hud {
     const isGun = ws.isGun;
     this.xh.style.opacity = (isGun && ws.adsT > 0.5) || ws.state === 'inspect' ? 0 : 1;
     if (!isGun) this.xh.style.setProperty('--gap', '4px');
-    this.root.querySelector('#scopeOv').style.opacity = d.scope && ws.adsT > 0.85 ? 1 : 0;
+    const sc = this.root.querySelector('#scopeOv'), on = !!d.scope && ws.adsT > 0.85;
+    sc.style.opacity = on ? 1 : 0;
+    const xb = d.scope === 'crossbow'; // crossbow optic: a lens circle with the world still visible around it
+    if (xb !== sc.classList.contains('xb')) sc.classList.toggle('xb', xb);
+    if (on !== sc.classList.contains('on')) sc.classList.toggle('on', on); // scope-in: the view opens up from a small hole
     const fo = this.root.querySelector('#flashOv');
     if (this.flashT > 0) {
       this.flashT -= dt;
@@ -199,22 +207,22 @@ export class Hud {
     this.root.querySelector('#wname').textContent = d.name.toUpperCase();
     const magEl = this.root.querySelector('#mag'), resEl = this.root.querySelector('#res');
     const rb = this.root.querySelector('#rbar');
-    if (isGun) {
+    if (isGun && !d.infAmmo) {
       magEl.textContent = s.mag; magEl.dataset.k = '';
       magEl.className = s.mag === 0 ? 'empty' : s.mag <= d.mag * 0.25 ? 'low' : '';
       resEl.textContent = '/ ' + s.reserve;
       rb.style.opacity = ws.state === 'reload' ? 1 : 0;
       rb.firstElementChild.style.width = (ws.state === 'reload' ? ws.progress * 100 : 0) + '%';
-    } else if (d.kind === 'melee') {
+    } else if (d.kind === 'melee' || d.infAmmo) {
       if (magEl.dataset.k !== 'inf') { magEl.innerHTML = icon('infinity', { size: 34, stroke: 2.6 }); magEl.dataset.k = 'inf'; }
       magEl.className = ''; resEl.textContent = '';
       rb.style.opacity = 0;
     } else {
       magEl.textContent = '×' + s.charges; magEl.dataset.k = ''; magEl.className = s.charges === 0 ? 'empty' : '';
-      resEl.textContent = ws.state === 'cook' ? `fuse ${Math.max(0, d.fuse - ws.cookT).toFixed(1)}s` : '';
       const rch = Math.min(d.recharge, ws.cdCap);
-      rb.style.opacity = s.charges < d.charges && isFinite(rch) ? 1 : 0;
-      rb.firstElementChild.style.width = (s.recharge / rch) * 100 + '%';
+      resEl.textContent = ws.state === 'cook' ? `fuse ${Math.max(0, d.fuse - ws.cookT).toFixed(1)}s` : ws.state === 'channel' ? 'healing…' : s.charges < d.charges && isFinite(rch) ? `${Math.ceil(rch - s.recharge)}s` : '';
+      if (ws.state === 'channel') { rb.style.opacity = 1; rb.firstElementChild.style.width = ws.progress * 100 + '%'; }
+      else { rb.style.opacity = s.charges < d.charges && isFinite(rch) ? 1 : 0; rb.firstElementChild.style.width = (s.recharge / rch) * 100 + '%'; }
     }
 
     // ability (E) readout

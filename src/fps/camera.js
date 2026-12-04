@@ -24,7 +24,7 @@ export class FPSCamera {
       if (e.type === 'slide') this.dipV -= 0.25;
     }
   }
-  onStep(offset) { this.stepSmooth -= offset; } // lifted instantly; camera catches up
+  onStep(offset) {} // (step-ups are smoothed by the height tracker in update)
   shake(amp = 0.012, t = 0.15) { this.shakeAmp = Math.max(this.shakeAmp, amp); this.shakeT = Math.max(this.shakeT, t); }
 
   update(m, input, alpha, dt) {
@@ -32,7 +32,16 @@ export class FPSCamera {
     const p = this.tmp.lerpVectors(m.prevPos, m.pos, alpha);
     const targetEye = m.crouched ? 0.95 : 1.62;
     this.eye += (targetEye - this.eye) * Math.min(1, dt * 16);
-    this.stepSmooth *= Math.exp(-dt * 14);
+    // Camera height tracker: on the ground the eye follows the body through a 2nd-order filter that also tracks the climb
+    // rate, so a ramp (which the colliders build from tiny risers) reads as one smooth slope with no lag and no head shake,
+    // and a single step-up is eased instead of snapped. In the air it follows the body exactly.
+    if (this.sy === undefined || !m.onGround || Math.abs(p.y - this.sy) > 1.2) { this.sy = p.y; this.sv = m.onGround ? 0 : m.vel.y; }
+    else {
+      const w = 13, e = p.y - this.sy;
+      this.sv += w * w * e * dt;
+      this.sy += (this.sv + 2 * w * e) * dt;
+    }
+    this.stepSmooth = this.sy - p.y;
     // spring for landing dip
     const k = 140, d = 18;
     this.dipV += (-k * this.dip - d * this.dipV) * dt;

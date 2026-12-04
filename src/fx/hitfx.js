@@ -44,3 +44,20 @@ export function applyHitShake() {
 export function restoreHitShake() {
   for (const [root, f] of LIVE) if (f.on) { root.position.x -= f.ox; root.position.z -= f.oz; f.on = false; }
 }
+
+// Ice tint: a steady pale-blue glow over anyone chilled or frozen (level 0..1; 0 removes it)
+const ICE = new Map(); // model root -> { mat, ov }
+export function iceTint(root, level) {
+  if (!root) return;
+  let f = ICE.get(root);
+  if (!f) {
+    if (level <= 0) return;
+    const mat = new THREE.MeshBasicMaterial({ color: 0x6fd0ff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+    const meshes = []; root.traverse((o) => { if (o.isMesh && o.geometry && !o.userData.hitov && !o.userData.iceov) meshes.push(o); });
+    const ov = meshes.map((o) => { const m = new THREE.Mesh(o.geometry, mat); m.userData.iceov = true; m.renderOrder = 5; m.castShadow = m.receiveShadow = false; m.visible = false; o.add(m); return m; });
+    f = { mat, ov, lv: 0 }; ICE.set(root, f);
+  }
+  if (Math.abs(f.lv - level) < 0.01) return;
+  f.lv = level; f.mat.opacity = 0.55 * level;
+  for (const m of f.ov) m.visible = level > 0;
+}

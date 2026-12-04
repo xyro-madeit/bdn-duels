@@ -30,3 +30,8 @@ weapons sound library is added.
 `bolt`, `dry`, `land`, `step`, `impact`: made for this game by `tools/build_sfx.py`. Firearms come from a
 procedural gunshot model whose settings were tuned against earshot's listening model (`tools/gun_search.py`,
 `tools/gun_tune.py`); the rest layer renders from earshot's built-in sound bank (`tools/render_ingredients.py`).
+
+## Item sounds (War Horn, Medkit, Energy Pistols, Trowel)
+`horn`, `heal`, `gun_energy`, `brick_build`, `brick_break`: made for this game by `tools/build_item_sfx.py`.
+The horn and energy shot are synthesized; heal and the brick sounds layer earshot bank renders
+(`pro_shimmer/m3`, `cut_hit/punch`, `knock/desk`). Each was checked with earshot's describe.

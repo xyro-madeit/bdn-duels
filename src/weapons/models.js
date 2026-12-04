@@ -96,6 +96,62 @@ const BUILDERS = {
     o.muzzle.set(0, 0.03, -0.38);
     o.left = [V(0, -0.11, -0.24), V(-0.2, -0.26, -0.02)];
   },
+  // rough draft: cryo SMG, frosted white receiver, glowing coolant cell as the magazine, finned shroud
+  permafrost(g, o) {
+    const ICE = 0xdbe9f2, GLOW = { emissive: 0x2a9fd6, emissiveIntensity: 1.3 };
+    part(g, 0.07, 0.1, 0.32, ICE, 0, 0.02, -0.1, 0, { mat: { metalness: 0.45, roughness: 0.35 } });
+    part(g, 0.05, 0.06, 0.22, P.dark, 0, 0.03, -0.38);
+    for (let i = 0; i < 4; i++) part(g, 0.064, 0.074, 0.012, 0x7fd8ff, 0, 0.03, -0.3 - i * 0.05, 0, { outline: false, mat: GLOW });
+    part(g, 0.024, 0.024, 0.08, P.dark, 0, 0.03, -0.54);
+    part(g, 0.05, 0.11, 0.06, P.dark, 0, -0.07, 0.02, 0.25);
+    o.mag = part(g, 0.05, 0.2, 0.07, 0x7fd8ff, 0, -0.14, -0.14, 0, { mat: { ...GLOW, roughness: 0.2 } });
+    part(g, 0.04, 0.1, 0.05, P.dark, 0, -0.07, -0.26); // front grip
+    part(g, 0.024, 0.07, 0.18, ICE, 0, 0.0, 0.15);     // stock
+    irons(g, 0.077, 0.02, -0.26);
+    o.muzzle.set(0, 0.03, -0.59);
+    o.left = [V(0, -0.11, -0.26), V(-0.2, -0.26, -0.02)];
+  },
+  // rough draft: carbine with a thick blade folded flat under the barrel
+  gunblade(g, o) {
+    part(g, 0.075, 0.1, 0.38, P.body, 0, 0.02, -0.08);
+    part(g, 0.03, 0.03, 0.4, P.dark, 0, 0.035, -0.46);
+    part(g, 0.016, 0.075, 0.5, P.steel, 0, -0.04, -0.5, 0, { mat: { metalness: 0.6, roughness: 0.2 } }); // the folded blade
+    part(g, 0.062, 0.018, 0.05, P.gold, 0, -0.082, -0.27);                                              // guard
+    part(g, 0.05, 0.11, 0.06, P.dark, 0, -0.07, 0.04, 0.25);
+    part(g, 0.068, 0.11, 0.26, P.body, 0, 0.0, 0.22);
+    o.mag = part(g, 0.05, 0.14, 0.06, P.mag, 0, -0.1, -0.12);
+    irons(g, 0.077, 0.02, -0.3);
+    o.muzzle.set(0, 0.035, -0.68);
+    o.left = [V(-0.005, -0.03, -0.3), V(-0.2, -0.24, -0.1)];
+  },
+  // the Gunblade's sword form: the rifle's body becomes the hilt, the blade swings out to the front
+  gunblade_blade(g, o) {
+    part(g, 0.04, 0.2, 0.04, P.dark, 0, 0, 0);
+    part(g, 0.08, 0.08, 0.2, P.body, 0, 0.15, 0.02);
+    part(g, 0.12, 0.016, 0.07, P.gold, 0, 0.21, 0);
+    part(g, 0.022, 0.82, 0.075, P.steel, 0, 0.64, 0, 0, { mat: { metalness: 0.6, roughness: 0.2 } });
+    part(g, 0.008, 0.8, 0.012, 0xffffff, 0, 0.64, -0.04, 0, { outline: false });
+    o.left = [V(0, -0.1, 0), V(-0.22, -0.3, 0.2)]; o.melee = true; o.tip = V(0, 1.04, 0);
+  },
+  // simple fallbacks (the Blender GLBs replace these once loaded)
+  energy(g, o) {
+    // the left pistol sits in its own group, pivoting in the left hand, so animations can move it alone
+    const lg = new THREE.Group(); lg.name = 'left_gun'; lg.position.set(-0.26, -0.055, 0.03); g.add(lg); o.leftGun = lg;
+    for (const [p, x, y, z] of [[g, 0, 0, 0], [lg, 0, 0.055, -0.03]]) {
+      part(p, 0.05, 0.07, 0.22, 0xe8edf3, x, 0.02 + y, -0.05 + z, 0, { mat: { metalness: 0.5, roughness: 0.3 } });
+      part(p, 0.052, 0.02, 0.06, 0x2ee6ff, x, 0.0 + y, -0.06 + z, 0, { outline: false, mat: { emissive: 0x2ee6ff, emissiveIntensity: 2.5 } });
+      part(p, 0.04, 0.1, 0.05, P.dark, x, -0.06 + y, 0.03 + z, 0.25);
+    }
+    o.muzzle.set(0, 0.03, -0.17); o.left = [V(-0.26, -0.055, 0.03), V(-0.4, -0.2, 0.3)]; // akimbo: left hand holds the second pistol
+  },
+  trowel(g, o) {
+    part(g, 0.04, 0.16, 0.04, 0xb5642e, 0, 0, 0);
+    part(g, 0.016, 0.06, 0.016, P.steel, 0, 0.1, -0.01);
+    part(g, 0.012, 0.3, 0.2, 0x3e4a6b, 0, 0.27, -0.06, 0, { mat: { metalness: 0.6, roughness: 0.35 } });
+    o.left = null; o.melee = true; o.tip = V(0, 0.47, -0.025);
+  },
+  medkit(g, o) { part(g, 0.2, 0.15, 0.08, 0xf2f2f2, 0, 0.05, 0); part(g, 0.2, 0.05, 0.085, 0xd8332b, 0, 0.05, 0, 0, { outline: false }); part(g, 0.05, 0.13, 0.086, 0xd8332b, 0, 0.05, 0, 0, { outline: false }); o.left = null; o.util = true; },
+  warhorn(g, o) { part(g, 0.05, 0.05, 0.2, 0x7a4a2a, 0, 0.03, -0.05); part(g, 0.09, 0.09, 0.08, 0x7a4a2a, 0, 0.06, -0.18); part(g, 0.1, 0.1, 0.02, P.gold, 0, 0.06, -0.22); o.left = null; o.util = true; },
   breacher(g, o) {
     part(g, 0.08, 0.1, 0.32, P.body, 0, 0.02, -0.08);
     part(g, 0.045, 0.045, 0.52, P.dark, 0, 0.04, -0.46);
@@ -352,9 +408,10 @@ const BUILDERS = {
 export function buildGun(def, cos = null) {
   const g = new THREE.Group();
   const out = { group: g, mag: null, muzzle: new THREE.Vector3(), right: [V(0.005, -0.055, 0.03), V(0.12, -0.2, 0.3)], left: null };
-  (BUILDERS[def.id] || BUILDERS.striker)(g, out);
+  const mid = def.model || def.id; // a weapon can show another weapon's model (the Gunblade's sword form uses the rifle)
+  (BUILDERS[mid] || BUILDERS.striker)(g, out);
   // Blender model available? Swap the visuals, keep the procedural anchors as fallbacks.
-  const glb = cloneModel(def.id);
+  const glb = cloneModel(mid);
   if (glb) {
     for (const c of [...g.children]) g.remove(c);
     g.add(glb.group);
@@ -364,6 +421,7 @@ export function buildGun(def, cos = null) {
     if (glb.leftHand && out.left) out.left = [glb.leftHand, out.left[1]];
     if (glb.tip) out.tip = glb.tip;
     out.cyl = glb.cyl || null; out.ball = glb.ball || out.ball || null; out.handleA = glb.handleA; out.handleB = glb.handleB;
+    out.leftGun = glb.leftGun || null;
     out.detailed = true;
   }
   if (out.util) out.right = [V(0, -0.02, 0), V(0.14, -0.22, 0.28)];
@@ -372,6 +430,8 @@ export function buildGun(def, cos = null) {
     // hold pose: blade up, tip leaning a little forward and in toward the screen center
     out.pose = { x: -0.28, y: 0.1, z: def.id === 'scythe' ? 0.18 : def.id === 'hammer' ? 0.25 : 0.38 };
   }
+  if (def.pose) out.pose = def.pose; // a fixed hold angle for the item (the Gunblade's sword form: the rifle held up to the right)
+  if (def.leftHand && out.left) out.left = [V(...def.leftHand), out.left[1]]; // e.g. the Gunblade's sword form: both hands on the receiver
   if (def.id === 'fists') out.right = [V(0.17, 0.0, -0.05), V(0.46, -0.66, 0.5)];
   out.thickArms = !!(out.melee || out.util); // one-handed items and fists: Rivals-style thick, long sleeves
   if (cos) applyCosmetics(out, cos);
@@ -424,6 +484,7 @@ export function buildProjectile(kind) {
     const flame = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.4, 6), new THREE.MeshBasicMaterial({ color: 0xffa23a })); flame.rotation.x = Math.PI / 2; flame.position.z = 0.46; g.add(flame);
     const core = new THREE.Mesh(new THREE.ConeGeometry(0.035, 0.25, 6), new THREE.MeshBasicMaterial({ color: 0xfff1c4 })); core.rotation.x = Math.PI / 2; core.position.z = 0.4; g.add(core);
   }
+  else if (kind === 'frost') { part(g, 0.16, 0.16, 0.16, 0xbff0ff, 0, 0, 0, 0, { mat: { emissive: 0x5ec8ff, emissiveIntensity: 2.2 } }); part(g, 0.1, 0.1, 0.24, 0x9fe0ff, 0, 0, 0.14, 0, { outline: false, mat: { emissive: 0x5ec8ff, emissiveIntensity: 1.5 } }); }
   else if (kind === 'flare') { part(g, 0.08, 0.08, 0.08, 0xffe066, 0, 0, 0, 0, { mat: { emissive: 0xff7a1a, emissiveIntensity: 3 } }); }
   else { const b = BUILDERS[kind]; if (b) b(g, { muzzle: new THREE.Vector3() }); g.scale.setScalar(1.6); }
   return g;

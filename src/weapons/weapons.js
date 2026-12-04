@@ -3,7 +3,7 @@ import { WEAPONS } from './defs.js';
 
 const D2R = Math.PI / 180;
 // global feel knobs: how hard guns climb and how wide shots scatter (tuned for hittable fights)
-const RECOIL = 0.5, SPREAD = 0.6, BLOOM = 0.5;
+const RECOIL = 0.5, SPREAD = 0.52, BLOOM = 0.4; // hipfire scatter and bloom, a little tighter than before
 export const OPEN_LOCK = 2; // seconds after FIGHT before an openLock weapon (Glass Cannon) can fire
 const _f = new THREE.Vector3(), _r = new THREE.Vector3(), _u = new THREE.Vector3();
 
@@ -14,6 +14,7 @@ export class WeaponSystem {
   constructor(loadout, hooks = {}) {
     this.hooks = hooks;
     this.cdCap = Infinity; // longest an ability cooldown / utility recharge can be (1 s in the Practice Range)
+    this.slowMul = 1; this.frozen = false; // set by the game from chill stacks / a freeze
     this.openLock = 0; // counts down from OPEN_LOCK when a round goes live
     this.setLoadout(loadout);
   }
@@ -21,7 +22,7 @@ export class WeaponSystem {
   setLoadout(loadout) {
     this.slots = loadout.map((id) => {
       const d = WEAPONS[id];
-      return { def: d, mag: d.mag, reserve: d.reserve, charges: d.charges || 0, recharge: 0, abilityCd: 0 };
+      return { def: d, gunDef: d.hybridBlade ? d : null, mag: d.mag, reserve: d.reserve, charges: d.charges || 0, recharge: 0, abilityCd: 0 };
     });
     this.cur = 0; this.prevGun = 0;
     this.cd = 0; this.adsT = 0; this.shots = 0; this.sinceShot = 9;
@@ -29,7 +30,7 @@ export class WeaponSystem {
     this.burstLeft = 0; this.spinT = 0; this.swingN = 0;
     this.cookT = 0; this.quick = false; this.magPhase = 0; this.autoReloadT = -1;
     // ability state: timed buffs + one-shot modifiers
-    this.buffs = { overclock: 0, steady: 0, noAmmo: 0, dmg: 0, deflect: 0 };
+    this.buffs = { overclock: 0, steady: 0, noAmmo: 0, dmg: 0, deflect: 0, horn: 0 };
     this.nextSlug = false; this.nextMark = false; this.fanLeft = 0;
     this.axeAway = 0; this._adsPrev = false; // the axe is out as a boomerang while axeAway > 0
     this.setState('equip', this.def.equip);
@@ -49,11 +50,12 @@ export class WeaponSystem {
   switchTo(i, fast = false) {
     if (i === this.cur || !this.slots[i] || this.slots[i].gone) return;
     if (this.slots[i].def.kind === 'util' && this.slots[i].charges <= 0) { this.hooks.onDry && this.hooks.onDry(this.slots[i].def); return; }
+    if (this.state === 'channel') { this.chQuick = false; this.hooks.onChannelEnd && this.hooks.onChannelEnd(false); } // switching cancels a heal
     if (this.isGun || this.def.kind === 'melee') this.prevGun = this.cur;
     this.cur = i;
     this.shots = 0; this.bloom = 0; this.semiBuf = 0; this.burstLeft = 0; this.spinT = 0; this.cookT = 0;
     this.cd = Math.max(this.cd, 0); this.autoReloadT = -1;
-    this.setState('equip', fast ? 0.12 : this.def.equip);
+    this.setState('equip', fast ? 0.12 : this.def.equip); this.morphAnim = false;
     this.hooks.onEquip && this.hooks.onEquip(this.def);
   }
 
@@ -79,7 +81,7 @@ export class WeaponSystem {
       case 'blastjump': s.mag = Math.max(0, s.mag - 2); this.hooks.onFireFx && this.hooks.onFireFx(d); break;
     }
     if (d.kind === 'melee') {
-      const dur = { lunge: 0.22, reaper: 0.32, uppercut: 0.42, whirl: 0.5, slam: 0.45, axethrow: 0.22, deflect: 0.8, homerun: 0.55 }[a.key] || 0.4;
+      const dur = { lunge: 0.22, reaper: 0.32, uppercut: 0.42, whirl: 0.5, slam: 0.45, axethrow: 0.22, bladedash: 0.2, deflect: 0.8, homerun: 0.55 }[a.key] || 0.4;
       this.setState('ability', dur);
     }
     this.hooks.onAbility && this.hooks.onAbility({ def: d, a });
@@ -94,9 +96,31 @@ export class WeaponSystem {
     return true;
   }
 
+  // Gunblade: a landed shot turns the rifle into a sword (queueMorph(true)); a landed slash turns it back. Applied at the start
+  // of the next tick so it never changes the weapon in the middle of a shot.
+  queueMorph(toBlade) { if (this.slot.gunDef) this.pendingMorph = toBlade; }
+  applyMorph() {
+    const s = this.slot, to = this.pendingMorph; this.pendingMorph = undefined;
+    if (!s.gunDef) return;
+    const nd = to ? WEAPONS[s.gunDef.hybridBlade] : s.gunDef;
+    if (s.def === nd) return;
+    s.def = nd; this.cd = Math.max(this.cd, 0.1); this.semiBuf = 0; this.setState('equip', 0.4); this.morphAnim = true; // the viewmodel plays the flip
+    this.hooks.onMorph && this.hooks.onMorph(nd);
+  }
+  // Permafrost right-click: the whole magazine becomes one freeze grenade; more rounds left = a longer freeze
+  freezeShot() {
+    const s = this.slot, d = this.def;
+    if (this.state !== 'ready' || s.mag <= 0 || this.cd > 1e-4) return;
+    const ammo = s.mag; s.mag = 0; this.cd = 0.45; this.burstLeft = 0;
+    this.hooks.onFreeze && this.hooks.onFreeze({ def: d, ammo, frac: ammo / d.mag });
+    if (s.reserve > 0) this.startReload();
+  }
+
   tick(dt, c, mover, look) {
+    if (this.pendingMorph !== undefined) this.applyMorph();
     const d0 = this.def;
     this.cd = Math.max(0, this.cd - dt);
+    this.boltT = Math.max(0, (this.boltT || 0) - dt);
     this.openLock = Math.max(0, this.openLock - dt);
     this.sinceShot += dt;
     this.semiBuf = c.firePressed ? 0.12 : Math.max(0, this.semiBuf - dt);
@@ -106,6 +130,7 @@ export class WeaponSystem {
     // weapons with a right-click ability (Katana deflect): fire it on the press, not while held
     const adsEdge = !!c.adsHeld && !this._adsPrev; this._adsPrev = !!c.adsHeld;
     if (adsEdge && this.def.rmbAbility) this.tryAbility();
+    if (adsEdge && this.def.altFire === 'freeze') this.freezeShot();
 
     // utility recharge happens in the background for every utility slot
     for (const s of this.slots) if (s.def.kind === 'util' && !s.gone && s.charges < s.def.charges) {
@@ -124,8 +149,9 @@ export class WeaponSystem {
     }
     // out of ammo (or charges): the item leaves your inventory until you respawn
     const cs = this.slot;
-    const dry = this.isGun ? cs.mag <= 0 && cs.reserve <= 0 && this.buffs.noAmmo <= 0 && this.state !== 'reload' && this.fanLeft <= 0
-      : this.def.kind === 'util' && cs.charges <= 0 && this.state !== 'throw' && this.state !== 'cook' && this.cdCap === Infinity; // (the range refills utilities instead)
+    if (cs.gunDef && cs.def === cs.gunDef && cs.mag <= 0) this.queueMorph(true); // out of rounds: the Gunblade stays a sword
+    const dry = this.isGun && !cs.gunDef ? cs.mag <= 0 && cs.reserve <= 0 && this.buffs.noAmmo <= 0 && this.state !== 'reload' && this.fanLeft <= 0
+      : this.def.kind === 'util' && cs.charges <= 0 && !isFinite(this.def.recharge) && this.state !== 'throw' && this.state !== 'cook' && this.cdCap === Infinity; // (the range refills utilities instead)
     if (dry && !cs.gone) {
       cs.gone = true;
       const nxt = this.firstAvail();
@@ -142,8 +168,8 @@ export class WeaponSystem {
     if (c.inspectPressed && this.state === 'ready' && this.adsT < 0.05 && this.cookT === 0) { this.setState('inspect', d.inspect && d.inspect.dur ? d.inspect.dur : d.id === 'fists' ? 1.2 : 1.6); this.hooks.onInspect && this.hooks.onInspect(d); }
 
     // weight: every weapon carries a move speed + jump multiplier (melee = full speed)
-    mover.speedMul = d.moveMul ?? 1;
-    mover.jumpMul = d.jumpMul ?? 1;
+    mover.speedMul = (d.moveMul ?? 1) * (this.frozen ? 0 : this.slowMul) * (this.buffs.horn > 0 ? this.hornMul || 1.25 : 1);
+    mover.jumpMul = this.frozen ? 0 : (d.jumpMul ?? 1);
     mover.extraJumps = d.doubleJump ? 1 : 0;
     mover.slideBoostMul = d.slideBoost ?? 1;
 
@@ -188,7 +214,7 @@ export class WeaponSystem {
     if (c.reloadPressed && (this.state === 'ready' || this.state === 'inspect')) this.startReload();
 
     // ADS
-    const wantAds = c.adsHeld && this.state === 'ready';
+    const wantAds = c.adsHeld && this.state === 'ready' && !d.altFire && !(d.unscope && this.boltT > 0); // (the Permafrost's right-click is its freeze, not a scope)
     this.adsT = Math.max(0, Math.min(1, this.adsT + (wantAds ? 1 : -1.4) * dt / d.adsTime));
 
     // minigun spin-up (fire or aim spins the barrels)
@@ -228,6 +254,9 @@ export class WeaponSystem {
       // first shot after a pause is dead-on when standing still or aiming
       if (this.sinceShot > 0.35 && d.pellets === 1 && (this.adsT > 0.8 || (hs < 1 && mover.onGround))) sp = 0;
     }
+    // Aiming down sights is dead accurate from the very first frame you hold it (like Rivals): a single bullet goes exactly
+    // where the crosshair points, whatever you're doing. Shotgun pellets keep their pattern.
+    if (wantAds && d.pellets === 1) sp = 0;
     this.spread = sp;
   }
 
@@ -242,7 +271,7 @@ export class WeaponSystem {
 
   fire(mover, look, opts = {}) {
     const d = this.def, s = this.slot;
-    if (this.buffs.noAmmo <= 0 && !this.infinite) s.mag--; // practice range: infinite ammo
+    if (this.buffs.noAmmo <= 0 && !this.infinite && !d.infAmmo) s.mag--; // practice range: infinite ammo
     this.shots++;
     this.sinceShot = 0;
     this.semiBuf = 0;
@@ -275,6 +304,8 @@ export class WeaponSystem {
     const side = (Math.random() * 2 - 1) * d.recoil.side * RECOIL * (this.shots > 3 ? 1 : 0.35);
     look.pitch = Math.min(1.55, look.pitch + up * D2R);
     look.yaw += side * D2R;
+    // bolt sniper: the shot knocks you out of the scope; you can't scope back in until the bolt is worked
+    if (d.unscope) { this.boltT = d.rate * rateMul * 0.7; this.adsT = Math.min(this.adsT, 0.5); }
     this.recoilAccum += up * D2R;
     this.bloom = Math.min(d.bloomMax, this.bloom + d.bloomPer);
   }
@@ -304,9 +335,39 @@ export class WeaponSystem {
     }
   }
 
+  // Medkit channel: held for the full time (quick heal runs on its own); damage, switching or letting go cancels it and
+  // nothing is spent. The cooldown only starts when a heal completes.
+  cancelChannel() { if (this.state === 'channel') { this.setState('ready'); this.chQuick = false; this.hooks.onChannelEnd && this.hooks.onChannelEnd(false); if (this.quick) { this.quick = false; this.switchTo(this.firstAvail(), true); } } }
+  tickChannel(dt, c) {
+    const d = this.def, s = this.slot;
+    if (!this.chQuick && !c.fireHeld) { this.cancelChannel(); return; }
+    this.timer -= dt;
+    if (this.timer > 0) return;
+    if (!this.infinite) s.charges--;
+    s.recharge = 0;
+    this.hooks.onUse && this.hooks.onUse({ def: d, kind: this.chQuick ? 'quick' : 'full' });
+    this.hooks.onChannelEnd && this.hooks.onChannelEnd(true);
+    this.setState('ready'); this.chQuick = false; this.utilGap = 0.5;
+    if (this.quick || s.charges <= 0) { this.quick = false; this.switchTo(this.firstAvail(), true); }
+  }
+
   tickUtil(dt, c, mover) {
     const d = this.def, s = this.slot;
     this.adsT = 0; this.spread = 0;
+    this.utilGap = Math.max(0, (this.utilGap || 0) - dt);
+    if (d.use === 'heal') {
+      if (this.state === 'channel') return this.tickChannel(dt, c);
+      if (this.state !== 'ready' || s.charges <= 0 || this.utilGap > 0) return;
+      const quick = this.quick || c.abilityPressed, full = this.semiBuf > 0 || c.fireHeld;
+      if (!quick && !full) return;
+      this.semiBuf = 0;
+      if (this.hooks.canHeal && !this.hooks.canHeal()) { this.hooks.onDry && this.hooks.onDry(d); if (this.quick) { this.quick = false; this.switchTo(this.firstAvail(), true); } return; }
+      this.chQuick = !!quick;
+      this.setState('channel', quick ? d.quickHeal.time : d.full.time);
+      this.hooks.onChannel && this.hooks.onChannel({ def: d, quick: this.chQuick });
+      return;
+    }
+    if (this.utilGap > 0 && this.state === 'ready') return;
     if (this.state === 'cook') {
       this.cookT += dt;
       if (!c.fireHeld || this.cookT >= d.fuse) this.release(d.fuse - this.cookT);
@@ -317,13 +378,15 @@ export class WeaponSystem {
       this.timer -= dt;
       if (before < 0.35 && this.progress >= 0.35) {
         if (!this.infinite) s.charges--;
-        if (d.instant) this.hooks.onDash && this.hooks.onDash({ def: d });
+        if (d.use) this.hooks.onUse && this.hooks.onUse({ def: d, kind: d.use });
+        else if (d.instant) this.hooks.onDash && this.hooks.onDash({ def: d });
         else this.hooks.onThrow && this.hooks.onThrow({ def: d, fuseLeft: this.fuseLeft });
       }
       if (this.timer <= 0) {
         this.cookT = 0;
         this.setState('ready');
-        if (s.charges <= 0) { s.gone = true; this.hooks.onItemGone && this.hooks.onItemGone(d); }
+        if (s.charges <= 0 && !isFinite(d.recharge)) { s.gone = true; this.hooks.onItemGone && this.hooks.onItemGone(d); }
+        this.utilGap = 0.5; // short gap between two uses
         if (s.charges <= 0 || this.quick) { this.quick = false; this.switchTo(this.firstAvail(), true); }
       }
       return;

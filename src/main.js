@@ -10,11 +10,13 @@ import { DEFAULT_LOADOUT, WEAPONS, SLOTS, byslot } from './weapons/defs.js';
 import { Projectiles } from './game/projectiles.js';
 import { Viewmodel } from './fps/viewmodel.js';
 import { Impacts } from './fx/impacts.js';
-import { hitFlash, tickHitFx, applyHitShake, restoreHitShake } from './fx/hitfx.js';
+import { hitFlash, tickHitFx, applyHitShake, restoreHitShake, iceTint } from './fx/hitfx.js';
+import { addChill, addFreeze, tickStatus, slowOf, isFrozen, iceLevel } from './game/status.js';
+import { Bricks } from './game/bricks.js';
 import { Dummy } from './game/targets.js';
 import { Bot } from './bots/bot.js';
 import { NavGraph } from './bots/nav.js';
-import { Match, MODES, BREAK } from './modes/match.js';
+import { Match, MODES, breakFor } from './modes/match.js';
 import { icon } from './ui/icons.js';
 import { Killcam } from './game/killcam.js';
 import { buildSoldier, poseSoldier, setSoldierLook, setSoldierGun, TEAM_COLORS } from './game/soldier.js';
@@ -115,6 +117,16 @@ addEventListener('resize', () => {
 
 // ---------- world / player
 const world = new World();
+const bricks = new Bricks(scene, world);
+bricks.isFree = (min, max) => {
+  const who = match ? match.actors : [player];
+  for (const a of who) {
+    if (!a.alive || !a.pos) continue;
+    const p = a.pos;
+    if (p.x + 0.4 > min[0] && p.x - 0.4 < max[0] && p.z + 0.4 > min[2] && p.z - 0.4 < max[2] && p.y + 1.8 > min[1] && p.y < max[1]) return false;
+  }
+  return true;
+}; // Trowel walls
 let map = CRATE_YARD;
 let mapGroup = buildMap(scene, world, map);
 // Swap the arena: rebuild geometry + colliders, nav graph, sky and fog for the map's mood.
@@ -124,6 +136,7 @@ function loadMap(id) {
   scene.remove(mapGroup);
   mapGroup.traverse((o) => { if (o.geometry) o.geometry.dispose(); });
   map = m;
+  bricks.clear(); // (before the colliders are rebuilt)
   mapGroup = buildMap(scene, world, map);
   nav = new NavGraph(world, { hints: map.navHints });
   botCtx.nav = nav;
@@ -136,6 +149,7 @@ function loadMap(id) {
 const input = new Input(canvas);
 const me = new Mover(world);
 const fcam = new FPSCamera(camera);
+const brickPeer = (id) => (id[0] === 'r' ? id.slice(1) : 'r' + id); // the same wall's name on the other client
 let nav = new NavGraph(world);
 function respawn() {
   const s = (map.spawns || map.teamSpawns[0])[0]; // every map has team spawns; the range maps also list free spawns
@@ -166,9 +180,10 @@ const player = {
   },
   knock(v) { me.vel.add(v); }, launch(vy) { me.launch(vy); },
   burn(dps, time, by = null) { this.burnDps = dps; this.burnT = time; this.burnTick = 0; this.burnBy = by; }, mark() {},
+  chill(n, t) { addChill(this, n, t); }, freeze(t) { addFreeze(this, t); },
 };
 let godMode = false;
-const playerSoldier = buildSoldier(TEAM_COLORS[0]); // your body, seen only in the killcam
+const playerSoldier = buildSoldier(TEAM_COLORS[0], 'you'); // your body, seen only in the killcam
 playerSoldier.group.visible = false;
 scene.add(playerSoldier.group);
 
@@ -228,6 +243,8 @@ $('resume').onclick = () => input.lock();
 // Esc during a real match never opens the lobby (so nobody can start a second match on top of it):
 // between rounds it opens the loadout picker, mid-round a pause menu with only Resume or Leave match.
 // The Practice Range keeps the full lobby.
+// the round countdown waits while you (or, for at most a minute, the other player) are choosing a loadout
+const roundHold = () => breakPick || !!(net && net.oppPicking && performance.now() - net.oppPickT < 60000);
 const inRealMatch = () => !!(match && !match.mode.range && match.state !== 'over' && match.state !== 'idle');
 input.onLockChange = (locked) => {
   const lobby = !locked && !flowActive && !inRealMatch();
@@ -250,9 +267,9 @@ function leaveToLobby() { clearMatch(); startMatch('range'); $('enter').classLis
 // loadout picker during the break between rounds (Esc); it closes itself when the next round starts
 let breakPick = false;
 function openBreakPick() {
-  breakPick = true;
+  breakPick = true; nsend('pk', { o: 1 });
   pickScreen.show({
-    loadout: loadout.slice(), seconds: Math.max(3, Math.ceil(match.state === 'roundEnd' ? match.timer + BREAK : match.timer)),
+    loadout: loadout.slice(), seconds: Infinity, // unlimited: the round waits until you've chosen
     me: { name: settings.name, lvl: progress.level, color: TEAM_COLORS[0] }, others: pickOthers(),
     onLock(lo) {
       loadout = lo; try { localStorage.setItem(LOADOUT_KEY, JSON.stringify(loadout)); } catch (e) {}
@@ -263,7 +280,7 @@ function openBreakPick() {
     onLeave: () => { closeBreakPick(); leaveToLobby(); },
   });
 }
-function closeBreakPick() { breakPick = false; pickScreen.stop(); pickScreen.hide(); }
+function closeBreakPick() { if (breakPick) nsend('pk', { o: 0 }); breakPick = false; pickScreen.stop(); pickScreen.hide(); }
 
 // ---------- debug HUD
 let peak = 0, peakT = 0, fpsN = 0, fpsT = 0;
@@ -303,6 +320,7 @@ let lab = null;            // Ledge Lab test map state (?lab=ledge)
 let net = null;            // online session: { ch, host, opp, remote, started } (see "online 1v1")
 const nsend = (k, d) => { if (net && net.ch) net.ch.send(k, d); };
 let matchXP = { kills: 0, heads: 0, rounds: 0 };
+const lightHit = { dmg: 0, w: null, t: 0 }; // rapid-fire hits on the online opponent, sent ~10 times a second
 let bots = [];
 const killcam = new Killcam();
 let spectate = null;       // ally actor we're watching after death
@@ -321,7 +339,7 @@ function targetsFor(attacker = player) {
 function hitscan(o, d, range, attacker = player) {
   const oa = [o.x, o.y, o.z], da = [d.x, d.y, d.z];
   const w = world.raycast(oa, da, range);
-  let best = w ? { t: w.t, kind: 'world', normal: w.normal } : null;
+  let best = w ? { t: w.t, kind: 'world', normal: w.normal, box: w.box } : null;
   for (const dm of targetsFor(attacker)) {
     if (!dm.alive) continue;
     for (const hb of dm.hitboxes()) {
@@ -351,8 +369,9 @@ function dealDamage(dm, dmg, head, point, quiet, attacker = player, weapon = ws.
     sfx.deflect(); hud.toast('REFLECTED');
     return dealDamage(attacker, dmg, head, chest(attacker), true, player, weapon);
   }
-  if (dm.isRemote && attacker === player) nsend('hit', { dmg, head, w: weapon && weapon.id });
+  if (dm.isRemote && attacker === player) { if (weapon && weapon.light) { lightHit.dmg += dmg; lightHit.w = weapon.id; } else nsend('hit', { dmg, head, w: weapon && weapon.id }); }
   const killed = dm.damage(dmg);
+  if (dm === player && dmg > 0) ws.cancelChannel();
   if (dm !== player && dmg > 0 && dm.model) hitFlash(dm.model, head ? 1 : 0.85); // red flash + jitter on whoever you hit
   if (dm.alert) dm.alert(attacker);
   if (dm === player && !killed && player.alive && dmg > 0 && attacker && attacker !== player) {
@@ -386,22 +405,32 @@ function onKilled(victim, killer, weapon, head) {
 }
 
 // Area damage with line-of-sight and linear falloff (frag, cannon splash). Hurts the owner too (half).
-function splash(point, r, maxDmg, skip, attacker = player, weapon) {
+function splash(point, r, maxDmg, skip, attacker = player, weapon, selfMul = 0.5) {
   const list = targetsFor(attacker);
   if (attacker && attacker.alive && !list.includes(attacker)) list.push(attacker);
   for (const dm of list) {
     if (!dm.alive || dm === skip) continue;
     const c = chest(dm), d = c.distanceTo(point);
-    const self = dm === attacker ? 0.5 : 1;
+    const self = dm === attacker ? selfMul : 1;
+    if (self === 0) continue; // e.g. your own rockets never hurt you
     if (d < r && clearLine(point.clone().add(new THREE.Vector3(0, 0.2, 0)), c)) dealDamage(dm, (maxDmg * (1 - d / r) * 0.85 + maxDmg * 0.15) * self, false, c, true, attacker, weapon || WEAPONS.frag);
   }
+  for (const b of bricks.near(point, r)) breakBrick(b.box, maxDmg);
   const pd = point.distanceTo(me.pos);
   if (pd < r * 2.5) fcam.shake(0.02 * (1 - pd / (r * 2.5)), 0.3);
 }
+// damage a brick (any owner); tells the other client when one breaks
+function breakBrick(box, dmg) {
+  const r = bricks.hit(box, dmg);
+  if (r && r.broke) { nsend('brkx', { w: r.b.wall, i: r.b.i }); impacts.puff(r.b.mesh.position.clone(), [0, 1, 0], 0x9a9ea6, 8); sfx.brickBreak(); }
+  return r;
+}
 
 // Rocket blast knockback: everyone near the explosion (you included) is thrown away from it, biased up and forward.
+// Rocket blast knockback: only the shooter is thrown (that's the rocket jump); enemies just take the damage.
 function blast(point, r, kb, attacker = player) {
-  const list = targetsFor(attacker).slice(); if (attacker && attacker.alive && !list.includes(attacker)) list.push(attacker);
+  const list = [];
+  if (attacker && attacker.alive) list.push(attacker);
   for (const dm of list) {
     if (!dm.alive) continue;
     const c = chest(dm), d = c.distanceTo(point);
@@ -411,7 +440,6 @@ function blast(point, r, kb, attacker = player) {
     const mag = kb * (0.4 + 0.6 * k);
     const flat = new THREE.Vector3(v.x, 0, v.z).multiplyScalar(mag * 0.85);
     if (dm === player) { me.vel.add(flat); me.launch(Math.min(16, mag * (0.55 + v.y))); }
-    else { dm.knock(flat); dm.launch(Math.min(14, mag * (0.45 + v.y * 0.8))); }
   }
 }
 
@@ -455,6 +483,14 @@ function meleeHit(def, dmg, opts = {}) {
     if (!clearLine(_o, c)) continue;
     hits.push({ dm, dist, c });
   }
+  if (def.id === 'trowel') { // what the swing touches first: a brick?
+    const w = world.raycast([_o.x, _o.y, _o.z], [f.x, f.y, f.z], range + 0.4);
+    if (w && w.box && w.box.brick && !hits.some((h) => h.dist < w.t)) {
+      const b = w.box.brickRef;
+      if (b.mine) trowelLaunch(b); else breakBrick(w.box, dmg);
+      sfx.meleeHit(def); return 1;
+    }
+  }
   hits.sort((a, b) => a.dist - b.dist);
   const cleave = opts.all || def.arc >= 100;
   for (const h of cleave ? hits : hits.slice(0, 1)) {
@@ -472,12 +508,41 @@ function meleeHit(def, dmg, opts = {}) {
     if (opts.launch) h.dm.launch(opts.launch);
   }
   if (hits.length) fcam.shake(def.knock || opts.knock ? 0.02 : 0.009, 0.12);
+  // Gunblade: a slash that connects fires a point-blank bonus round, reloads the rifle and snaps it back
+  if (hits.length && def.hybridGun) {
+    const h = hits[0], g = ws.slot.gunDef;
+    if (h.dm.alive) dealDamage(h.dm, 15, false, h.c, true);
+    if (g) { ws.slot.mag = g.mag; sfx.fire(g); vm.shot(); }
+    ws.queueMorph(false);
+  }
   return hits.length;
 }
 
+let akimboSide = 1;
 let dashHits = null; // reaper dash damage window
 let stepT = 0;
 let pendingSlam = null; // hammer slam fired in the air lands later
+
+// Trowel jump: the struck brick and every brick above it in that column shoot up and freeze; if you're standing on or
+// right against them, they throw you up with them.
+function trowelLaunch(b, remote = false) {
+  const fp = bricks.launchWall(b); if (!fp) return;
+  sfx.brickBuild(); sfx.pad();
+  if (remote) return;
+  nsend('brkl', { w: b.wall, i: b.i });
+  // trowel boost: anyone standing at (or on) the wall when it goes up is thrown high with it
+  const m = 1.2, p = me.pos;
+  if (p.x > fp.min[0] - m && p.x < fp.max[0] + m && p.z > fp.min[2] - m && p.z < fp.max[2] + m && p.y > fp.min[1] - 0.6 && p.y < fp.max[1] + 0.8) {
+    me.launch(17); fcam.shake(0.008, 0.2);
+  }
+}
+// War Horn: you and every teammate (bots on your side) move faster for a while; the whole arena hears it
+function hornBlast(def, by = player) {
+  sfx.horn();
+  const team = match && !match.mode.ffa ? match.actors.filter((a) => a.alive && a.team === by.team) : [by];
+  for (const a of team) { if (a === player) { ws.buffs.horn = def.dur; ws.hornMul = def.boost; } else if (a.isBot) a.hornT = def.dur; }
+  if (by === player) { hud.toast('WAR HORN: +25% SPEED'); nsend('horn', {}); }
+}
 
 // Buzzsaw Bullet Shield: temporary wall (blocks bullets + movement) in front of the player
 const shields = [];
@@ -527,7 +592,7 @@ function useAbility(def, a) {
     case 'rocketjump': {
       const d = moveDirOrForward();
       me.launch(17.5); me.vel.x += d.x * 9; me.vel.z += d.z * 9;
-      sfx.boom(0.9); fcam.shake(0.025, 0.3); fxNet(me.pos.clone(), 0xff8a3d, 2.0); splash(me.pos.clone(), 2.5, 40); vm.shot(); break;
+      sfx.boom(0.9); fcam.shake(0.025, 0.3); fxNet(me.pos.clone(), 0xff8a3d, 2.0); splash(me.pos.clone(), 2.5, 40, null, player, def, 0); vm.shot(); break;
     }
     case 'ping': for (const dm of targetsFor(player)) if (dm.alive) dm.mark(a.dur); sfx.pad(); break;
     case 'grapple': eyePos(_o); shootP(def, _o.clone().addScaledVector(lookDir(), 0.5), lookDir(), { proj: { speed: 140, gravity: 0, model: 'bolt' }, grapple: true }); vm.shot(); sfx.fire(def); break;
@@ -537,6 +602,8 @@ function useAbility(def, a) {
     // straight where the crosshair points (up/down too)
     case 'reaper': me.dash(lookDir(), a.dist, 0.25, 9); dashHits = { set: new Set(), dmg: a.dmg, t: 0.32 }; sfx.dash(); fcam.shake(0.006, 0.2); break;
     case 'lunge': me.dash(flatForward(), a.dist, 0.2, 7); sfx.dash(); break;
+    case 'build': { eyePos(_o); const w = bricks.build(bricks.spot(_o, lookDir(), a.reach), player, { life: a.life, max: a.max, mine: true }); if (w) { nsend('wall', w); sfx.brickBuild(); } else { sfx.dry(); ws.slot.abilityCd = 0.3; } break; }
+    case 'bladedash': me.dash(lookDir(), a.dist, 0.22, 8); sfx.dash(); fcam.shake(0.005, 0.15); break;
     case 'slam': if (!me.onGround) { me.vel.y = -28; pendingSlam = a; } break;
     // a fast, wide, flat-spinning boomerang: loops out ahead of you, then curves back to your hand
     case 'axethrow': eyePos(_o); shootP(def, _o.clone().addScaledVector(lookDir(), 0.5), lookDir(), { boom: true, axe: a.dmg, spin: 26 }); ws.axeAway = 99; sfx.swing(def); fcam.shake(0.006, 0.12); break;
@@ -562,13 +629,44 @@ function doSlam(a) {
 }
 
 // Molotov pools burn everyone standing in them (twice a second) — including the thrower.
+// A flare lands: it burns on the floor under the impact. Flares on your side are green (safe), enemy ones red.
+// Permafrost freeze grenade: everyone near the impact is rooted and chilled; the more rounds were left in the magazine, the longer
+function freezeBurst(point, def, frac, ammo) {
+  const fz = def.proj.freeze, t = Math.max(fz.min, fz.max * frac), dmg = def.dmg * ammo * fz.damageMul;
+  proj.explosion(point, 0x7fd8ff, fz.r, fz.r * 0.55); sfx.boom(0.6);
+  for (const dm of targetsFor(player)) {
+    if (!dm.alive) continue;
+    const c = chest(dm);
+    if (c.distanceTo(point) > fz.r || !clearLine(point.clone().add(new THREE.Vector3(0, 0.3, 0)), c)) continue;
+    if (dm.freeze) dm.freeze(t); if (dm.chill) dm.chill(10, t + 1);
+    dealDamage(dm, dmg, false, c, true, player, def);
+    hud.toast(`FROZEN ${t.toFixed(1)}s`);
+  }
+}
+function flareLand(point, def, victim, ghost) {
+  const z = def.proj.zone;
+  proj.makeFire(point, { radius: z.radius, life: z.life, dps: z.dps, afterburn: z.afterburn }, ghost ? null : player, { flare: true, friendly: !ghost, ghost, weapon: def });
+  if (victim && z.afterburn && victim.burn) victim.burn(z.afterburn.dps, z.afterburn.time);
+  sfx.ignite && sfx.ignite();
+}
+const sameSide = (a, b) => a === b || (!!a && !!b && match && !match.mode.ffa && a.team === b.team);
 function burnFires(dt) {
   for (const f of proj.fires || []) {
     f.tick += dt; if (f.tick < 0.5) continue; f.tick -= 0.5;
     if (f.ghost) { if (player.alive && proj.fireAt(me.pos) === f) {} continue; } // opponent's fire: their client sends the damage
     const victims = isRange() ? dummies.filter((d) => d.alive) : (match ? match.actors.filter((a) => a.alive) : [player]);
     for (const v of victims) if (Math.hypot(v.pos.x - f.pos.x, v.pos.z - f.pos.z) < f.r && Math.abs(v.pos.y - f.pos.y) < 1.6) {
-      dealDamage(v, f.def.dps * 0.5 * (v === f.owner ? 0.5 : 1), false, chest(v), true, f.owner || player, f.def); sfx.burn();
+      if (f.flare) {
+        // flares: friendly fire is safe, one flare's damage per tick per victim, and standing in them keeps stacking the afterburn
+        if (sameSide(v, f.owner || player) || (v._flareT !== undefined && matchTime - v._flareT < 0.4)) continue;
+        v._flareT = matchTime;
+        dealDamage(v, f.def.dps * 0.5, false, chest(v), true, f.owner || player, f.weapon || f.def); sfx.burn();
+        const ab = f.def.afterburn;
+        if (ab && v.alive && v.burn) v.burn(v.burnT > 0 ? Math.min(ab.dps * ab.max, (v.burnDps || 0) + ab.dps * 0.5) : ab.dps, ab.time);
+        continue;
+      }
+      if (sameSide(v, f.owner || player)) continue; // molotov fire only burns enemies
+      dealDamage(v, f.def.dps * 0.5, false, chest(v), true, f.owner || player, f.def); sfx.burn();
     }
   }
 }
@@ -586,7 +684,9 @@ const proj = new Projectiles(scene, world, {
     const def = p.def;
     if (p.ghost) { // the opponent's projectile: visuals only (their client sends the damage)
       if (hit.kind === 'world') impacts.puff(point, hit.normal, def.proj && def.proj.model === 'flare' ? 0xff8a2a : undefined);
-      if (def.proj && def.proj.splash) { proj.explosion(point, 0xff8a3d, def.proj.splash.r * 0.5); sfx.boom(def.proj.splash.r > 2.5 ? 1 : 0.5); }
+      if (def.proj && def.proj.zone) flareLand(point, def, null, true);
+      if (def.proj && def.proj.splash) { proj.explosion(point, 0xff8a3d, def.proj.splash.r * 0.5, (def.proj.splash.core || 0) * 0.5); sfx.boom(def.proj.splash.r > 2.5 ? 1 : 0.5); }
+      if (def.proj && def.proj.freeze) { proj.explosion(point, 0x7fd8ff, def.proj.freeze.r * 0.6, 0); sfx.boom(0.6); }
       return;
     }
     if (p.grapple) { // Quill grapple: pull the player to the impact point
@@ -602,7 +702,9 @@ const proj = new Projectiles(scene, world, {
       dealDamage(hit.dummy, def.dmg * (head ? def.head : 1), head, point);
       if (def.proj.burn) { hit.dummy.burn(def.proj.burn.dps, def.proj.burn.time); hit.dummy.mark(def.proj.burn.time); sfx.burn(); }
     }
-    if (def.proj.splash) { splash(point, def.proj.splash.r, def.proj.splash.dmg, hit.kind === 'dummy' ? hit.dummy : null); if (def.proj.splash.kb) blast(point, def.proj.splash.r, def.proj.splash.kb); sfx.boom(def.proj.splash.r > 2.5 ? 1 : 0.5); }
+    if (def.proj.zone) flareLand(point, def, hit.kind === 'dummy' ? hit.dummy : null, false);
+    if (def.proj.freeze) freezeBurst(point, def, p.frost ?? 1, p.ammo ?? def.mag);
+    if (def.proj.splash) { const sp = def.proj.splash; splash(point, sp.core || sp.r, sp.dmg, hit.kind === 'dummy' ? hit.dummy : null, player, def, 0); if (sp.kb) blast(point, sp.r, sp.kb); sfx.boom(sp.r > 2.5 ? 1 : 0.5); }
   },
   onExplode(kind, point, def, p) {
     if (kind === 'frag' && p && p.ghost) { sfx.boom(1); const pd = point.distanceTo(me.pos); if (pd < def.radius * 2.5) fcam.shake(0.02 * (1 - pd / (def.radius * 2.5)), 0.3); return; }
@@ -610,8 +712,8 @@ const proj = new Projectiles(scene, world, {
     if (kind === 'flash') { sfx.flashbang(); flashPlayer(point, def.radius); }
     if (kind === 'smoke') sfx.smoke();
     if (kind === 'molotov' && p && !p.ghost && def.hit) { // the shattering bottle: flat impact damage to anyone within 1.6 m
-      const att = p.owner || player, list = targetsFor(att).slice(); if (att.alive && !list.includes(att)) list.push(att);
-      for (const dm of list) { if (!dm.alive) continue; const c = chest(dm); if (c.distanceTo(point) < def.hitRadius) dealDamage(dm, def.hit * (dm === att ? 0.5 : 1), false, c, true, att, def); }
+      const att = p.owner || player, list = targetsFor(att); // enemies only: the thrower and teammates are never hurt
+      for (const dm of list) { if (!dm.alive) continue; const c = chest(dm); if (c.distanceTo(point) < def.hitRadius) dealDamage(dm, def.hit, false, c, true, att, def); }
     }
     if (kind === 'molotov') { sfx.ignite && sfx.ignite(); if (p && !p.ghost) proj.fires[proj.fires.length - 1].owner = (p && p.owner) || player; else if (p && p.ghost) proj.fires[proj.fires.length - 1].ghost = true; }
     if (kind === 'pad') sfx.pad();
@@ -644,8 +746,9 @@ const ws = new WeaponSystem(loadout, {
     eyePos(_o);
     dirs = magnetize(dirs, _o, def);
     vm.muzzleView(_m); camera.localToWorld(_m);
+    if (def.akimbo) { akimboSide = -akimboSide; _m.addScaledVector(new THREE.Vector3(Math.cos(input.yaw), 0, -Math.sin(input.yaw)), akimboSide < 0 ? -0.24 : 0); }
     vm.shot(); sfx.fire(def); fcam.shake(def.shake, 0.06); player.firedT = matchTime;
-    nsend('shot', { w: def.id, o: v3(_o), d: dirs.slice(0, 3).map(v3) });
+    if (!def.light || ws.shots % 3 === 0) nsend('shot', { w: def.id, o: v3(_o), d: dirs.slice(0, 3).map(v3) });
     if (def.id === 'longshot') setTimeout(sfx.bolt, 380);
     for (const b of bots) b.hear(me.pos, matchTime, settings.diff);
     const agg = new Map();
@@ -654,16 +757,41 @@ const ws = new WeaponSystem(loadout, {
       const end = _o.clone().addScaledVector(dir, Math.min(hit ? hit.t : 120, 150));
       if (i < 4) impacts.tracer(_m, end);
       if (!hit) return;
-      if (hit.kind === 'world') { if (i < 5) impacts.hole(end, hit.normal); impacts.puff(end, hit.normal, undefined, dirs.length > 1 ? 2 : 6); if (i === 0) sfx.impact(); return; }
+      if (hit.kind === 'world') {
+        if (hit.box && hit.box.brick) breakBrick(hit.box, (slug ? 90 : def.dmg) * dmgMul);
+        if (def.light) { if (Math.random() < 0.3) impacts.puff(end, hit.normal, 0x7ff9ff, 1); return; }
+        if (i < 5) impacts.hole(end, hit.normal); impacts.puff(end, hit.normal, undefined, dirs.length > 1 ? 2 : 6); if (i === 0) sfx.impact(); return;
+      }
       const head = hit.part === 'head';
-      const a = agg.get(hit.dummy) || { dmg: 0, head: false, point: end };
+      const a = agg.get(hit.dummy) || { dmg: 0, head: false, point: end, n: 0 };
+      a.n++;
       a.dmg += (slug ? 90 : def.dmg * falloff(def, hit.t)) * (head ? def.head : 1) * dmgMul;
       a.head = a.head || head;
       agg.set(hit.dummy, a);
-      impacts.puff(end, [-dir.x, -dir.y, -dir.z], 0xb03a2e, dirs.length > 1 ? 2 : 5);
+      if (!def.light) impacts.puff(end, [-dir.x, -dir.y, -dir.z], 0xb03a2e, dirs.length > 1 ? 2 : 5);
     });
-    for (const [dm, a] of agg) { dealDamage(dm, a.dmg, a.head, a.point); if (mark) { dm.mark(5); hud.toast('TARGET MARKED'); } }
+    for (const [dm, a] of agg) {
+      dealDamage(dm, a.dmg, a.head, a.point, def.light && (ws.shots % 3 !== 0)); if (mark) { dm.mark(5); hud.toast('TARGET MARKED'); }
+      if (def.chill && dm.alive && dm.chill) dm.chill(a.n * (def.chill.per ? Math.round(def.chill.per * 20) : 1), def.chill.time);
+    }
+    if (def.hybridBlade && agg.size) ws.queueMorph(true); // a shot that lands turns the Gunblade into a sword
   },
+  onFreeze({ def, ammo, frac }) {
+    eyePos(_o);
+    const dir = magnetize([lookDir()], _o, def)[0];
+    shootP(def, _o.clone().addScaledVector(dir, 0.5), dir, { frost: frac, ammo });
+    vm.shot(); sfx.fire(def); fcam.shake(0.012, 0.1);
+  },
+  canHeal() { return player.hp < player.maxHp; },
+  onChannel({ def, quick }) { sfx.equip(); hud.toast(quick ? 'QUICK HEAL' : 'HEALING… HOLD FIRE'); },
+  onChannelEnd(done) { if (!done) hud.toast('HEAL CANCELLED'); },
+  onUse({ def, kind }) {
+    if (kind === 'full' || kind === 'quick') {
+      const hp = kind === 'full' ? def.full.hp : def.quickHeal.hp;
+      player.hp = Math.min(player.maxHp, player.hp + hp); sfx.heal(); hud.toast(`+${hp} HP`);
+    } else if (kind === 'horn') hornBlast(def);
+  },
+  onMorph(nd) { sfx.equip(); hud.toast(nd.kind === 'melee' ? 'BLADE' : 'RIFLE'); },
   onFireFx(def) { vm.shot(); sfx.fire(def); },
   onAbilityDenied() { sfx.dry(); },
   onAbility({ def, a }) { useAbility(def, a); },
@@ -975,6 +1103,7 @@ function clearMatch() {
   hud.intermission(null); $('pause').classList.add('hidden'); if (breakPick) closeBreakPick();
   bots = []; match = null; spectate = null; killcam.stop(); killcam.frames.length = 0; hud.killcam(null); hud.round(null);
   for (const s of [...shields]) { s.t = 0; } updateShields(0);
+  bricks.clear();
 }
 
 function startMatch(modeId, { defer = false } = {}) {
@@ -993,7 +1122,7 @@ function startMatch(modeId, { defer = false } = {}) {
     map, player,
     makeBot: (team, colorIdx) => { const b = new Bot(scene, world, team, { colorIdx }); bots.push(b); return b; },
     respawnActor,
-    emit: onMatchEvent,
+    emit: onMatchEvent, hold: roundHold,
   });
   player.side = undefined;
   if (range) { player.alive = true; player.hp = player.maxHp; respawn(); ws.setLoadout(loadout); } else if (!defer) match.startRound();
@@ -1008,10 +1137,10 @@ function onMatchEvent(type, d) {
     if (type === 'matchOver') nsend('over', { win: sideOf(d.winner) });
   }
   const escKey = document.body.classList.contains('pad') ? 'Start' : 'Esc';
-  if (type === 'roundStart') { endFlowUI(); hud.big(`ROUND ${d.round}`, match.mode.ffa ? 'First to ' + match.mode.goal : scoreLine()); sfx.countdown(false); if (match.between) hud.intermission(BREAK, escKey); }
+  if (type === 'roundStart') { bricks.clear(); endFlowUI(); hud.big(`ROUND ${d.round}`, match.mode.ffa ? 'First to ' + match.mode.goal : scoreLine()); sfx.countdown(false); if (match.between) hud.intermission(breakFor(match.mode), escKey); }
   if (type === 'tick') {
-    if (match.between && d.n > 3) hud.intermission(d.n, escKey); // the break: quiet timer, big numbers only for the last 3
-    else { hud.intermission(null); hud.big(String(d.n), ''); sfx.countdown(false); }
+    if (match.between) hud.intermission(d.n, escKey); else hud.intermission(null); // the break: a small timer with the Esc hint
+    if (d.n <= 3) { hud.big(String(d.n), ''); sfx.countdown(false); }
   }
   if (type === 'go') { hud.intermission(null); hud.big('FIGHT', ''); sfx.countdown(true); ws.openLock = OPEN_LOCK; if (breakPick && !pickScreen.done) pickScreen.lock(); }
   if (type === 'roundEnd' || type === 'matchOver') hud.intermission(null);
@@ -1238,7 +1367,8 @@ function startOnlineMatch(mapId) {
   player.side = n.host ? 0 : 1; r.side = 1 - player.side;
   // effects we cause on them are applied by their client
   r.knock = (v) => nsend('knock', v3(v)); r.launch = (vy) => nsend('launch', vy); r.burn = (dps, t) => nsend('burn', [dps, t]);
-  match = new Match('online', { map, player, makeRemote: () => r, respawnActor, emit: onMatchEvent, passive: !n.host });
+  r.chill = (n, t) => { addChill(r, n, t); nsend('chill', [n, t]); }; r.freeze = (t) => { addFreeze(r, t); nsend('frz', t); }; // (also tracked here so the ice tint shows)
+  match = new Match('online', { map, player, makeRemote: () => r, respawnActor, emit: onMatchEvent, passive: !n.host, hold: roundHold });
   n.started = true; matchTime = 0; hud.feedClear(); n.meLocked = false; n.roundStarted = false; n.stT = n.pgT = 0;
   closeOnline();
   onlineFlow(n);
@@ -1252,6 +1382,7 @@ function onNetMsg(k, d) {
     case 'mv': if (!n.voteDone) { n.oppVote = d.v; mapVote.setVote('opp', d.v); if (n.host) hostMaybeResolve(); } break;
     case 'start': if (!n.host && !n.started && !n.voteDone) { n.voteDone = true; if (n.readyIv) { clearInterval(n.readyIv); n.readyIv = null; } revealThenStart(n, d.b, d.a, { map: d.map, win: d.win }); } break;
     case 'lr': n.peerLoaded = true; break;
+    case 'pk': n.oppPicking = !!d.o; n.oppPickT = performance.now(); break;
     case 'lo': n.oppLocked = true; pickScreen.setOther(0, true); maybeStartRound(); break;
     case 'pg': nsend('po', d); break;
     case 'po': n.rtt = performance.now() - d.t; break;
@@ -1278,6 +1409,12 @@ function onNetMsg(k, d) {
     case 'knock': if (player.alive) me.vel.add(V(d)); break;
     case 'launch': if (player.alive) me.launch(+d); break;
     case 'burn': if (player.alive) player.burn(d[0], d[1], r); break;
+    case 'wall': bricks.build({ c: V(d.c), ax: d.ax }, r, { mine: false, id: brickPeer(d.id), hue: d.hue }); sfx.brickBuild(); break;
+    case 'brkx': { const b = bricks.find(brickPeer(d.w), d.i); if (b) { bricks.remove(b); sfx.brickBreak(); } break; }
+    case 'brkl': { const b = bricks.find(brickPeer(d.w), d.i); if (b) trowelLaunch(b, true); break; }
+    case 'horn': sfx.horn(); hud.toast('ENEMY WAR HORN'); break;
+    case 'chill': if (player.alive) player.chill(+d[0] || 1, +d[1] || 1.5); break;
+    case 'frz': if (player.alive) { player.freeze(Math.min(3.2, +d || 1)); hud.toast('FROZEN'); } break;
     case 'dead': {
       if (!r.alive) break;
       r.die();
@@ -1592,7 +1729,11 @@ const LOOP = {
     if (net && net.started) netStep(dt);
     if (match && !match.mode.range) killcam.record(dt, matchTime, match.actors);
     if (player.burnT > 0) { player.burnT -= dt; player.burnTick += dt; if (player.burnTick >= 0.5) { player.burnTick -= 0.5; dealDamage(player, player.burnDps * 0.5, false, chest(player), true, player.burnBy || null); } }
-    if (!player.alive) { proj.update(dt); updateShields(dt); return; }
+    tickStatus(player, dt);
+    if (net && net.remote) { tickStatus(net.remote, dt); iceTint(net.remote.model, net.remote.alive ? iceLevel(net.remote) : 0); }
+    if (!player.alive) { proj.update(dt); updateShields(dt); bricks.update(dt); return; }
+    ws.slowMul = slowOf(player) || 1; ws.frozen = isFrozen(player);
+    if (ws.frozen && me.onGround) { me.vel.x = 0; me.vel.z = 0; } // frozen solid: no sliding either
     me.step(dt, cmd);
     ws.infinite = isRange();
     ws.tick(dt, cmd, me, input);
@@ -1612,6 +1753,8 @@ const LOOP = {
     if (pendingSlam && me.onGround) { doSlam(pendingSlam); pendingSlam = null; }
     if (ws.axeAway > 0) ws.axeAway -= dt;
     updateShields(dt);
+    bricks.update(dt);
+    lightHit.t -= dt; if (lightHit.dmg > 0 && lightHit.t <= 0) { nsend('hit', { dmg: +lightHit.dmg.toFixed(2), head: false, w: lightHit.w }); lightHit.dmg = 0; lightHit.t = 0.1; }
     const pad = proj.padAt(me.pos);
     if (pad) { me.launch(pad.launch); me.vel.x *= 1.15; me.vel.z *= 1.15; pad.cool = 0.4; sfx.pad(); fcam.shake(0.006, 0.15); }
     proj.update(dt);

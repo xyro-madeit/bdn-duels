@@ -11,7 +11,9 @@ export const MODES = {
 };
 
 const COUNTDOWN = 3, ROUND_END = 4;
-export const BREAK = 10; // seconds between rounds: everyone stands still and can change loadout (Esc)
+// seconds between rounds (everyone stands still and can press Esc to change loadout): 5 against a real player, 3 against bots.
+// The countdown waits for as long as someone is choosing (ctx.hold).
+export const breakFor = (mode) => (mode.online ? 5 : 3);
 
 export class Match {
   // ctx: { map, player, makeBot(team, colorIdx), makeRemote(), respawnActor(actor, spawn), emit(type, data), passive }
@@ -72,13 +74,14 @@ export class Match {
       this.ctx.respawnActor(a, sp);
     }
     this.state = 'countdown';
-    this.timer = this.round > 1 && this.mode.rounds ? BREAK : COUNTDOWN;
+    this.timer = this.round > 1 && this.mode.rounds ? breakFor(this.mode) : COUNTDOWN;
     this.ctx.emit('roundStart', { round: this.round });
   }
 
   update(dt) {
     this.time += dt;
     if (this.state === 'countdown') {
+      if (this.round > 1 && this.ctx.hold && this.ctx.hold()) return; // a player is picking a loadout: wait
       const before = Math.ceil(this.timer);
       this.timer -= dt;
       if (Math.ceil(this.timer) !== before && this.timer > 0) this.ctx.emit('tick', { n: Math.ceil(this.timer) });

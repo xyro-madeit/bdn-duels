@@ -11,7 +11,8 @@ import { addDetail } from '../fx/detail.js';
 // left_hand (anchor markers). Material names map to cosmetic roles so wraps still apply.
 export const MODEL_IDS = ['striker', 'triburst', 'wasp', 'breacher', 'twinfang', 'longshot', 'quill', 'buzzsaw', 'glasscannon',
   'sidekick', 'judge', 'hornet', 'signal', 'rpg',
-  'knife', 'butterfly', 'karambit', 'rapier', 'bat', 'shard', 'katana', 'doubleedge', 'scythe', 'hammer', 'axe'];
+  'knife', 'butterfly', 'karambit', 'rapier', 'bat', 'shard', 'katana', 'doubleedge', 'scythe', 'hammer', 'axe', 'permafrost', 'gunblade', 'gunblade_blade',
+  'energy', 'trowel', 'medkit', 'warhorn', 'flash'];
 const cache = {};
 export const ROLE_BY_MATERIAL = { M_Body: 'body', M_Furniture: 'wrap', M_Accent: 'accent', M_Blade: 'steel' };
 
@@ -43,13 +44,13 @@ export function cloneModel(id) {
   const find = (n) => g.getObjectByName(n) || null;
   const pos = (n) => { const o = find(n); if (!o) return null; o.updateWorldMatrix(true, false); const p = new THREE.Vector3(); o.getWorldPosition(p); return p; };
   g.updateMatrixWorld(true);
-  return { group: g, mag: find('mag'), pump: find('pump'), bolt: find('bolt'), spin: find('spin'), string: find('string'), muzzle: pos('muzzle'), leftHand: pos('left_hand'), tip: pos('tip'), cyl: find('cyl'), ball: find('ball'), handleA: find('handle_a'), handleB: find('handle_b') };
+  return { group: g, mag: find('mag'), pump: find('pump'), bolt: find('bolt'), spin: find('spin'), string: find('string'), muzzle: pos('muzzle'), leftHand: pos('left_hand'), tip: pos('tip'), cyl: find('cyl'), ball: find('ball'), handleA: find('handle_a'), handleB: find('handle_b'), leftGun: find('left_gun') };
 }
 
 // Draw-call diet: every mesh that isn't part of an animated group is merged with the others that
 // share its material (a 45-part rifle becomes ~8 meshes; shadows halve too). Animated groups
 // (mag, pump, bolt, spin, string, cylinder, ball, butterfly handles) are merged inside themselves.
-const ANIMATED = new Set(['mag', 'pump', 'bolt', 'spin', 'string', 'cyl', 'ball', 'handle_a', 'handle_b']);
+const ANIMATED = new Set(['mag', 'pump', 'bolt', 'spin', 'string', 'cyl', 'ball', 'handle_a', 'handle_b', 'left_gun']);
 function mergeStatic(root) {
   root.updateMatrixWorld(true);
   const containers = [root];
