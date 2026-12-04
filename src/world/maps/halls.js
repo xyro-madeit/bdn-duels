@@ -1,11 +1,11 @@
 import { blocks } from './util.js';
 
-// Yellow Halls: an enclosed maze of wallpapered pillars and wall stubs under a low ceiling with glowing panels.
+// Backrooms: an enclosed maze of wallpapered pillars and wall stubs under a low ceiling with glowing panels.
 // Mirror-symmetric across x = 0 (spawns at x = ±17). Sightlines rarely run longer than ~12 m: every lane is
 // broken by a pillar or a wall stub, and two low platforms in each half give a small height edge.
 const W = 21, CEIL = 4.2;
 export const HALLS = {
-  id: 'halls', name: 'Yellow Halls', size: 44,
+  id: 'halls', name: 'Backrooms', size: 44,
   palette: { ground: '#75653a', wall: '#c9ad58', trim: '#b39647', a: '#d7bd66', b: '#a88c3e', ceil: '#b9a66a', glow: '#fff4c8' },
   surfaces: { ground: 'carpet', wall: 'wallpaper', a: 'wallpaper', b: 'plain', trim: 'plain', ceil: 'ceiling', glow: 'glow' },
   env: { sky: ['#2a2410', '#3a3218', '#4a4020'], fog: 0x5c4f22, fogNear: 14, fogFar: 52, sun: 0.35, sunColor: 0xfff0c0, hemi: 2.4, hemiSky: 0xfff2c4, hemiGround: 0x9a8040, shadows: false },
