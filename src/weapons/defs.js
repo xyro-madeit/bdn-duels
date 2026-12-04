@@ -35,7 +35,7 @@ export const WEAPONS = {
     spreadHip: 1.8, adsZoom: 1.45, adsTime: 0.28,
     recoil: { up: [0.5, 0.6, 0.7], side: 0.18, recover: 12 },
     vm: { hip: [0.13, -0.135, -0.28], adsZ: -0.13, sightY: 0.1 }, anim: 'burst',
-    inspect: { style: 'burst', dur: 8.4 },
+    inspect: { style: 'burst', dur: 8.4, lead: 0.189 },
   }),
   wasp: gun({
     id: 'wasp', name: 'Wasp', slot: 'primary', kind: 'auto', desc: 'Fast SMG. Melts up close, falls off fast.',
@@ -43,7 +43,7 @@ export const WEAPONS = {
     falloff: [12, 30, 0.6], range: 120, spreadHip: 2.0, spreadAds: 0.35, spreadMove: 0.6, adsZoom: 1.15, adsTime: 0.18, equip: 0.5,
     recoil: { up: [0.3, 0.35, 0.4], side: 0.4, recover: 12 },
     vm: { hip: [0.12, -0.13, -0.26], adsZ: -0.16, sightY: 0.075 },
-    anim: 'smg', inspect: { style: 'smg', dur: 7 },
+    anim: 'smg', inspect: { style: 'smg', dur: 7, lead: 0.099 },
   }),
   breacher: gun({
     id: 'breacher', name: 'Shotgun', slot: 'primary', kind: 'pump', desc: 'Pump shotgun. Two pumps up close.',
@@ -51,14 +51,14 @@ export const WEAPONS = {
     falloff: [4, 14, 0.3], range: 45, spreadHip: 4.5, spreadAds: 3.4, spreadMove: 0.5, spreadAir: 1, bloomPer: 0, adsZoom: 1.1,
     recoil: { up: [3.2], side: 0.6, recover: 16 }, kick: 0.07, kickRot: 0.2, shake: 0.012,
     vm: { hip: [0.13, -0.135, -0.28], adsZ: -0.16, sightY: 0.07 }, anim: 'shotgun',
-    inspect: { style: 'shotgun', dur: 7.6 },
+    inspect: { style: 'shotgun', dur: 7.6, lead: 0.158 },
   }),
   twinfang: gun({
     id: 'twinfang', name: 'Twin Fang', slot: 'primary', kind: 'semi', desc: 'Double-barrel. Two huge blasts, then reload.',
     dmg: 8, head: 1.5, pellets: 10, rate: 0.12, mag: 2, reserve: 18, reload: 1.7, reloadEmpty: 1.7, magOutAt: 0.3, magInAt: 0.7, equip: 0.6,
     falloff: [5, 14, 0.3], range: 35, spreadHip: 6, spreadAds: 5, spreadMove: 0.5, spreadAir: 1, bloomPer: 0, adsZoom: 1.08,
     recoil: { up: [3.8], side: 0.8, recover: 14 }, kick: 0.08, kickRot: 0.24, shake: 0.016,
-    vm: { hip: [0.13, -0.135, -0.28], adsZ: -0.16, sightY: 0.06 }, anim: 'shorty', inspect: { style: 'shorty', dur: 7.8 },
+    vm: { hip: [0.13, -0.135, -0.28], adsZ: -0.16, sightY: 0.06 }, anim: 'shorty', inspect: { style: 'shorty', dur: 7.8, lead: 0.119 },
   }),
   longshot: gun({
     id: 'longshot', name: 'Longshot', slot: 'primary', kind: 'semi', desc: 'Bolt sniper. Headshot = elimination.',
@@ -75,7 +75,7 @@ export const WEAPONS = {
     proj: { speed: 90, gravity: 4, model: 'bolt' }, spreadHip: 1.2, spreadAds: 0, bloomPer: 0, adsZoom: 1.6,
     recoil: { up: [1.0], side: 0.1, recover: 10 }, kick: 0.04, kickRot: 0.06,
     vm: { hip: [0.13, -0.13, -0.28], adsZ: -0.15, sightY: 0.08 }, anim: 'crossbow', scope: 'crossbow',
-    inspect: { style: 'crossbow', dur: 6.5 },
+    inspect: { style: 'crossbow', dur: 6.5, lead: 0.148 },
   }),
   buzzsaw: gun({
     id: 'buzzsaw', name: 'Buzzsaw', slot: 'primary', kind: 'spin', desc: 'Minigun. Spin up, then shred. Slows you down.',
@@ -83,7 +83,7 @@ export const WEAPONS = {
     falloff: [15, 40, 0.6], range: 150, spreadHip: 2.4, spreadAds: 1.4, bloomPer: 0.03, bloomMax: 1, adsZoom: 1.1, equip: 1.0,
     recoil: { up: [0.12], side: 0.25, recover: 14 }, kick: 0.012, kickRot: 0.015, shake: 0.003,
     vm: { hip: [0.12, -0.16, -0.32], adsZ: -0.25, sightY: 0.12 }, anim: 'minigun',
-    inspect: { style: 'minigun', dur: 7.6 },
+    inspect: { style: 'minigun', dur: 7.6, lead: 0.158 },
   }),
 
   permafrost: gun({
@@ -94,7 +94,7 @@ export const WEAPONS = {
     proj: { speed: 34, gravity: 14, model: 'frost', freeze: { r: 15 * STUD, max: 3.0, min: 0.5, damageMul: 0.15 } },
     recoil: { up: [0.4, 0.5], side: 0.3, recover: 12 }, kick: 0.03, kickRot: 0.06,
     vm: { hip: [0.12, -0.13, -0.27], adsZ: -0.16, sightY: 0.075 }, anim: 'permafrost',
-    inspect: { style: 'permafrost', dur: 5.0 },
+    inspect: { style: 'permafrost', dur: 5.0, lead: 0.076 },
   }),
   gunblade: gun({
     id: 'gunblade', name: 'Gunblade', slot: 'primary', kind: 'semi', desc: 'A rifle that becomes a sword when a shot lands. A slash that connects fires a bonus point-blank round and snaps it back to a rifle. Out of rounds, it stays a sword.',
@@ -103,7 +103,7 @@ export const WEAPONS = {
     hybridBlade: 'gunblade_blade',
     recoil: { up: [2.0], side: 0.2, recover: 9 }, kick: 0.06, kickRot: 0.14, shake: 0.01,
     vm: { hip: [0.13, -0.13, -0.3], adsZ: -0.2, sightY: 0.09 },
-    anim: 'gunblade', inspect: { style: 'gunblade', dur: 4.2 },
+    anim: 'gunblade', inspect: { style: 'gunblade', dur: 4.2, lead: 0.083 },
   }),
 
   // ---------------- secondaries
@@ -113,7 +113,7 @@ export const WEAPONS = {
     proj: { speed: 42, gravity: 1.5, model: 'rocket', splash: { r: 16 * STUD, core: 16 * STUD * 0.6, dmg: 50, kb: 15 } }, spreadHip: 0.5, spreadAds: 0, bloomPer: 0, adsZoom: 1.2, adsTime: 0.3,
     recoil: { up: [4.0], side: 0.3, recover: 9 }, kick: 0.1, kickRot: 0.26, shake: 0.02, equip: 1.0,
     vm: { hip: [0.17, -0.17, -0.46], adsZ: -0.36, sightY: 0.142 },
-    anim: 'rpg', inspect: { style: 'rpg', dur: 12.4 },
+    anim: 'rpg', inspect: { style: 'rpg', dur: 12.4, lead: 0.101 },
   }),
   glasscannon: gun({
     id: 'glasscannon', name: 'Glass Cannon', slot: 'secondary', kind: 'semi', desc: 'One crystal round. 150 damage anywhere it lands.',
@@ -121,7 +121,7 @@ export const WEAPONS = {
     range: 220, falloff: [999, 1000, 1], spreadHip: 0.9, spreadAds: 0, spreadMove: 0.6, bloomPer: 0, adsZoom: 1.35, adsTime: 0.22, equip: 1.0,
     recoil: { up: [5.5], side: 0.4, recover: 8 }, kick: 0.09, kickRot: 0.35, shake: 0.016,
     vm: { hip: [0.1, -0.1, -0.27], adsZ: -0.22, sightY: 0.072 },
-    anim: 'cannon', inspect: { style: 'cannon', dur: 5.2 },
+    anim: 'cannon', inspect: { style: 'cannon', dur: 5.2, lead: 0.115 },
   }),
   sidekick: gun({
     id: 'sidekick', name: 'Sidekick', slot: 'secondary', kind: 'semi', desc: 'Reliable pistol. Fast and accurate.',
@@ -138,7 +138,7 @@ export const WEAPONS = {
     range: 150, falloff: [25, 50, 0.8], spreadHip: 1.1, spreadAds: 0.05, bloomPer: 0.4, adsZoom: 1.2, adsTime: 0.2, equip: 0.6,
     recoil: { up: [2.2], side: 0.3, recover: 12 }, kick: 0.05, kickRot: 0.2, shake: 0.007,
     vm: { hip: [0.095, -0.095, -0.25], adsZ: -0.2, sightY: 0.07 },
-    anim: 'revolver', inspect: { style: 'revolver', dur: 5.5 },
+    anim: 'revolver', inspect: { style: 'revolver', dur: 5.5, lead: 0.102 },
   }),
   hornet: gun({
     id: 'hornet', name: 'Hornet', slot: 'secondary', kind: 'auto', desc: 'Machine pistol. Spray at close range.',
@@ -154,7 +154,7 @@ export const WEAPONS = {
     falloff: [999, 1000, 1], range: 200, spreadHip: 0, spreadAds: 0, spreadMove: 0, bloomPer: 0, adsZoom: 1.1, adsTime: 0.18, equip: 0.6,
     recoil: { up: [0], side: 0, recover: 20 }, kick: 0.004, kickRot: 0.006, shake: 0,
     vm: { hip: [0.11, -0.11, -0.27], adsZ: -0.2, sightY: 0.07 },
-    anim: 'akimbo', inspect: { style: 'akimbo', dur: 5 },
+    anim: 'akimbo', inspect: { style: 'akimbo', dur: 5, lead: 0.086 },
   }),
   signal: gun({
     id: 'signal', name: 'Flare', slot: 'secondary', kind: 'proj', desc: 'Area denial. The flare sticks where it lands and burns enemies nearby for 30 a second for 5 s, plus a short afterburn.',
@@ -162,34 +162,34 @@ export const WEAPONS = {
     proj: { speed: 45, gravity: 9, model: 'flare', zone: { radius: 6 * STUD, life: 5, dps: 30, afterburn: { dps: 8, time: 2, max: 2 } } }, spreadHip: 0.6, spreadAds: 0, bloomPer: 0, adsZoom: 1.2,
     recoil: { up: [2.5], side: 0.2, recover: 10 }, kick: 0.05, kickRot: 0.18, equip: 0.35,
     vm: { hip: [0.1, -0.1, -0.26], adsZ: -0.22, sightY: 0.075 }, anim: 'flare',
-    inspect: { style: 'flare', dur: 6.0 },
+    inspect: { style: 'flare', dur: 6.0, lead: 0.177 },
   }),
 
   // ---------------- melee (LMB swing; RMB special where listed)
   // the Gunblade's sword form: a hidden skin-like weapon that the Gunblade slot swaps to and from.
   // It shows the same rifle model (model: 'gunblade'), held up like a sword with the blade along the barrel.
-  gunblade_blade: melee({ id: 'gunblade_blade', skin: true, slot: 'primary', name: 'Gunblade', desc: 'Sword form. A landed slash fires a bonus round and returns it to a rifle.', dmg: 35, swing: 0.5, hitAt: 0.4, range: 8 * STUD, arc: 90, equip: 0.3, hybridGun: 'gunblade', rmbAbility: true, model: 'gunblade', anim: 'gunblade', pose: { x: 0.7, y: -0.6, z: 2.5 }, leftHand: [0, -0.04, -0.06], vm: { hip: [0.05, -0.115, -0.43], adsZ: -0.2, sightY: 0.09 }, inspect: { style: 'gunblade', dur: 5.2 } }),
-  trowel: melee({ id: 'trowel', name: 'Trowel', desc: 'Heavy swings for 50. Right-click lays a brick wall that blocks shots and blasts; hit your own bricks to launch them and ride them up.', dmg: 50, swing: 0.6, hitAt: 0.4, range: 6 * STUD, arc: 80, equip: 1.0, rmbAbility: true, vm: { hip: [0.17, -0.2, -0.36], adsZ: -0.3, sightY: 0 }, anim: 'trowel', inspect: { style: 'trowel', dur: 6.4 } }),
+  gunblade_blade: melee({ id: 'gunblade_blade', skin: true, slot: 'primary', name: 'Gunblade', desc: 'Sword form. A landed slash fires a bonus round and returns it to a rifle.', dmg: 35, swing: 0.5, hitAt: 0.4, range: 8 * STUD, arc: 90, equip: 0.3, hybridGun: 'gunblade', rmbAbility: true, model: 'gunblade', anim: 'gunblade', pose: { x: 0.7, y: -0.6, z: 2.5 }, leftHand: [0, -0.04, -0.06], vm: { hip: [0.05, -0.115, -0.43], adsZ: -0.2, sightY: 0.09 }, inspect: { style: 'gunblade', dur: 5.2, lead: 0.196 } }),
+  trowel: melee({ id: 'trowel', name: 'Trowel', desc: 'Heavy swings for 50. Right-click lays a brick wall that blocks shots and blasts; hit your own bricks to launch them and ride them up.', dmg: 50, swing: 0.6, hitAt: 0.4, range: 6 * STUD, arc: 80, equip: 1.0, rmbAbility: true, vm: { hip: [0.17, -0.2, -0.36], adsZ: -0.3, sightY: 0 }, anim: 'trowel', inspect: { style: 'trowel', dur: 6.4, lead: 0.122 } }),
   fists: melee({ id: 'fists', name: 'Fists', desc: 'Fast, heavy jabs. Double jump and faster slides.', vm: { hip: [0.0, -0.02, -0.4], adsZ: -0.3, sightY: 0 }, dmg: 30, swing: 0.35, equip: 0.55, doubleJump: true, slideBoost: 1.18, hitAt: 0.45, range: 2.8, arc: 80, inspect: { axis: 'none', turns: 0, height: 0 } }),
-  knife: melee({ id: 'knife', vm: { hip: [0.15, -0.17, -0.34], adsZ: -0.3, sightY: 0 }, name: 'Knife', desc: 'Combat knife. Quick slashes, 75 in the back.', dmg: 40, backstab: 75, swing: 0.6, hitAt: 0.4, range: 2.3, arc: 70, equip: 0.45, anim: 'knife', inspect: { style: 'knife', dur: 5.5 } }),
+  knife: melee({ id: 'knife', vm: { hip: [0.15, -0.17, -0.34], adsZ: -0.3, sightY: 0 }, name: 'Knife', desc: 'Combat knife. Quick slashes, 75 in the back.', dmg: 40, backstab: 75, swing: 0.6, hitAt: 0.4, range: 2.3, arc: 70, equip: 0.45, anim: 'knife', inspect: { style: 'knife', dur: 5.5, lead: 0.082 } }),
   butterfly: melee({ id: 'butterfly', skin: true, vm: { hip: [0.15, -0.17, -0.34], adsZ: -0.3, sightY: 0 },  name: 'Butterfly Knife', desc: 'Balisong. Quick slash, flashy flips.', dmg: 30, swing: 0.4, hitAt: 0.4, range: 2.3, arc: 70, inspect: { axis: 'x', turns: 3, height: 0.5, style: 'balisong', dur: 2.2 } }),
-  katana: melee({ id: 'katana', name: 'Katana', desc: 'Long reach. Right-click deflects and reflects gunfire.', dmg: 45, swing: 0.7, rmbAbility: true, hitAt: 0.42, range: 2.8, arc: 90, anim: 'katana', inspect: { style: 'katana', dur: 8.4 } }),
+  katana: melee({ id: 'katana', name: 'Katana', desc: 'Long reach. Right-click deflects and reflects gunfire.', dmg: 45, swing: 0.7, rmbAbility: true, hitAt: 0.42, range: 2.8, arc: 90, anim: 'katana', inspect: { style: 'katana', dur: 8.4, lead: 0.124 } }),
   doubleedge: melee({ id: 'doubleedge', skin: true, name: 'Sword', desc: 'Two-sided blade, heavy swing.', dmg: 52, swing: 0.62, hitAt: 0.45, range: 2.7, arc: 110, inspect: { axis: 'y', turns: 2, height: 0.5 } }),
-  scythe: melee({ id: 'scythe', name: 'Scythe', desc: 'Wide sweep that hits everything in front of you.', dmg: 35, swing: 0.7, equip: 1.0, hitAt: 0.5, range: 3.0, arc: 150, vm: { hip: [0.3, -0.42, -0.58], adsZ: -0.3, sightY: 0 }, anim: 'scythe', inspect: { style: 'scythe', dur: 8.2 } }),
+  scythe: melee({ id: 'scythe', name: 'Scythe', desc: 'Wide sweep that hits everything in front of you.', dmg: 35, swing: 0.7, equip: 1.0, hitAt: 0.5, range: 3.0, arc: 150, vm: { hip: [0.3, -0.42, -0.58], adsZ: -0.3, sightY: 0 }, anim: 'scythe', inspect: { style: 'scythe', dur: 8.2, lead: 0.129 } }),
   hammer: melee({ id: 'hammer', name: 'Hammer', desc: 'Slow, heavy, knocks back.', dmg: 50, swing: 0.85, equip: 0.8, hitAt: 0.55, range: 2.5, arc: 70, knock: 9, vm: { hip: [0.24, -0.32, -0.46], adsZ: -0.3, sightY: 0 }, inspect: { axis: 'x', turns: 1, height: 0.25, style: 'shoulder', dur: 2.0 } }),
   karambit: melee({ id: 'karambit', skin: true, vm: { hip: [0.15, -0.17, -0.34], adsZ: -0.3, sightY: 0 },  name: 'Karambit', desc: 'Hooked blade. Very fast slashes.', dmg: 24, swing: 0.3, hitAt: 0.4, range: 2.1, arc: 75, inspect: { axis: 'z', turns: 2, height: 0.35, style: 'karambit' } }),
   rapier: melee({ id: 'rapier', skin: true, name: 'Rapier', desc: 'Thrusting sword. Longest reach, narrow hit.', dmg: 42, swing: 0.45, hitAt: 0.45, range: 3.2, arc: 35, inspect: { axis: 'z', turns: 1, height: 0.5, style: 'salute', dur: 2.0 } }),
   bat: melee({ id: 'bat', skin: true, name: 'Baseball Bat', desc: 'Taped wooden bat. Big swings, knocks back.', dmg: 60, swing: 0.75, hitAt: 0.5, range: 2.6, arc: 100, knock: 7, vm: { hip: [0.22, -0.3, -0.44], adsZ: -0.3, sightY: 0 }, inspect: { axis: 'x', turns: 1, height: 0.4, style: 'shoulder', dur: 2.0 } }),
-  shard: melee({ id: 'shard', vm: { hip: [0.15, -0.17, -0.34], adsZ: -0.3, sightY: 0 },  name: 'Crystal Shard', desc: 'Glass blade. 1 damage from the front, 150 in the back. Lets you double jump.', dmg: 1, backstab: 150, doubleJump: true, swing: 0.6, equip: 0.45, hitAt: 0.4, range: 2.2, arc: 70, glass: true, anim: 'shard', inspect: { style: 'shard', dur: 9.2 } }),
+  shard: melee({ id: 'shard', vm: { hip: [0.15, -0.17, -0.34], adsZ: -0.3, sightY: 0 },  name: 'Crystal Shard', desc: 'Glass blade. 1 damage from the front, 150 in the back. Lets you double jump.', dmg: 1, backstab: 150, doubleJump: true, swing: 0.6, equip: 0.45, hitAt: 0.4, range: 2.2, arc: 70, glass: true, anim: 'shard', inspect: { style: 'shard', dur: 9.2, lead: 0.25 } }),
   axe: melee({ id: 'axe', name: 'Axe', desc: 'Chunky chop. Throw it as a boomerang.', dmg: 55, swing: 0.7, equip: 0.75, hitAt: 0.5, range: 2.5, arc: 80, anim: 'axe', inspect: { axis: 'x', turns: 2, height: 0.6, dur: 2.4 } }),
 
   // ---------------- utilities: throwables only (LMB throw; Q quick-throw from any slot)
-  frag: util({ id: 'frag', name: 'Frag Grenade', desc: 'Hold to cook (2 s fuse). Up to 75 damage.', charges: 1, recharge: 30, fuse: 2.0, throwSpeed: 18, radius: 16 * STUD, dmg: 75, equip: 0.5, anim: 'nade', inspect: { style: 'nade', dur: 6.4 } }),
-  flash: util({ id: 'flash', name: 'Flash Bomb', desc: 'Blinds anyone looking at it. 2 charges, 25 s each.', charges: 2, recharge: 25, fuse: 1.5, throwSpeed: 20, radius: 18, equip: 0.5, anim: 'nade', inspect: { style: 'nade', dur: 6.4 } }),
-  molotov: util({ id: 'molotov', name: 'Molotov', desc: 'Shatters on impact for 10 damage, then burns on the ground: 25 damage per second for 7 s.', charges: 1, recharge: 30, fuse: 9, impact: true, throwSpeed: 17, radius: 16 * STUD, life: 7, dps: 25, hit: 10, hitRadius: 1.6, equip: 0.5, anim: 'nade', inspect: { style: 'nade', dur: 6.4 } }),
-  medkit: util({ id: 'medkit', name: 'Medkit', desc: 'Hold fire to heal 70 over 6 s. Quick use (Q or E) heals 25 in 0.45 s. Taking damage or switching cancels it.', use: 'heal', full: { hp: 70, time: 6 }, quickHeal: { hp: 25, time: 0.45 }, charges: 1, recharge: 90, equip: 0.9, anim: 'medkit', inspect: { style: 'medkit', dur: 7.1 } }),
-  warhorn: util({ id: 'warhorn', name: 'War Horn', desc: 'One loud blast: you and your whole team move 25% faster for 6 s. Everyone hears it.', use: 'horn', boost: 1.25, dur: 6, charges: 1, recharge: 45, equip: 0.5, anim: 'horn', inspect: { style: 'horn', dur: 5.3 } }),
-  smoke: util({ id: 'smoke', name: 'Smoke Bomb', desc: 'Thick cloud that blocks sight for 15 s. 3 charges, 20 s each. You see only a faint haze in your own smoke.', charges: 3, recharge: 20, fuse: 1.0, throwSpeed: 16, radius: 24 * STUD, life: 15, equip: 0.5, anim: 'nade', inspect: { style: 'nade', dur: 6.4 } }),
+  frag: util({ id: 'frag', name: 'Frag Grenade', desc: 'Hold to cook (2 s fuse). Up to 75 damage.', charges: 1, recharge: 30, fuse: 2.0, throwSpeed: 18, radius: 16 * STUD, dmg: 75, equip: 0.5, anim: 'nade', inspect: { style: 'nade', dur: 6.4, lead: 0.247 } }),
+  flash: util({ id: 'flash', name: 'Flash Bomb', desc: 'Blinds anyone looking at it. 2 charges, 25 s each.', charges: 2, recharge: 25, fuse: 1.5, throwSpeed: 20, radius: 18, equip: 0.5, anim: 'nade', inspect: { style: 'nade', dur: 6.4, lead: 0.247 } }),
+  molotov: util({ id: 'molotov', name: 'Molotov', desc: 'Shatters on impact for 10 damage, then burns on the ground: 25 damage per second for 7 s.', charges: 1, recharge: 30, fuse: 9, impact: true, throwSpeed: 17, radius: 16 * STUD, life: 7, dps: 25, hit: 10, hitRadius: 1.6, equip: 0.5, anim: 'nade', inspect: { style: 'nade', dur: 6.4, lead: 0.247 } }),
+  medkit: util({ id: 'medkit', name: 'Medkit', desc: 'Hold fire to heal 70 over 6 s. Quick use (Q or E) heals 25 in 0.45 s. Taking damage or switching cancels it.', use: 'heal', full: { hp: 70, time: 6 }, quickHeal: { hp: 25, time: 0.45 }, charges: 1, recharge: 90, equip: 0.9, anim: 'medkit', inspect: { style: 'medkit', dur: 7.1, lead: 0.077 } }),
+  warhorn: util({ id: 'warhorn', name: 'War Horn', desc: 'One loud blast: you and your whole team move 25% faster for 6 s. Everyone hears it.', use: 'horn', boost: 1.25, dur: 6, charges: 1, recharge: 45, equip: 0.5, anim: 'horn', inspect: { style: 'horn', dur: 5.3, lead: 0.2 } }),
+  smoke: util({ id: 'smoke', name: 'Smoke Bomb', desc: 'Thick cloud that blocks sight for 15 s. 3 charges, 20 s each. You see only a faint haze in your own smoke.', charges: 3, recharge: 20, fuse: 1.0, throwSpeed: 16, radius: 24 * STUD, life: 15, equip: 0.5, anim: 'nade', inspect: { style: 'nade', dur: 6.4, lead: 0.247 } }),
 };
 
 // Every weapon has an ability on E with its own cooldown (tracked per slot).

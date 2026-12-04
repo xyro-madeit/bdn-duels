@@ -38,7 +38,10 @@ export class Bot {
     this.yaw = 0; this.pitch = 0;
     this.kills = 0; this.deaths = 0; this.dmgDealt = 0;
     this.finisher = opts.finisher || ['ghost', 'lightning', 'confetti', 'shatter', 'ember'][Math.floor(Math.random() * 5)];
-    this.soldier = buildSoldier(TEAM_COLORS[opts.colorIdx ?? team] ?? 0xd8433a, opts.outfit || nextBotOutfit());
+    // look feeds the top-bar headshot; level and device are just for show there
+    this.look = { teamColor: TEAM_COLORS[opts.colorIdx ?? team] ?? 0xd8433a, outfit: opts.outfit || nextBotOutfit() };
+    this.lvl = opts.lvl || 3 + Math.floor(Math.random() * 40); this.dev = Math.random() < 0.3 ? 'pad' : 'kbm';
+    this.soldier = buildSoldier(this.look.teamColor, this.look.outfit);
     this.model = this.soldier.group;
     scene.add(this.model);
     this.marker = new THREE.Sprite(new THREE.SpriteMaterial({ map: markerTex, depthTest: false, transparent: true }));

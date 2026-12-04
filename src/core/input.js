@@ -10,14 +10,14 @@ export const DEFAULT_BINDS = {
   util: ['KeyQ'], ability: ['KeyE'],
   slot1: ['Digit1'], slot2: ['Digit2'], slot3: ['Digit3'], slot4: ['Digit4'],
   nextWeapon: [], prevWeapon: [], lastWeapon: ['KeyX'],
-  respawn: ['KeyP'],
+  respawn: ['KeyP'], chat: ['Slash'],
 };
 // Controller binds (Xbox-style names; the layout below maps your pad's physical buttons onto them)
 export const DEFAULT_PAD_BINDS = {
   forward: [], back: [], left: [], right: [], // left stick
   jump: ['GP_A'], crouch: ['GP_B'], fire: ['GP_RT'], ads: ['GP_LT'], reload: ['GP_X'], inspect: ['GP_UP'],
   util: ['GP_LB'], ability: ['GP_RB'], slot1: [], slot2: [], slot3: ['GP_R3'], slot4: ['GP_DOWN'],
-  nextWeapon: ['GP_Y', 'GP_RIGHT'], prevWeapon: ['GP_LEFT'], lastWeapon: ['GP_L3'], respawn: ['GP_SELECT'],
+  nextWeapon: ['GP_Y', 'GP_RIGHT'], prevWeapon: ['GP_LEFT'], lastWeapon: ['GP_L3'], respawn: ['GP_SELECT'], chat: ['GP_SELECT'],
 };
 export const PAD_NAMES = { GP_A: 'A', GP_B: 'B', GP_X: 'X', GP_Y: 'Y', GP_LB: 'LB', GP_RB: 'RB', GP_LT: 'LT', GP_RT: 'RT', GP_SELECT: 'Select', GP_START: 'Start',
   GP_HOME: 'Mode', GP_L3: 'L3', GP_R3: 'R3', GP_UP: 'D-pad ↑', GP_DOWN: 'D-pad ↓', GP_LEFT: 'D-pad ←', GP_RIGHT: 'D-pad →' };
@@ -37,7 +37,7 @@ export const BIND_LABELS = {
   forward: 'Move forward', back: 'Move back', left: 'Strafe left', right: 'Strafe right', jump: 'Jump', crouch: 'Crouch / slide',
   fire: 'Fire / swing / throw', ads: 'Aim down sights', reload: 'Reload', inspect: 'Inspect', ability: 'Weapon ability', util: 'Quick-throw utility',
   slot1: 'Primary', slot2: 'Secondary', slot3: 'Melee', slot4: 'Utility', nextWeapon: 'Next weapon', prevWeapon: 'Previous weapon', lastWeapon: 'Last weapon',
-  respawn: 'Respawn (range)',
+  respawn: 'Respawn (range)', chat: 'Chat',
 };
 const BIND_KEY = 'bdn_duels_binds';
 export const BINDS = JSON.parse(JSON.stringify(DEFAULT_BINDS));
@@ -96,8 +96,10 @@ export class Input {
     this.padLookMag = 0;
 
     const press = (code) => { this.pressed.add(code); this.down.add(code); };
+    this.typing = false; // chat box open: keys go to the text field, not the game
     addEventListener('keydown', (e) => {
-      if (e.code === 'Space' || e.code === 'Tab') e.preventDefault();
+      if (this.typing) return;
+      if (e.code === 'Space' || e.code === 'Tab' || (e.code === 'Slash' && this.locked)) e.preventDefault();
       this.setDevice('kbm');
       if (e.code === 'Escape' && this.padPlaying) { this.setPadPlaying(false); return; }
       if (!this.locked) return;
@@ -105,7 +107,7 @@ export class Input {
       this.down.add(e.code);
     });
     addEventListener('keyup', (e) => this.down.delete(e.code));
-    addEventListener('mousedown', (e) => { if (this.locked) press('Mouse' + e.button); });
+    addEventListener('mousedown', (e) => { if (this.locked && !this.typing) press('Mouse' + e.button); });
     addEventListener('mouseup', (e) => this.down.delete('Mouse' + e.button));
     addEventListener('contextmenu', (e) => e.preventDefault());
     addEventListener('wheel', (e) => {

@@ -22,6 +22,8 @@ import { Killcam } from './game/killcam.js';
 import { buildSoldier, poseSoldier, setSoldierLook, setSoldierGun, TEAM_COLORS } from './game/soldier.js';
 import { initFinishers, updateFinishers, playFinisher, FINISHERS } from './fx/finishers.js';
 import { Hud } from './ui/hud.js';
+import { Chat } from './ui/chat.js';
+import { portrait } from './ui/portraits.js';
 import { sfx } from './audio/sfx.js';
 import { Mover, MOVE } from './physics/move.js';
 import { buildMap } from './world/build.js';
@@ -301,6 +303,20 @@ function drawGraph() {
 const vm = new Viewmodel();
 const impacts = new Impacts(scene);
 const hud = new Hud($('hud'));
+// Top-bar portraits: everyone's own avatar headshot, level and device (mouse + keyboard or controller)
+hud.setProfiles((a) => {
+  if (a.isPlayer) return { img: portrait({ teamColor: TEAM_COLORS[0], outfit: 'you', hat: settings.hat, color: (COLORS[settings.color] || {}).hex }), lvl: progress.level, dev: input.device };
+  if (a.isRemote) { const o = (net && net.opp) || {}; return { img: portrait({ teamColor: TEAM_COLORS[1], outfit: 'enemy', hat: o.hat }), lvl: o.lvl || 1, dev: (net && net.oppDev) || o.dev || 'kbm' }; }
+  if (a.look) return { img: portrait(a.look), lvl: a.lvl, dev: a.dev };
+  return {};
+});
+// Chat: your line shows under your portrait and goes to the online opponent
+const chat = new Chat($('hud'), input, (text) => { hud.say(player, text); sfx.ui(); nsend('chat', text); });
+// bots sometimes chat at the start and end of a match
+function botSay(lines, chance) {
+  const m = match;
+  for (const a of m.actors) if (a.isBot && Math.random() < chance) setTimeout(() => { if (match === m) hud.say(a, lines[Math.floor(Math.random() * lines.length)]); }, 400 + Math.random() * 2200);
+}
 hudXh = (st) => { hud.xhStyle = st; };
 renderXh();
 const dummies = [
@@ -369,6 +385,8 @@ function dealDamage(dm, dmg, head, point, quiet, attacker = player, weapon = ws.
     sfx.deflect(); hud.toast('REFLECTED');
     return dealDamage(attacker, dmg, head, chest(attacker), true, player, weapon);
   }
+  // Frozen solid: the ice soaks half of every hit. Online the shooter's side already halved it, so don't halve it again here.
+  if (isFrozen(dm) && !(dm === player && attacker && attacker.isRemote)) dmg *= 0.5;
   if (dm.isRemote && attacker === player) { if (weapon && weapon.light) { lightHit.dmg += dmg; lightHit.w = weapon.id; } else nsend('hit', { dmg, head, w: weapon && weapon.id }); }
   const killed = dm.damage(dmg);
   if (dm === player && dmg > 0) ws.cancelChannel();
@@ -638,8 +656,8 @@ function freezeBurst(point, def, frac, ammo) {
     if (!dm.alive) continue;
     const c = chest(dm);
     if (c.distanceTo(point) > fz.r || !clearLine(point.clone().add(new THREE.Vector3(0, 0.3, 0)), c)) continue;
+    dealDamage(dm, dmg, false, c, true, player, def); // the burst itself lands before the ice forms, so it isn't halved
     if (dm.freeze) dm.freeze(t); if (dm.chill) dm.chill(10, t + 1);
-    dealDamage(dm, dmg, false, c, true, player, def);
     hud.toast(`FROZEN ${t.toFixed(1)}s`);
   }
 }
@@ -1137,6 +1155,8 @@ function onMatchEvent(type, d) {
     if (type === 'matchOver') nsend('over', { win: sideOf(d.winner) });
   }
   const escKey = document.body.classList.contains('pad') ? 'Start' : 'Esc';
+  if (type === 'roundStart' && d.round === 1) botSay(['glhf', 'good luck', 'gl', "let's go"], 0.35);
+  if (type === 'matchOver') botSay(['gg', 'gg wp', 'gg!'], 0.6);
   if (type === 'roundStart') { bricks.clear(); endFlowUI(); hud.big(`ROUND ${d.round}`, match.mode.ffa ? 'First to ' + match.mode.goal : scoreLine()); sfx.countdown(false); if (match.between) hud.intermission(breakFor(match.mode), escKey); }
   if (type === 'tick') {
     if (match.between) hud.intermission(d.n, escKey); else hud.intermission(null); // the break: a small timer with the Esc hint
@@ -1216,7 +1236,7 @@ function loadingInfo() {
   else { const solo = m.teams.every((n) => n === 1); teams = m.teams.map((_, t) => ({ title: solo ? `PLAYER ${t + 1}` : `TEAM ${t + 1}`, color: TEAM_COLORS[t], rows: match.actors.filter((a) => a.team === t).map(row) })); }
   return { modeName: MODE_BADGE[m.id] || m.name.toUpperCase(), mapName: map.name.toUpperCase(), teams, grid };
 }
-const pickOthers = () => match.actors.filter((a) => !a.isPlayer).slice(0, 5).map((a) => ({ name: a.name, bot: !!a.isBot, lvl: a.isRemote && net && net.opp ? net.opp.lvl : 1, color: TEAM_COLORS[a.isRemote ? 1 : a.team] ?? 0x9aa3ad, locked: !!a.isBot }));
+const pickOthers = () => match.actors.filter((a) => !a.isPlayer).slice(0, 5).map((a) => ({ name: a.name, bot: !!a.isBot, lvl: a.isRemote && net && net.opp ? net.opp.lvl : a.lvl || 1, color: TEAM_COLORS[a.isRemote ? 1 : a.team] ?? 0x9aa3ad, locked: !!a.isBot }));
 
 function showPick(onLocked) {
   pickScreen.show({
@@ -1364,6 +1384,7 @@ function startOnlineMatch(mapId) {
   loadMap(MAPS[mapId] ? mapId : 'crateyard');
   for (const d of dummies) { d.model.visible = false; d.alive = false; }
   const r = n.remote = new RemotePlayer(scene, n.opp);
+  nsend('dev', input.device);
   player.side = n.host ? 0 : 1; r.side = 1 - player.side;
   // effects we cause on them are applied by their client
   r.knock = (v) => nsend('knock', v3(v)); r.launch = (vy) => nsend('launch', vy); r.burn = (dps, t) => nsend('burn', [dps, t]);
@@ -1414,6 +1435,8 @@ function onNetMsg(k, d) {
     case 'brkl': { const b = bricks.find(brickPeer(d.w), d.i); if (b) trowelLaunch(b, true); break; }
     case 'horn': sfx.horn(); hud.toast('ENEMY WAR HORN'); break;
     case 'chill': if (player.alive) player.chill(+d[0] || 1, +d[1] || 1.5); break;
+    case 'chat': if (n.remote) { hud.say(n.remote, String(d || '').slice(0, 80)); sfx.ui(); } break;
+    case 'dev': n.oppDev = d === 'pad' ? 'pad' : 'kbm'; break;
     case 'frz': if (player.alive) { player.freeze(Math.min(3.2, +d || 1)); hud.toast('FROZEN'); } break;
     case 'dead': {
       if (!r.alive) break;
@@ -1495,7 +1518,7 @@ function startSearch(kind, code) {
   $('onIdle').classList.add('hidden'); $('onBusy').classList.remove('hidden'); $('onBot').classList.add('hidden');
   $('onCode').textContent = kind === 'room' ? code : '';
   searchT0 = performance.now(); stopWait(); waitIv = setInterval(tickWait, 500); tickWait();
-  const s = search = findMatch(kind, { name: settings.name, hat: settings.hat, finisher: settings.finisher, lvl: progress.level }, onlineStatus, code);
+  const s = search = findMatch(kind, { name: settings.name, hat: settings.hat, finisher: settings.finisher, lvl: progress.level, dev: input.device }, onlineStatus, code);
   s.promise.then((found) => { stopWait(); if (search !== s) { found.ch.leave(); return; } search = null; sfx.unlock(); beginOnline(found); })
     .catch((e) => { stopWait(); if (search !== s) return; search = null; if (e.message !== 'cancelled') { showOnlineIdle(); onlineStatus(e.message); } });
 }
@@ -1593,6 +1616,7 @@ const padnav = new PadNav(input, {
 input.onDevice = (d) => {
   document.body.classList.toggle('pad', d === 'pad');
   hud.slotKey = null; hud.padMode = d === 'pad'; hud.label = (a) => input.label(a);
+  nsend('dev', d); // the opponent's top bar shows which one you're on
 };
 hud.label = (a) => input.label(a);
 
@@ -1704,13 +1728,16 @@ if (new URLSearchParams(location.search).get('lab') === 'ledge') enterLab();
 const LOOP = {
   hz: 120,
   step(dt) {
-    if (input.consume('respawn') && isRange()) respawn();
+    if (isRange() && input.consume('respawn')) respawn();
+    const chatOK = !!(match && !match.mode.range && input.active), wantChat = input.consume('chat');
+    if (chat.open) { if (chatOK) chat.frame(); else chat.close(); }
+    else if (chatOK && wantChat) { if (input.device === 'pad') chat.openQuick(); else chat.openType(); }
     matchTime += dt;
     ws.cdCap = match && match.mode.range ? 1 : Infinity; // 1 s cooldowns only in the Practice Range, never in real modes
     godMode = !!(match && match.mode.range); // immortal only in the Practice Range, never in real modes
     if (match && !match.mode.range) match.update(dt);
     const frozen = match && match.frozen, canAct = player.alive && !frozen && !(match && match.state === 'over');
-    const cmd = input.active && canAct ? input.command() : { ...IDLE_CMD, yaw: input.yaw };
+    const cmd = input.active && canAct && !chat.open ? input.command() : { ...IDLE_CMD, yaw: input.yaw };
     if (canAct && input.device === 'pad') aimAssist(dt, cmd);
     if (!canAct) input.pressed.clear();
     if (debug.ads) cmd.adsHeld = true;
@@ -1844,7 +1871,7 @@ function skyTexture(cols = ['#4f86b8', '#93b6d2', '#d7e1e8']) {
 // BDN.sim(fn, seconds): runs the mover headless at 120 Hz with fn(t, mover) -> partial command,
 // returns a trace. Used to verify the movement numbers.
 window.BDN = { THREE, sfx, renderer, scene, sun, PR,
-  me, input, MOVE, respawn, ws, dummies, WEAPONS, hitscan, debug, proj, vm, camera,
+  me, input, MOVE, respawn, ws, dummies, dealDamage, hud, chat, WEAPONS, hitscan, debug, proj, vm, camera,
   get loadout() { return loadout; }, offlineFlow, startSearch, pickScreen, loading,
   get match() { return match; }, get net() { return net; }, fcam, progress, renderLevel, get bots() { return bots; }, player, startMatch, get nav() { return nav; }, killcam, settings, loadMap, get map() { return map; }, world,
   set god(v) { godMode = v; }, botCtx,

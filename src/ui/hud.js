@@ -2,6 +2,10 @@ import * as THREE from 'three';
 import { killIcon } from './killicons.js';
 import { OPEN_LOCK } from '../weapons/weapons.js';
 import { icon } from './icons.js';
+import { censor } from './chat.js';
+
+const CHAT_LIFE = 6; // seconds a chat bubble stays up
+const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
 // Combat HUD: dynamic crosshair (gap = real spread), hitmarker, kill X, damage numbers,
 // ammo + weapon slots. Sticker-style panels from the art direction.
@@ -27,7 +31,7 @@ export class Hud {
       <div id="hurtRing"></div>
       <div id="vignette"></div>
       <div id="kcLabel"></div>`);
-    this.bigT = 0; this.hurtT = 0; this.lastHp = 100; this.roundKey = '';
+    this.bigT = 0; this.hurtT = 0; this.lastHp = 100; this.roundKey = ''; this.chats = new Map(); this.profileOf = null;
     this.xh = root.querySelector('#xh');
     this.hm = root.querySelector('#hm');
     this.killx = root.querySelector('#killx');
@@ -125,20 +129,36 @@ export class Hud {
     el.style.opacity = 1;
   }
 
-  // team score + pips for who's alive (or FFA leader)
+  // Top bar: team score + a round headshot of every player (dimmed when dead) with their level and device,
+  // and their latest chat line as a bubble underneath. profileOf(actor) -> { img, lvl, dev } comes from main.
+  setProfiles(fn) { this.profileOf = fn; }
+  say(actor, text) { this.chats.set(actor, { text: censor(text), t: this.clock }); }
   round(match, player) {
     const el = this.root.querySelector('#roundBar');
     if (!match) { if (this.roundKey) { el.innerHTML = ''; this.roundKey = ''; } return; }
-    let html;
+    for (const [a, c] of this.chats) if (this.clock - c.t > CHAT_LIFE) this.chats.delete(a);
+    const prof = (a) => (this.profileOf && this.profileOf(a)) || {};
+    const chatKey = (a) => { const c = this.chats.get(a); return c ? c.t : ''; };
+    const pf = (a) => {
+      const p = prof(a), c = this.chats.get(a);
+      return `<div class="pf${a.alive ? '' : ' dead'}${a.isPlayer ? ' me' : ''}"><div class="av">${p.img ? `<img src="${p.img}" alt="">` : ''}</div>`
+        + (p.lvl ? `<span class="lv"><b>${p.lvl}</b></span>` : '')
+        + (p.dev ? `<span class="dv">${icon(p.dev === 'pad' ? 'gamepad' : 'monitor', { size: 17, stroke: 2.4 })}</span>` : '')
+        + (c ? `<div class="bub" style="animation-delay:-${(this.clock - c.t).toFixed(2)}s">${esc(c.text)}</div>` : '') + '</div>';
+    };
+    let key, build;
     if (match.mode.ffa) {
-      const top = [...match.actors].sort((a, b) => (b.kills || 0) - (a.kills || 0))[0];
-      html = `<div class="ffa"><span>${match.mode.name}</span><b>${player.kills || 0}</b><small>/ ${match.mode.goal} · leader ${top.name} ${top.kills || 0}</small></div>`;
+      const order = [...match.actors].sort((a, b) => (b.kills || 0) - (a.kills || 0));
+      key = 'ffa|' + match.mode.goal + '|' + order.map((a) => [a.name, a.kills || 0, a.alive, chatKey(a), prof(a).img ? 1 : 0].join(',')).join(';');
+      build = () => `<div class="ffa"><span>${match.mode.name}</span><b>${player.kills || 0}</b><small>/ ${match.mode.goal}</small></div>`
+        + `<div class="pfrow">${order.map((a) => `<div class="pfk">${pf(a)}<em>${a.kills || 0}</em></div>`).join('')}</div>`;
     } else {
-      const pips = (t) => match.actors.filter((a) => a.team === t).map((a) => `<i class="${a.alive ? '' : 'dead'} ${a.isPlayer ? 'me' : ''}"></i>`).join('');
-      const banner = (t, left) => `<div class="bn ${t === 0 ? 'ally' : 'enemy'} t${t}">${left ? `<div class="tm">${pips(t)}</div><b>${match.score[t]}</b>` : `<b>${match.score[t]}</b><div class="tm">${pips(t)}</div>`}</div>`;
-      html = banner(0, true) + `<div class="clock"><small>ROUND ${match.round}</small><b>FIRST TO ${match.mode.goal}</b></div>` + match.mode.teams.map((_, t) => (t ? banner(t, false) : '')).join('');
+      const team = (t) => match.actors.filter((a) => a.team === t);
+      key = 'tm|' + match.round + '|' + match.mode.goal + '|' + match.mode.teams.map((_, t) => match.score[t] + ':' + team(t).map((a) => [a.name, a.alive, chatKey(a), prof(a).img ? 1 : 0, prof(a).dev].join(',')).join(';')).join('|');
+      const banner = (t, left) => { const ps = `<div class="tm">${team(t).map(pf).join('')}</div>`, sc = `<b>${match.score[t]}</b>`; return `<div class="bn ${t === 0 ? 'ally' : 'enemy'} t${t}">${left ? ps + sc : sc + ps}</div>`; };
+      build = () => banner(0, true) + `<div class="clock"><small>ROUND ${match.round}</small><b>FIRST TO ${match.mode.goal}</b></div>` + match.mode.teams.map((_, t) => (t ? banner(t, false) : '')).join('');
     }
-    if (html !== this.roundKey) { el.innerHTML = html; this.roundKey = html; }
+    if (key !== this.roundKey) { el.innerHTML = build(); this.roundKey = key; }
   }
 
   // small readouts: ping chip (online) and the key hints under the ammo
