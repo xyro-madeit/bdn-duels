@@ -266,7 +266,8 @@ export class Mover {
       this.groundTime = 0;
     }
 
-    if (this.pos.y < this.world.killY) this.events.push({ type: 'fell' });
+    // the void far below, or lava / water a map floods its low ground with
+    if (this.pos.y < this.world.killY || (this.world.hazardY != null && this.pos.y < this.world.hazardY)) this.events.push({ type: 'fell' });
   }
 
   endSlide() { this.sliding = false; this.slideCd = MOVE.slideCd; }

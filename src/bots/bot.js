@@ -198,7 +198,7 @@ export class Bot {
     }
 
     // ---- move
-    let wx = 0, wz = 0, jump = false, crouch = false;
+    let wx = 0, wz = 0, jump = false, crouch = false, climb = false;
     if (ctx.live) {
       if (T && this.visible) {
         const to = T.pos.clone().sub(m.pos); to.y = 0;
@@ -213,6 +213,8 @@ export class Bot {
         let n = this.path[0];
         if (Math.hypot(n.x - m.pos.x, n.z - m.pos.z) < 0.9) { this.path.shift(); n = this.path[0]; }
         if (n) { wx = n.x - m.pos.x; wz = n.z - m.pos.z; }
+        // a climb link: jump up onto the ledge once we're close to it
+        if (n && n.y > m.pos.y + 0.6 && Math.hypot(wx, wz) < 1.9 && m.onGround) { jump = true; climb = true; }
         if (Math.random() < D.tech * dt * 0.3 && m.hSpeed > 6) crouch = true;
       } else if (this.lastSeen) { wx = this.lastSeen.x - m.pos.x; wz = this.lastSeen.z - m.pos.z; }
       // utility: frag where they were last seen when we can't see them
@@ -231,7 +233,7 @@ export class Bot {
         const ux = wx / l, uz = wz / l;
         if (!ctx.safe(m.pos.x + ux * 1.3, m.pos.y, m.pos.z + uz * 1.3)) { wx = 0; wz = 0; this.strafe = -this.strafe; this.strafeT = 0.6; }
         // no slides or hops toward an edge (a hop carries ~5 m)
-        for (const k of [2.2, 3.6, 5]) if (!ctx.safe(m.pos.x + ux * k, m.pos.y, m.pos.z + uz * k)) { jump = false; crouch = false; break; }
+        if (!climb) for (const k of [2.2, 3.6, 5]) if (!ctx.safe(m.pos.x + ux * k, m.pos.y, m.pos.z + uz * k)) { jump = false; crouch = false; break; }
       }
       // momentum carrying us toward a drop: brake against it
       const v = m.vel, sp = Math.hypot(v.x, v.z);

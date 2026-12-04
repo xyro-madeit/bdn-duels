@@ -291,7 +291,7 @@ body.flow #hud { visibility: hidden; }
 .mv-title { font: 900 italic clamp(30px, 5vw, 46px)/1 var(--display); text-transform: uppercase; color: #fff; letter-spacing: 0.02em; }
 .mv-timer { font: 900 italic 26px/1 var(--display); color: #fff; padding: 6px 14px; border-radius: 10px; background: rgba(255, 106, 43, 0.9); }
 .mv-sub { font: 500 13px Inter, sans-serif; color: #9aa6bf; }
-.mv-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; width: min(100%, 1000px); margin-top: 6px; }
+.mv-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 10px; width: min(100%, 1120px); margin-top: 6px; }
 .mv-card { display: flex; flex-direction: column; gap: 7px; padding: 0; border: 0; background: none; color: #fff; cursor: pointer; text-align: left; font: inherit; transition: transform 0.12s; }
 .mv-card:hover { transform: translateY(-2px); }
 .mv-card b { font: 800 italic 14px var(--display); letter-spacing: 0.1em; text-transform: uppercase; color: rgba(255, 255, 255, 0.85); padding-left: 2px; }

@@ -1,6 +1,7 @@
 // Navigation graph built automatically from the map. Nodes sit on every walkable surface
 // (ground, mezzanines, roofs, bridges) on a 1.5 m grid wherever a standing player fits.
 // Links: two-way between neighbours within a step-up (0.6 m) with a clear body-width corridor;
+// one-way "climb" links up ledges a jump clears (up to 1.05 m; bots jump when they reach one) and
 // one-way "drop" links off ledges (up to 5.5 m down). Bots run A* over it.
 const STEP = 1.5, R = 0.4, H = 1.8;
 
@@ -30,6 +31,7 @@ export class NavGraph {
           if (d > STEP * 1.5 + 0.01) continue;
           const dy = m.y - n.y;
           if (Math.abs(dy) <= 0.6) { if (this.walkable(n, m, Math.max(n.y, m.y)) && this.supported(n, m)) n.links.push({ n: m, d }); }
+          else if (dy > 0.6 && dy <= 1.05 && d <= STEP * 1.05 && this.walkable(n, m, m.y) && this.supported(n, m)) n.links.push({ n: m, d: d + 1.5 }); // climb (jump up)
           else if (dy < -0.6 && dy >= -5.5 && this.walkable(n, m, n.y)) n.links.push({ n: m, d: d + 1 }); // drop
         }
       }
@@ -44,15 +46,20 @@ export class NavGraph {
     cells.get(ck).push(n);
   }
 
-  // top faces under (x,z) that support a standing player with headroom
+  // top faces under (x,z) that support a standing player with headroom. A floor made of tiles counts too:
+  // the four corners of a small square round the point just need some box under each that's level with it or
+  // at most a step lower (so tile seams and hex columns don't leave holes in the graph, but real ledges do)
   surfacesAt(x, z, minY) {
     const out = [];
     const tops = [];
+    const E = 0.05, under = (px, pz, y) => this.world.boxes.some((bx) => !bx.temp && bx.max[1] <= y + 0.06 && bx.max[1] >= y - 0.6 && px >= bx.min[0] - E && px <= bx.max[0] + E && pz >= bx.min[2] - E && pz <= bx.max[2] + E);
     for (const bx of this.world.boxes) {
       if (bx.temp) continue;
-      if (x - 0.15 < bx.min[0] || x + 0.15 > bx.max[0] || z - 0.15 < bx.min[2] || z + 0.15 > bx.max[2]) continue;
+      if (x < bx.min[0] - E || x > bx.max[0] + E || z < bx.min[2] - E || z > bx.max[2] + E) continue;
       if (bx.max[1] < minY || bx.max[1] > 30) continue;
-      tops.push(bx.max[1]);
+      const y = bx.max[1];
+      if (tops.some((v) => Math.abs(v - y) < 0.06)) continue;
+      if (under(x - 0.15, z - 0.15, y) && under(x + 0.15, z - 0.15, y) && under(x - 0.15, z + 0.15, y) && under(x + 0.15, z + 0.15, y)) tops.push(y);
     }
     for (const y of tops) {
       let ok = true;

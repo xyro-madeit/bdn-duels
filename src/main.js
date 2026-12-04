@@ -101,7 +101,8 @@ const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.05, 4
 camera.rotation.order = 'YXZ';
 scene.add(camera);
 
-scene.add(new THREE.HemisphereLight(0xcfe6ff, 0x8a8070, 1.15));
+const hemi = new THREE.HemisphereLight(0xcfe6ff, 0x8a8070, 1.15);
+scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xfff1dc, 3.4);
 sun.position.set(18, 30, 10);
 sun.castShadow = true;
@@ -140,12 +141,18 @@ function loadMap(id) {
   map = m;
   bricks.clear(); // (before the colliders are rebuilt)
   mapGroup = buildMap(scene, world, map);
-  nav = new NavGraph(world, { hints: map.navHints });
+  nav = new NavGraph(world, navOpts(map));
   botCtx.nav = nav;
   const env = map.env || {};
   scene.background = skyTexture(env.sky);
   scene.fog.color.setHex(env.fog ?? 0xc9d6e0); scene.fog.near = env.fogNear ?? 55; scene.fog.far = env.fogFar ?? 170;
   sun.intensity = env.sun ?? 3.2;
+  sun.color.setHex(env.sunColor ?? 0xfff1dc); hemi.intensity = env.hemi ?? 1.15; hemi.color.setHex(env.hemiSky ?? 0xcfe6ff); hemi.groundColor.setHex(env.hemiGround ?? 0x8a8070);
+  // shadows cover the whole map (bigger maps get a bigger, slightly softer shadow area)
+  const half = Math.max(26, (map.size || 44) / 2 + 4);
+  Object.assign(sun.shadow.camera, { left: -half, right: half, top: half, bottom: -half, far: 80 + half * 2 });
+  sun.position.set(...(env.sunPos || [18, 30, 10])).multiplyScalar(half / 26); sun.shadow.camera.updateProjectionMatrix();
+  sun.castShadow = env.shadows !== false;
 }
 
 const input = new Input(canvas);
@@ -153,6 +160,11 @@ const me = new Mover(world);
 const fcam = new FPSCamera(camera);
 const brickPeer = (id) => (id[0] === 'r' ? id.slice(1) : 'r' + id); // the same wall's name on the other client
 let nav = new NavGraph(world);
+// bots' walkable grid: the map's own bounds (bigger maps) and nothing below its lava or water
+function navOpts(m) {
+  const h = (m.size || 44) / 2 - 2.5;
+  return { hints: m.navHints, bounds: m.bounds || (m.size ? { x0: -h, x1: h, z0: -h, z1: h } : undefined), minY: world.hazardY != null ? world.hazardY + 0.3 : undefined };
+}
 function respawn() {
   const s = (map.spawns || map.teamSpawns[0])[0]; // every map has team spawns; the range maps also list free spawns
   me.spawn(s.x, 0.01, s.z);
@@ -1096,7 +1108,7 @@ const botCtx = {
   get chasm() { return !!map.noGround; },
   safe: (x, y, z) => {
     if (!map.noGround) return true;
-    for (const b of world.boxes) if (x >= b.min[0] && x <= b.max[0] && z >= b.min[2] && z <= b.max[2] && b.max[1] <= y + 0.6 && b.max[1] >= y - 3) return true;
+    for (const b of world.boxes) if (x >= b.min[0] && x <= b.max[0] && z >= b.min[2] && z <= b.max[2] && b.max[1] <= y + 1.1 && b.max[1] >= y - 3) return true; // (a ledge a jump clears counts)
     return false;
   },
   enemies: (b) => match.enemiesOf(b),
@@ -1724,6 +1736,15 @@ function exitLab() {
 startMatch('range'); // boot into the practice range behind the lobby
 if (new URLSearchParams(location.search).get('lab') === 'ledge') enterLab();
 
+// Trampolines (map.pads: { x, z, r, y, vy }): landing on one throws you (or a bot) high into the air.
+function bouncePads() {
+  if (!map.pads) return;
+  for (const m of [me, ...bots.map((b) => b.mover)]) {
+    if (!m.onGround) continue;
+    for (const p of map.pads) if (Math.hypot(m.pos.x - p.x, m.pos.z - p.z) < p.r && Math.abs(m.pos.y - (p.y || 0)) < 0.35) { m.launch(p.vy || 16); if (m === me) sfx.pad(); }
+  }
+}
+
 // ---------- loop
 const LOOP = {
   hz: 120,
@@ -1753,6 +1774,7 @@ const LOOP = {
     botCtx.floaty = floaty; me.gravityScale = floaty ? 0 : 1;
     for (const b of bots) b.mover.gravityScale = floaty ? 0 : 1;
     for (const b of bots) b.update(dt, botCtx);
+    bouncePads();
     if (net && net.started) netStep(dt);
     if (match && !match.mode.range) killcam.record(dt, matchTime, match.actors);
     if (player.burnT > 0) { player.burnT -= dt; player.burnTick += dt; if (player.burnTick >= 0.5) { player.burnTick -= 0.5; dealDamage(player, player.burnDps * 0.5, false, chest(player), true, player.burnBy || null); } }
