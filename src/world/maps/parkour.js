@@ -109,6 +109,7 @@ class Course {
   }
   // Scythe: jump, then dash where you look (7 m)
   dashGap(g = 9.5) { return this.use('reaper').runway(8).hop(g, 6, 7); }
+  dashHop(g = 9.2) { return this.use('reaper').hop(g, 5, 7); } // island to island, no runway
   dashLedge(h = 3.8) { return this.use('reaper').runway(6).hop(2, 6, 9, h); }
   // Knife: a flat 5 m lunge, in the air too
   lungeGap(g = 8.6) { return this.use('lunge').runway(8).hop(g, 6, 6); }
@@ -201,7 +202,7 @@ const LEVELS = [
   ['Reaper Dash', 'scythe', 'Scythe: jump, then press E to dash where you look.', (c) => c.dashGap(9).hops(2).dashGap(9.5)],
   ['Dash Up', 'scythe', 'Look up and dash to reach the ledge.', (c) => c.dashLedge(3.6).hops(2).dashLedge(3.8)],
   ['Lunge', 'knife', 'Knife: jump, then press E to lunge 5 m forward.', (c) => c.lungeGap(8.4).hops(2).lungeGap(8.8)],
-  ['Dash Chain', 'scythe', 'Island to island.', (c) => c.runway(8).hop(9, 5, 7).hop(9.2, 5, 7).check().hop(9.4, 5, 7).hop(9.5, 5, 7)],
+  ['Dash Chain', 'scythe', 'Island to island.', (c) => c.runway(8).dashHop(9).dashHop(9.2).check().dashHop(9.4).dashHop(9.5)],
   ['Dash and Bars', 'scythe', 'Bars, gaps, ledges.', (c) => c.tunnel(12).dashGap(9.5).dashLedge(3.8).zig(3)],
   // 36-40: movement tech
   ['Bunny Hop', 'base', 'Slide, jump, and jump again the moment you land to keep your speed.', (c) => c.bhop().hops(1).bhop([3.4, 3.2, 3.2, 3.0], 6.8)],
