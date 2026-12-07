@@ -494,6 +494,12 @@ export class Viewmodel {
   shot() {
     const d = this.def;
     if (!d || !d.kick) return;
+    if (d.anim === 'daggers') { // right hand first, then left (a click more than 0.25 s after the last starts with the right again)
+      const now = performance.now() / 1000;
+      this.dagSide = now - (this.dagLast || 0) > 0.25 ? 0 : 1 - this.dagSide; this.dagLast = now;
+      if (this.dagSide === 0) this.dagR = 0; else this.dagL = 0;
+      this.kickZ.v += d.kick * 12; this.kickR.v -= d.kickRot * 6; return;
+    } // thrown blades: no muzzle flash; the hands do the work (animDaggers)
     this.kickZ.v += d.kick * 30;
     this.kickR.v += d.kickRot * 30;
     if (d.anim === 'akimbo' && this.rig.gun.leftGun) { // alternate guns: flash and flip on the one that fired
@@ -552,9 +558,18 @@ export class Viewmodel {
     const bAmt = Math.min(1, hs / 7.4) * (mover.onGround && !mover.sliding ? 1 : 0) * (1 - 0.85 * a);
     x += Math.sin(this.bob) * 0.011 * bAmt;
     y += -Math.abs(Math.cos(this.bob)) * 0.009 * bAmt;
-    if (!mover.onGround) y += 0.01 * (1 - a);
-    y += fcam.dip * 0.25 * (1 - a);
-    if (mover.sliding) { rz += 0.22 * (1 - a); y -= 0.02 * (1 - a); }
+    rz += Math.sin(this.bob) * 0.025 * bAmt; ry += Math.cos(this.bob * 2) * 0.012 * bAmt; // a small figure-eight roll in the run
+    // jumps and slides blend in and out instead of snapping
+    const ease1 = (cur, want, rate) => cur + (want - cur) * (1 - Math.exp(-rate * dt));
+    this.mAir = ease1(this.mAir || 0, mover.onGround ? 0 : 1, 10);
+    this.mSlide = ease1(this.mSlide || 0, mover.sliding ? 1 : 0, 12);
+    this.mVy = ease1(this.mVy || 0, mover.onGround ? 0 : Math.max(-1, Math.min(1, (mover.vel ? mover.vel.y : 0) / 9)), 9);
+    const na = 1 - a;
+    // in the air the weapon trails the jump: low and tipped up on the way up, floating up and tipped down when falling
+    y += (0.008 * this.mAir - 0.02 * this.mVy) * na; rx += 0.06 * this.mVy * na;
+    y += fcam.dip * 0.25 * na;
+    // slide: dropped low, rolled over and pulled in a little
+    rz += 0.28 * this.mSlide * na; y -= 0.03 * this.mSlide * na; x -= 0.012 * this.mSlide * na; rx += 0.04 * this.mSlide * na;
 
     // recoil spring
     z += this.kickZ.step(dt) * (1 - 0.5 * a);
@@ -580,7 +595,7 @@ export class Viewmodel {
       : ws.state === 'swing' ? (KS.swing2 && ws.swingN % 2 ? KS.swing2 : KS.swing)
       : ws.state === 'equip' || ws.state === 'inspect' || ws.state === 'ability' || ws.state === 'channel' || ws.state === 'throw' ? KS[ws.state] : null);
     this.kMirror = !!(kspec && kspec.mirror && ws.swingN % 2);
-    let gb = d.anim === 'gunblade' ? this.animGunblade(ws, p, d, g) : d.anim === 'rpg' ? this.animRpg(ws, p, d, g, item) : d.anim === 'crossbow' ? this.animCrossbow(ws, p, d, g) : d.anim === 'shotgun' ? this.animShotgun(ws, p, dt, g) : d.anim === 'flare' && ws.state === 'reload' ? this.animFlareReload(p, g) : null;
+    let gb = d.anim === 'daggers' ? this.animDaggers(ws, p, dt, g) : d.anim === 'gunblade' ? this.animGunblade(ws, p, d, g) : d.anim === 'rpg' ? this.animRpg(ws, p, d, g, item) : d.anim === 'crossbow' ? this.animCrossbow(ws, p, d, g) : d.anim === 'shotgun' ? this.animShotgun(ws, p, dt, g) : d.anim === 'flare' && ws.state === 'reload' ? this.animFlareReload(p, g) : null;
     if (gb) {
       x += gb[0]; y += gb[1]; z += gb[2]; rx += gb[3]; ry += gb[4]; rz += gb[5];
     } else if (kspec) {
@@ -625,6 +640,36 @@ export class Viewmodel {
     rig.rotation.set(rx, ry, rz);
 
     if (this.flashT > 0) { this.flashT -= dt; this.flash.visible = true; } else this.flash.visible = false;
+  }
+
+  // Daggers: a blade in each hand. Each throw is a quick flick of that hand (right first, then left); a thrown blade is
+  // gone from the hand for 0.3 s, then a fresh one rises into it. Equip: both spin into the hands. Inspect: the right
+  // one flips twice in the palm, then the left one twirls, then both settle. Returns the rig offsets.
+  animDaggers(ws, p, dt, g) {
+    this.dagR = (this.dagR ?? 9) + dt; this.dagL = (this.dagL ?? 9) + dt;
+    const flick = (u) => (u < 0.05 ? ease(u / 0.05) : 1 - ease(clamp01((u - 0.05) / 0.26)));
+    // a thrown blade is out of the hand for 0.3 s, then a fresh one comes up into it (about when the 0.15 s re-draw ends)
+    const back = (u) => (u < 0.3 ? 1 : 1 - ease(clamp01((u - 0.3) / 0.12)));
+    const fr = flick(this.dagR), fl = flick(this.dagL), br = back(this.dagR), bl = back(this.dagL);
+    const R = g.rightBlade, L = g.leftGun;
+    if (R) { R.visible = this.dagR >= 0.3; R.position.set(0, 0.03 * fr - 0.12 * br, -0.09 * fr); R.rotation.set(-0.8 * fr - 0.6 * br, 0, 0); }
+    if (L) { L.visible = this.dagL >= 0.3; L.position.set(g.leftGunHome.x, g.leftGunHome.y + 0.03 * fl - 0.12 * bl, g.leftGunHome.z - 0.09 * fl); L.rotation.set(-0.8 * fl - 0.6 * bl, 0, 0); }
+    g.rightArm.position.set(g.rightHome.x, g.rightHome.y + 0.03 * fr - 0.05 * br, g.rightHome.z - 0.09 * fr);
+    if (g.leftArm) g.leftArm.position.set(g.leftHome.x, g.leftHome.y + 0.03 * fl - 0.05 * bl, g.leftHome.z - 0.09 * fl);
+    const out = [0.004 * (fl - fr), 0, 0, 0.02 * (fr + fl), 0.04 * (fl - fr), 0];
+    if (ws.state === 'equip') {
+      const e = ease(p);
+      out[1] -= (1 - e) * 0.28; out[3] -= (1 - e) * 0.8;
+      if (R) R.rotation.x -= (1 - e) * Math.PI * 2; if (L) L.rotation.x -= (1 - Math.min(1, e * 1.15)) * Math.PI * 2;
+    } else if (ws.state === 'inspect') {
+      const a1 = clamp01(p / 0.42), a2 = clamp01((p - 0.4) / 0.42), back = clamp01((p - 0.84) / 0.16);
+      const up = Math.sin(Math.PI * clamp01(p / 0.92)) * (1 - back);
+      out[1] += 0.035 * up; out[2] += 0.03 * up; out[3] += 0.25 * up;
+      out[4] += (-0.22 * Math.sin(Math.PI * a1) + 0.26 * Math.sin(Math.PI * a2)) ;
+      if (R) R.rotation.x += -Math.PI * 4 * ease(a1);             // two flips in the palm
+      if (L) { L.rotation.z += Math.PI * 4 * ease(a2); L.position.y += 0.03 * Math.sin(Math.PI * a2); } // the left one twirls
+    }
+    return out;
   }
 
   // Assault rifle equip / reload / inspect (keyframed, see RIFLE). Moves the mag and left hand, returns rig offsets.

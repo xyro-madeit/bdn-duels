@@ -156,6 +156,15 @@ export const WEAPONS = {
     vm: { hip: [0.11, -0.11, -0.27], adsZ: -0.2, sightY: 0.07 },
     anim: 'akimbo', inspect: { style: 'akimbo', dur: 5, lead: 0.086 },
   }),
+  daggers: gun({
+    id: 'daggers', name: 'Daggers', slot: 'secondary', kind: 'proj', desc: 'A pair of throwing daggers: one click throws both, 20 each (40 on the head). They drop over distance and slip past a Katana deflect. While held: +10% speed and a double jump.',
+    dmg: 20, head: 2, rate: 0.1, burst: 2, burstDelay: 0.6, mag: 2, reserve: 60, reload: 0.15, reloadEmpty: 0.15, autoReload: true, equip: 0.6,
+    proj: { speed: 55, gravity: 9, model: 'dagger', spin: 26 }, pierceDeflect: true, doubleJump: true,
+    range: 120, spreadHip: 1.1, spreadAds: 0.25, spreadMove: 0.4, spreadAir: 1.2, bloomPer: 0, adsZoom: 1.1, adsTime: 0.16,
+    recoil: { up: [0.6], side: 0.15, recover: 14 }, kick: 0.035, kickRot: 0.1, shake: 0,
+    vm: { hip: [0.11, -0.12, -0.27], adsZ: -0.2, sightY: 0.06 }, anim: 'daggers',
+    inspect: { style: 'daggers', dur: 3.2 },
+  }),
   signal: gun({
     id: 'signal', name: 'Flare', slot: 'secondary', kind: 'proj', desc: 'Area denial. The flare sticks where it lands and burns enemies nearby for 30 a second for 5 s, plus a short afterburn.',
     dmg: 10, head: 1, rate: 0.3, mag: 1, reserve: 1, reload: 1.4, reloadEmpty: 1.4, autoReload: true,
@@ -218,6 +227,7 @@ const ABILITIES = {
   karambit: { key: 'whirl', name: 'Hook Spin', desc: 'Spin and rake everyone within 2.6 m for 30.', cd: 6, dmg: 30, range: 2.6 },
   rapier: { key: 'lunge', name: 'Flèche', desc: 'Lunge 6 m into a 60-damage thrust.', cd: 5, dist: 6, dmg: 60 },
   bat: { key: 'homerun', name: 'Home Run', desc: 'A full swing for 45 that sends the target flying.', cd: 8, dmg: 45 },
+  daggers: { key: 'doublejump', name: 'Light Feet', desc: 'Passive while held: +10% move speed and a double jump in mid-air.', cd: 0, passive: true },
   shard: { key: 'doublejump', name: 'Double Jump', desc: 'Passive: press jump again in mid-air for a second jump.', cd: 0, passive: true },
   trowel: { key: 'build', name: 'Brick Wall', desc: 'Right-click: build a brick wall where you aim (up to 50 studs). Bricks last 30 s, 25 at most.', cd: 4, reach: 50 * STUD, life: 30, max: 25 },
   gunblade_blade: { key: 'bladedash', name: 'Dash', desc: 'Right-click: dash forward to close the distance.', cd: 1.5, dist: 6 },
@@ -229,7 +239,7 @@ for (const id in ABILITIES) WEAPONS[id].ability = ABILITIES[id];
 const WEIGHT = {
   striker: [0.90, 0.97], triburst: [0.90, 0.97], wasp: [0.97, 1], breacher: [1.0, 0.96], twinfang: [1.0, 0.97],
   longshot: [0.80, 0.94], quill: [1.05, 0.97], buzzsaw: [0.75, 0.86], glasscannon: [1.0, 0.98],
-  sidekick: [1.0, 1], judge: [0.95, 1], hornet: [1.0, 1], rpg: [0.85, 0.95], signal: [1.1, 1],
+  sidekick: [1.0, 1], judge: [0.95, 1], hornet: [1.0, 1], rpg: [0.85, 0.95], signal: [1.1, 1], daggers: [1.1, 1],
   permafrost: [1.0, 1], gunblade: [1.0, 1], gunblade_blade: [1.0, 1], fists: [1.05, 1], knife: [1.10, 1], butterfly: [1.10, 1], shard: [1.10, 1], axe: [0.90, 1],
   hammer: [0.92, 0.97], scythe: [1.0, 1], trowel: [1.10, 1], energy: [1.0, 1], medkit: [0.90, 1], warhorn: [1.0, 1],
 };

@@ -62,6 +62,7 @@ function tone(freq, dur, vol, type = 'sine', slide = 1, delay = 0) {
 export const sfx = {
   init,
   fire(def, vol = 1, lp = 0) {
+    if (def.id === 'daggers') { if (sample('swing_blade', 0.75 * vol, jit(0.1) * 1.25, lp)) return; if (vol < 1) return; noise(0.1, 2600, 1.2, 0.3, 'bandpass'); return; } // a thrown blade: a quick whoosh, no bang
     if (sample('gun_' + def.id, vol, jit(def.id === 'buzzsaw' ? 0.08 : 0.04), lp)) return;
     if (vol < 1) return; // no synth fallback for distant shots
     switch (def.id) {

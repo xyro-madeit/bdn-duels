@@ -208,24 +208,82 @@ export function setSoldierGun(s, def) {
   s.gunMount.add(gun.group);
 }
 
-// pose the model from simulation state
-export function poseSoldier(s, { pos, yaw, pitch, speed, crouched, t, onGround, recoil = 0 }) {
+// a shot was fired: the arms kick back and the chest jolts (decays in poseSoldier)
+export function soldierShot(s) { s.shotK = 1; }
+
+const damp = (cur, want, rate, dt) => cur + (want - cur) * (1 - Math.exp(-rate * dt));
+
+// pose the model from simulation state. Velocity is read from how the model moved since the last pose, so bots,
+// the online opponent and the kill-cam replay all animate the same way without extra state.
+//   run: stride-locked leg swing that follows the direction you move (forward, backpedal, strafe), chest lean and bob
+//   jump: front knee tucked going up, legs open and reaching for the floor coming down; a dip when you land
+//   slide: hips low, the lead leg out in front, the back leg folded under, the body leaning back (gun stays on aim)
+//   shot: the arms kick back and up, the chest jolts
+export function poseSoldier(s, { pos, yaw, pitch, speed, crouched, t, onGround, recoil = 0, sliding }) {
+  const now = performance.now() / 1000;
+  const dt = s.lastNow == null ? 1 / 60 : Math.min(0.1, Math.max(0, now - s.lastNow));
+  s.lastNow = now;
+  // velocity from how far it moved over the last 10+ ms of real time (bots are posed every 120 Hz physics step, often
+  // twice per drawn frame); a teleport or respawn resets it
+  if (!s.prev) { s.prev = pos.clone(); s.vT = now; }
+  const span = now - s.vT;
+  if (span >= 0.01) {
+    let vx = (pos.x - s.prev.x) / span, vy = (pos.y - s.prev.y) / span, vz = (pos.z - s.prev.z) / span;
+    if (span > 0.25 || Math.hypot(pos.x - s.prev.x, pos.z - s.prev.z) > 3 || Math.abs(pos.y - s.prev.y) > 3) vx = vy = vz = 0;
+    s.vx = damp(s.vx || 0, vx, 18, span); s.vz = damp(s.vz || 0, vz, 18, span); s.vy = damp(s.vy || 0, vy, 14, span);
+    s.prev.copy(pos); s.vT = now;
+  }
+  const hsp = speed ?? Math.hypot(s.vx, s.vz);
+  // movement direction in the body's frame (front is -z)
+  const hv = Math.hypot(s.vx, s.vz) || 1;
+  const fwd = -(s.vx * Math.sin(yaw) + s.vz * Math.cos(yaw)) / hv, side = (s.vx * Math.cos(yaw) - s.vz * Math.sin(yaw)) / hv;
+
   s.group.position.copy(pos);
   s.group.rotation.y = yaw;
-  const k = Math.min(1, speed / 7);
-  const sw = Math.sin(t * 9) * 0.7 * k * (onGround ? 1 : 0.2);
-  s.legs[0].rotation.x = sw; s.legs[1].rotation.x = -sw;
-  s.arms.rotation.x = Math.max(-1.2, Math.min(1.2, pitch)) + recoil * 0.12;
-  s.arms.position.z = recoil * 0.05;
-  // upper body: run bob, slight lean into movement, idle breathing
-  s.torso.rotation.x = -0.12 * k * (onGround ? 1 : 0.3);
-  s.torso.rotation.z = Math.sin(t * 4.5) * 0.04 * k;
-  s.head.rotation.x = -s.torso.rotation.x * 0.6 + Math.sin(t * 1.7) * 0.02;
-  const c = crouched ? 1 : 0;
-  const hy = s.hipY || 0.9;
+  const slide = sliding ?? (crouched && hsp > 5.5);
+  const air = !onGround && !slide;
+  // blends (0..1), eased so poses flow into each other
+  s.kRun = damp(s.kRun || 0, onGround && !slide ? Math.min(1, hsp / 7) : 0, 10, dt);
+  s.kAir = damp(s.kAir || 0, air ? 1 : 0, 12, dt);
+  s.kSlide = damp(s.kSlide || 0, slide ? 1 : 0, 14, dt);
+  s.kCrouch = damp(s.kCrouch || 0, crouched && !slide ? 1 : 0, 14, dt);
+  s.kUp = damp(s.kUp || 0, Math.max(-1, Math.min(1, s.vy / 6)), 10, dt); // +1 rising fast, -1 falling fast
+  if (s.wasAir && onGround && (s.fallV || 0) < -5) s.land = Math.min(1, -(s.fallV) / 14);
+  s.wasAir = !onGround; if (!onGround) s.fallV = s.vy;
+  s.land = Math.max(0, (s.land || 0) - dt * 5);
+  s.shotK = Math.max(recoil, Math.max(0, (s.shotK || 0) - dt * 9));
+  // stride: one full cycle per ~1.7 m of ground covered
+  s.ph = ((s.ph || 0) + (onGround && !slide ? Math.max(hsp, 0.6 * s.kRun) * dt * (Math.PI * 2 / 1.7) : 0)) % (Math.PI * 200);
+  const run = s.kRun, A = s.kAir, S = s.kSlide, C = s.kCrouch;
+  const sw = Math.sin(s.ph) * (0.35 + 0.5 * run) * run;      // leg swing angle
+  const fx = Math.abs(fwd) > 0.3 ? Math.sign(fwd) * Math.max(Math.abs(fwd), 0.6) : fwd; // forward/back part of the stride
+  // legs: run swing, then the air and slide poses on top
+  const up = Math.max(0, s.kUp), down = Math.max(0, -s.kUp);
+  const airL0 = 0.95 * up + 0.35 * down + 0.25, airL1 = -0.35 * up + 0.05 * down - 0.1; // tuck going up, reach coming down
+  let l0 = sw * fx, l1 = -sw * fx;
+  l0 = l0 * (1 - A) + airL0 * A; l1 = l1 * (1 - A) + airL1 * A;
+  l0 = l0 * (1 - S) + 1.42 * S; l1 = l1 * (1 - S) + 1.12 * S; // (R6 legs have no knees: the back leg splays out instead of bending)
+  s.legs[0].rotation.x = l0; s.legs[1].rotation.x = l1;
+  const strafe = sw * side * 0.55 * (1 - A) * (1 - S);
+  s.legs[0].rotation.z = strafe - 0.1 * A; s.legs[1].rotation.z = -strafe + 0.1 * A + 0.5 * S;
+
   // crouch = kneel: hips drop so the back leg reaches the floor, the front thigh comes up
+  const hy = s.hipY || 0.9;
   const drop = hy - 0.48, kneel = Math.acos(Math.min(1, 0.48 / hy));
-  s.group.children[0].position.y = hy - drop * c; // hips
-  s.torso.position.y = hy - drop * c + Math.abs(Math.cos(t * 9)) * 0.03 * k + Math.sin(t * 2) * 0.006;
-  s.legs[0].rotation.x += 1.15 * c; s.legs[1].rotation.x += -kneel * c;
+  s.legs[0].rotation.x += 1.15 * C * (1 - run * 0.6); s.legs[1].rotation.x += -kneel * C * (1 - run * 0.6);
+  const bob = Math.abs(Math.cos(s.ph)) * 0.05 * run;
+  const hipY = hy - drop * C - (hy - 0.27) * S - 0.13 * s.land + bob + Math.sin(now * 2) * 0.006 * (1 - run);
+  s.group.children[0].position.y = hipY; // hips
+  s.torso.position.y = hipY;
+
+  // chest: lean into the run (forward, or back when backpedalling), into strafes, back in a slide; a twist against the stride
+  const lean = -0.16 * run * fwd + 0.06 * A * s.kUp + 0.55 * S + 0.12 * s.land - 0.05 * s.shotK;
+  s.torso.rotation.x = lean;
+  s.torso.rotation.z = -0.07 * run * side + Math.sin(s.ph) * 0.03 * run;
+  s.torso.rotation.y = Math.cos(s.ph) * 0.1 * run * (1 - S);
+  s.head.rotation.x = -lean * 0.7 + Math.sin(now * 1.7) * 0.02;
+  // arms stay on aim whatever the chest does; a shot kicks them back and up
+  s.arms.rotation.x = Math.max(-1.2, Math.min(1.2, pitch)) - lean + s.shotK * 0.2 + Math.sin(s.ph * 2) * 0.03 * run;
+  s.arms.rotation.y = -s.torso.rotation.y;
+  s.arms.position.z = s.shotK * 0.07;
 }

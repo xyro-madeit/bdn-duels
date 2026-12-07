@@ -19,7 +19,7 @@ import { NavGraph } from './bots/nav.js';
 import { Match, MODES, breakFor } from './modes/match.js';
 import { icon } from './ui/icons.js';
 import { Killcam } from './game/killcam.js';
-import { buildSoldier, poseSoldier, setSoldierLook, setSoldierGun, TEAM_COLORS } from './game/soldier.js';
+import { buildSoldier, poseSoldier, setSoldierLook, setSoldierGun, soldierShot, TEAM_COLORS } from './game/soldier.js';
 import { initFinishers, updateFinishers, playFinisher, FINISHERS } from './fx/finishers.js';
 import { Hud } from './ui/hud.js';
 import { Chat } from './ui/chat.js';
@@ -28,6 +28,7 @@ import { sfx } from './audio/sfx.js';
 import { Mover, MOVE } from './physics/move.js';
 import { buildMap } from './world/build.js';
 import { CRATE_YARD } from './world/maps/crateyard.js';
+import { parkourLevel, PARKOUR_COUNT, levelName } from './world/maps/parkour.js';
 import { MAPS } from './world/maps/index.js';
 import { LEDGE_LAB } from './world/maps/ledgelab.js';
 import { FPSCamera } from './fps/camera.js';
@@ -134,7 +135,7 @@ let map = CRATE_YARD;
 let mapGroup = buildMap(scene, world, map);
 // Swap the arena: rebuild geometry + colliders, nav graph, sky and fog for the map's mood.
 function loadMap(id) {
-  const m = MAPS[id] || (id === 'ledgelab' ? LEDGE_LAB : null) || CRATE_YARD;
+  const m = (id && typeof id === 'object' ? id : null) || MAPS[id] || (id === 'ledgelab' ? LEDGE_LAB : null) || CRATE_YARD; // (a map object: parkour levels)
   if (m === map && mapGroup) return;
   scene.remove(mapGroup);
   mapGroup.traverse((o) => { if (o.geometry) o.geometry.dispose(); });
@@ -166,7 +167,16 @@ function navOpts(m) {
   const h = (m.size || 44) / 2 - 2.5;
   return { climb: m.navClimb, hints: m.navHints, bounds: m.bounds || (m.size ? { x0: -h, x1: h, z0: -h, z1: h } : undefined), minY: world.hazardY != null ? world.hazardY + 0.3 : undefined };
 }
+// ---- Parkour: progress is saved in this browser (the furthest level you've reached, where you are, best times)
+const PK_KEY = 'bdn_duels_parkour';
+function loadPk() {
+  try { const s = JSON.parse(localStorage.getItem(PK_KEY)); if (s && s.unlocked) return { unlocked: Math.min(PARKOUR_COUNT, s.unlocked), cur: s.cur || 1, best: s.best || {} }; } catch (e) {}
+  return { unlocked: 1, cur: 1, best: {} };
+}
+const pk = { save: loadPk(), lvl: null, ci: -1, t: 0, done: false, nextT: 0 };
+const savePk = () => { try { localStorage.setItem(PK_KEY, JSON.stringify(pk.save)); } catch (e) {} };
 function respawn() {
+  if (pk.lvl && map === pk.lvl) { pkRespawn(); return; }
   const s = (map.spawns || map.teamSpawns[0])[0]; // every map has team spawns; the range maps also list free spawns
   me.spawn(s.x, 0.01, s.z);
   input.yaw = s.yaw; input.pitch = 0;
@@ -186,9 +196,9 @@ const player = {
       { part: 'body', min: [p.x - 0.36, p.y, p.z - 0.24], max: [p.x + 0.36, p.y + h - 0.36, p.z + 0.24] },
     ];
   },
-  damage(n) {
+  damage(n, w) {
     if (!this.alive || godMode) return false;
-    if (ws.buffs.deflect > 0) { sfx.deflect(); hud.toast('DEFLECTED'); return false; }
+    if (ws.buffs.deflect > 0 && !(w && w.pierceDeflect)) { sfx.deflect(); hud.toast('DEFLECTED'); return false; } // (thrown daggers slip past a deflect)
     this.hp -= n;
     if (this.hp <= 0) { this.hp = 0; this.alive = false; this.deaths++; return true; }
     return false;
@@ -355,6 +365,55 @@ const killcam = new Killcam();
 let spectate = null;       // ally actor we're watching after death
 let matchTime = 0;
 const isRange = () => !match || match.mode.range;
+const inParkour = () => !!(match && match.mode.parkour && pk.lvl && map === pk.lvl);
+// load parkour level n: its room, its weapons, you on the start platform
+function pkLoad(n) {
+  n = Math.max(1, Math.min(n, pk.save.unlocked, PARKOUR_COUNT));
+  const L = parkourLevel(n);
+  pk.lvl = L; pk.ci = -1; pk.t = 0; pk.done = false; pk.nextT = 0;
+  pk.save.cur = n; savePk();
+  loadMap(L);
+  ws.setLoadout(L.loadout); if (L.hold) ws.switchTo(L.hold, true);
+  pkRespawn();
+  hud.big(`LEVEL ${n}`, levelName(n).toUpperCase());
+  pkHud();
+}
+function pkRespawn() {
+  const L = pk.lvl, s = pk.ci >= 0 ? L.checks[pk.ci] : L.spawn;
+  me.spawn(s.x, s.y + 0.01, s.z); me.vel.set(0, 0, 0);
+  input.yaw = s.yaw || 0; input.pitch = 0;
+  if (L.hold != null && ws.cur !== L.hold && !pk.done) ws.switchTo(L.hold, true); // back to the level's tool
+}
+function pkHud() {
+  const el = document.getElementById('pkHud'); if (!el) return;
+  const L = pk.lvl, on = !!(L && match && match.mode.parkour);
+  el.classList.toggle('on', on); if (!on) return;
+  el.querySelector('b').textContent = `${L.level}. ${levelName(L.level)}`;
+  el.querySelector('small').textContent = `LEVEL ${L.level} / ${PARKOUR_COUNT} · ${fmtTime(pk.t)}${pk.ci >= 0 ? ` · CHECKPOINT ${pk.ci + 1}` : ''}`;
+  el.querySelector('i').textContent = L.tip;
+}
+// each step: checkpoints, the finish pad, and the hop to the next level
+function pkStep(dt) {
+  const L = pk.lvl, p = me.pos;
+  if (pk.done) {
+    pk.nextT -= dt;
+    if (pk.nextT <= 0 && L.level < PARKOUR_COUNT) pkLoad(L.level + 1);
+    return;
+  }
+  pk.t += dt;
+  const on = (c) => me.onGround && Math.hypot(p.x - c.x, p.z - c.z) < c.r && Math.abs(p.y - c.y) < 0.6;
+  for (let i = pk.ci + 1; i < L.checks.length; i++) if (on(L.checks[i])) { pk.ci = i; hud.toast('CHECKPOINT'); sfx.pad(); }
+  if (on(L.goal)) {
+    pk.done = true; pk.nextT = 2.4;
+    const n = L.level, first = !pk.save.best[n], best = !pk.save.best[n] || pk.t < pk.save.best[n];
+    if (best) pk.save.best[n] = +pk.t.toFixed(2);
+    pk.save.unlocked = Math.min(PARKOUR_COUNT, Math.max(pk.save.unlocked, n + 1));
+    pk.save.cur = Math.min(PARKOUR_COUNT, n + 1); savePk();
+    hud.big(n === PARKOUR_COUNT ? 'ALL LEVELS CLEARED' : `LEVEL ${n} COMPLETE`, `${fmtTime(pk.t)}${best && !first ? ' · NEW BEST' : ''}`);
+    sfx.roundWin();
+  }
+  if ((pk.hudT = (pk.hudT || 0) - dt) <= 0) { pk.hudT = 0.1; pkHud(); }
+}
 // Everything `attacker` can damage: enemy actors (+ dummies in the range)
 function targetsFor(attacker = player) {
   const out = [];
@@ -401,7 +460,7 @@ function dealDamage(dm, dmg, head, point, quiet, attacker = player, weapon = ws.
   // Frozen solid: the ice soaks half of every hit. Online the shooter's side already halved it, so don't halve it again here.
   if (isFrozen(dm) && !(dm === player && attacker && attacker.isRemote)) dmg *= 0.5;
   if (dm.isRemote && attacker === player) { if (weapon && weapon.light) { lightHit.dmg += dmg; lightHit.w = weapon.id; } else nsend('hit', { dmg, head, w: weapon && weapon.id }); }
-  const killed = dm.damage(dmg);
+  const killed = dm.damage(dmg, weapon);
   if (dm === player && dmg > 0) ws.cancelChannel();
   if (dm !== player && dmg > 0 && dm.model) hitFlash(dm.model, head ? 1 : 0.85); // red flash + jitter on whoever you hit
   if (dm.alert) dm.alert(attacker);
@@ -921,7 +980,7 @@ function statsOf(w) {
 }
 const lockTag = (id) => (progress.has(id) ? '' : `<span class="lock">${icon('lock', { size: 12, stroke: 2.5 })} LV ${progress.levelFor(id)}</span>`);
 function renderModes() {
-  $('lmodes').innerHTML = Object.values(MODES).map((m) => `<button class="mcard ${settings.mode === m.id ? 'on' : ''}" data-m="${m.id}"><b>${m.name}</b><small>${m.desc}</small>${m.online ? '<span class="tag">ONLINE</span>' : m.range ? '<span class="tag">FREE PLAY</span>' : m.teams && m.teams.length === 3 ? '<span class="tag">NEW</span>' : ''}</button>`).join('');
+  $('lmodes').innerHTML = Object.values(MODES).map((m) => `<button class="mcard ${settings.mode === m.id ? 'on' : ''}" data-m="${m.id}"><b>${m.name}</b><small>${m.desc}</small>${m.online ? '<span class="tag">ONLINE</span>' : m.parkour ? '<span class="tag">NEW</span>' : m.range ? '<span class="tag">FREE PLAY</span>' : m.teams && m.teams.length === 3 ? '<span class="tag">NEW</span>' : ''}</button>`).join('');
   $('ldiff').innerHTML = ['easy', 'normal', 'hard'].map((d) => `<button class="${settings.diff === d ? 'on' : ''}" data-d="${d}">${d}</button>`).join('');
   $('lmodes').querySelectorAll('button').forEach((b) => b.onclick = () => { settings.mode = b.dataset.m; applySettings(); sfx.ui(); renderModes(); });
   $('ldiff').querySelectorAll('button').forEach((b) => b.onclick = () => { settings.diff = b.dataset.d; applySettings(); sfx.ui(); renderModes(); });
@@ -931,8 +990,19 @@ function renderModes() {
   $('ldiffBox').style.visibility = rng || onl ? 'hidden' : 'visible';
   // 1v1s don't pick a map here: both players vote on it once they're in. Bigger bot modes use the slider.
   $('mapBlock').classList.toggle('off', !!rng || !!onl || settings.mode === 'duel');
+  $('pkBlock').classList.toggle('off', !MODES[settings.mode].parkour);
+  if (MODES[settings.mode].parkour) renderPk();
   layoutMaps();
 }
+// the parkour level picker: every level you've reached, the next one to beat highlighted
+function renderPk() {
+  const S = pk.save, cur = Math.min(S.cur, S.unlocked);
+  $('pkGrid').innerHTML = Array.from({ length: PARKOUR_COUNT }, (_, i) => { const n = i + 1; return `<button data-n="${n}" class="${S.best[n] ? 'done' : ''} ${n === cur ? 'cur' : ''}" ${n > S.unlocked ? 'disabled' : ''} title="${n <= S.unlocked ? levelName(n) : 'Locked'}">${n}</button>`; }).join('');
+  const cleared = Object.keys(S.best).length;
+  $('pkInfo').textContent = `Level ${cur}: ${levelName(cur)} · ${cleared} / ${PARKOUR_COUNT} cleared${S.best[cur] ? ' · best ' + fmtTime(S.best[cur]) : ''}`;
+  $('pkGrid').querySelectorAll('button').forEach((b) => b.onclick = () => { S.cur = +b.dataset.n; savePk(); sfx.ui(); renderPk(); });
+}
+const fmtTime = (t) => `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, '0')}`;
 const mapShot = (id) => `${import.meta.env.BASE_URL}maps/${id}-shot.webp`;
 
 // ---- map slider: an endless carousel. The picked map sits in the middle on a 1:1 preview (45 degree view), the
@@ -1017,7 +1087,7 @@ function renderLobby() {
   $('lgrid').querySelectorAll('.wcard').forEach((b) => {
     b.onclick = () => { if (!progress.has('w:' + b.dataset.id)) { sfx.dry(); return; }
       if (loadoutLocked()) { sfx.dry(); hud.toast('LOADOUT LOCKED DURING A MATCH'); return; } // swapping mid-match would refill ammo (molotov spam)
-      loadout[pickSlot] = b.dataset.id; try { localStorage.setItem(LOADOUT_KEY, JSON.stringify(loadout)); } catch (e) {} ws.setLoadout(loadout); sfx.ui(); renderLobby(); };
+      loadout[pickSlot] = b.dataset.id; try { localStorage.setItem(LOADOUT_KEY, JSON.stringify(loadout)); } catch (e) {} if (!inParkour()) ws.setLoadout(loadout); sfx.ui(); renderLobby(); };
     b.onmouseenter = () => { hoverId = b.dataset.id; renderDetail(hoverId); };
     b.onmouseleave = () => { hoverId = null; renderDetail(loadout[pickSlot]); };
   });
@@ -1066,7 +1136,7 @@ function renderLocker() {
 }
 // sandbox switch for testing everything without grinding
 $('sUnlock').checked = progress.unlockAll;
-$('sUnlock').onchange = () => { progress.unlockAll = $('sUnlock').checked; progress.save(); loadout = savedLoadout(); if (!loadoutLocked()) ws.setLoadout(loadout); renderLobby(); renderLocker(); };
+$('sUnlock').onchange = () => { progress.unlockAll = $('sUnlock').checked; progress.save(); loadout = savedLoadout(); if (!loadoutLocked() && !inParkour()) ws.setLoadout(loadout); renderLobby(); renderLocker(); };
 renderLevel();
 applyCosmetics();
 renderLobby();
@@ -1075,7 +1145,7 @@ renderModes();
 // ---------- matches (offline, vs bots)
 
 function botShoot(bot, dirs) {
-  const def = bot.def, o = bot.eye(); bot.firedT = matchTime;
+  const def = bot.def, o = bot.eye(); bot.firedT = matchTime; if (bot.soldier) soldierShot(bot.soldier);
   const f = new THREE.Vector3(-Math.sin(bot.yaw), 0, -Math.cos(bot.yaw)), r = new THREE.Vector3(Math.cos(bot.yaw), 0, -Math.sin(bot.yaw));
   const muzzle = o.clone().addScaledVector(f, 0.7).addScaledVector(r, 0.18).add(new THREE.Vector3(0, -0.2, 0));
   const agg = new Map();
@@ -1146,9 +1216,10 @@ function startMatch(modeId, { defer = false } = {}) {
   ws.cdCap = range ? 1 : Infinity; // Practice Range: every ability and utility is ready again within 1 s
   godMode = range; // Practice Range: you can't die
   // the range always uses Crate Yard (that's where the mannequins live); matches use the picked map
-  const ids = Object.keys(MAPS);
-  loadMap(range ? 'crateyard' : settings.map === 'random' ? ids[Math.floor(Math.random() * ids.length)] : settings.map);
-  for (const d of dummies) { d.model.visible = range; d.alive = range; d.hp = d.maxHp; d.bar.draw(1); }
+  const ids = Object.keys(MAPS), pkMode = !!MODES[modeId].parkour;
+  loadMap(pkMode ? parkourLevel(Math.min(pk.save.cur, pk.save.unlocked)) : range ? 'crateyard' : settings.map === 'random' ? ids[Math.floor(Math.random() * ids.length)] : settings.map);
+  for (const d of dummies) { d.model.visible = range && !pkMode; d.alive = range && !pkMode; d.hp = d.maxHp; d.bar.draw(1); }
+  if (!pkMode) { pk.lvl = null; pkHud(); }
   match = new Match(modeId, {
     map, player,
     makeBot: (team, colorIdx) => { const b = new Bot(scene, world, team, { colorIdx }); bots.push(b); return b; },
@@ -1156,7 +1227,8 @@ function startMatch(modeId, { defer = false } = {}) {
     emit: onMatchEvent, hold: roundHold,
   });
   player.side = undefined;
-  if (range) { player.alive = true; player.hp = player.maxHp; respawn(); ws.setLoadout(loadout); } else if (!defer) match.startRound();
+  if (pkMode) { player.alive = true; player.hp = player.maxHp; pkLoad(pk.save.cur); }
+  else if (range) { player.alive = true; player.hp = player.maxHp; respawn(); ws.setLoadout(loadout); } else if (!defer) match.startRound();
   matchTime = 0;
   hud.feedClear();
 }
@@ -1196,7 +1268,7 @@ function showResults(won, note = '') {
   const startLevel = progress.level;
   const ups = progress.add(total);
   renderLevel();
-  const unlockHtml = ups.map((u) => { const r = rewardInfo(u.reward); const nm = r.kind === 'w' ? WEAPONS[r.key].name : r.kind === 'fin' ? FINISHERS[r.key].name : r.name; return `<div class="unl"><b>LEVEL ${u.level}</b><span>Unlocked ${nm}</span></div>`; }).join('');
+  const unlockHtml = ups.map((u) => { if (!u.reward) return `<div class="unl"><b>LEVEL ${u.level}</b><span>Level up</span></div>`; const r = rewardInfo(u.reward); const nm = r.kind === 'w' ? WEAPONS[r.key].name : r.kind === 'fin' ? FINISHERS[r.key].name : r.name; return `<div class="unl"><b>LEVEL ${u.level}</b><span>Unlocked ${nm}</span></div>`; }).join('');
   if (ups.length) { setTimeout(() => sfx.levelUp(), 400); loadout = savedLoadout(); renderLobby(); }
   const rows = [...match.actors].sort((a, b) => (b.kills || 0) - (a.kills || 0));
   $('results').innerHTML = `<div class="rcard panel"><div class="rt ${won ? 'win' : 'lose'}">${won ? 'VICTORY' : 'DEFEAT'}</div><div class="rs">${match.mode.name}${match.mode.ffa ? '' : ' · ' + scoreLine()}${note ? ' · ' + note : ''}</div>
@@ -1426,7 +1498,7 @@ function onNetMsg(k, d) {
     case 's': r.push(d); break;
     case 'shot': {
       const def = WEAPONS[d.w]; if (!def) break;
-      r.firedT = matchTime;
+      r.firedT = matchTime; if (r.soldier) soldierShot(r.soldier);
       const o = V(d.o), m = r.alive ? r.muzzle() : o;
       d.d.forEach((a, i) => {
         const dir = V(a), w = world.raycast(d.o, a, def.range || 120);
@@ -1462,7 +1534,7 @@ function onNetMsg(k, d) {
       onKilled(r, mine ? player : null, WEAPONS[d.w] || null, !!d.head);
       break;
     }
-    case 'proj': { const def = WEAPONS[d.w]; if (def) proj.shoot(def, V(d.o), V(d.d), { ...(d.x.proj ? { proj: d.x.proj } : {}), spin: d.x.spin, axe: d.x.axe || undefined, boom: d.x.boom || undefined, ghost: true }); break; }
+    case 'proj': { const def = WEAPONS[d.w]; if (def && r.soldier) soldierShot(r.soldier); if (def) proj.shoot(def, V(d.o), V(d.d), { ...(d.x.proj ? { proj: d.x.proj } : {}), spin: d.x.spin, axe: d.x.axe || undefined, boom: d.x.boom || undefined, ghost: true }); break; }
     case 'nade': { const def = WEAPONS[d.w]; if (def) proj.throw(def, V(d.o), V(d.v), d.f, { ghost: true, owner: r }); break; }
     case 'fx': proj.explosion(V(d.p), d.c, d.s); break;
     case 'shield': addShield(d.min, d.max, d.dur); break;
@@ -1809,6 +1881,7 @@ const LOOP = {
     if (me.onGround && !me.sliding && me.hSpeed > 2.2) { stepT -= dt * me.hSpeed; if (stepT <= 0) { stepT = 2.6; sfx.step(me.crouched); } } else stepT = 0.4;
     fcam.onEvents(me.events);
     for (const e of me.events) { if (e.type === 'land') sfx.land(e.v); if (e.type === 'slide') sfx.slide(); if (e.type === 'ledge') onLedgeSnap(e.v); }
+    if (inParkour()) pkStep(dt);
     if (!floaty && me.events.some((e) => e.type === 'fell')) { if (isRange()) respawn(); else { player.hp = 0; player.alive = false; player.deaths++; onKilled(player, null, null, false); } }
     // scythe dash: damages everything it passes through, once each
     if (dashHits) {

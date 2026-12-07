@@ -274,7 +274,7 @@ function stains(g, s, n) { for (let i = 0; i < n; i++) { const x = Math.random()
 
 function surfaceMaterial(kind) {
   if (CACHE[kind]) return CACHE[kind].clone();
-  let map, rough = 0.85, metal = 0;
+  let map, bump = null, rough = 0.85, metal = 0;
   const toon = toonOf(kind);
   if (toon) {
     rough = toon.rough;
@@ -320,6 +320,7 @@ function surfaceMaterial(kind) {
   } else if (kind.startsWith('img:')) { // a picture from public/textures (map.texTile = metres per repeat)
     rough = 0.6;
     map = imageTexture(kind.slice(4));
+    bump = map; // the same picture as relief, so the studs still show on dark parts (colour alone only darkens them)
   } else if (kind === 'soft') { // inflatable vinyl: plain and shiny
     rough = 0.3;
     map = canvasTex(64, (g, s) => { g.fillStyle = '#ffffff'; g.fillRect(0, 0, s, s); });
@@ -357,6 +358,6 @@ function surfaceMaterial(kind) {
     rough = 0.45; metal = 0.8;
     map = canvasTex(256, (g, s) => { g.fillStyle = '#c4c6ca'; g.fillRect(0, 0, s, s); for (let i = 0; i < 300; i++) { g.fillStyle = `rgba(255,255,255,${Math.random() * 0.05})`; g.fillRect(0, Math.random() * s, s, 1); } noise(g, s, 1500, 0.07); stains(g, s, 6); });
   }
-  CACHE[kind] = new THREE.MeshStandardMaterial({ map, vertexColors: kind !== 'floor' && kind !== 'gridfloor', roughness: rough, metalness: metal });
+  CACHE[kind] = new THREE.MeshStandardMaterial({ map, vertexColors: kind !== 'floor' && kind !== 'gridfloor', roughness: rough, metalness: metal, ...(bump ? { bumpMap: bump, bumpScale: 2 } : {}) });
   return CACHE[kind].clone();
 }

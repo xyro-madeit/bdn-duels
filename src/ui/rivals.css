@@ -312,3 +312,18 @@ body.flow #hud { visibility: hidden; }
 .mv-result small { font: 500 12px Inter, sans-serif; color: #ffb347; }
 #vote .pk-leave { position: absolute; left: 18px; top: 16px; }
 @media (max-width: 560px) { .mv-grid { grid-template-columns: repeat(2, 1fr); gap: 9px; } }
+
+/* Parkour: level label (top left) and the level picker in the lobby */
+#pkHud { position: absolute; left: 50%; top: 16px; transform: translateX(-50%); display: none; flex-direction: column; align-items: center; text-align: center; gap: 2px; max-width: 520px; pointer-events: none; text-shadow: 0 2px 8px rgba(0,0,0,.7); }
+#pkHud.on { display: flex; }
+#pkHud b { font: 900 italic 26px/1 var(--display); letter-spacing: 0.04em; color: #fff; }
+#pkHud small { font: 800 13px Inter, sans-serif; letter-spacing: 0.08em; color: #5dff9a; }
+#pkHud i { font: 500 13px/1.35 Inter, sans-serif; font-style: normal; color: #dfe6f3; }
+.pkblock.off { display: none; }
+.pkgrid { display: grid; grid-template-columns: repeat(10, 1fr); gap: 6px; width: 100%; max-width: 540px; margin: 0 auto; }
+.pkgrid button { aspect-ratio: 1; border-radius: 10px; border: 2px solid rgba(255,255,255,.1); background: linear-gradient(180deg, rgba(34,40,62,.88), rgba(18,22,38,.9)); color: #fff; font: 900 italic 17px var(--display); cursor: pointer; position: relative; }
+.pkgrid button:hover:not(:disabled) { border-color: rgba(255,255,255,.35); transform: translateY(-1px); }
+.pkgrid button.done { border-color: rgba(93,255,154,.55); color: #5dff9a; }
+.pkgrid button.cur { border-color: #ff6a2b; box-shadow: 0 0 0 1px #ff6a2b, 0 0 18px rgba(255,100,40,.3); }
+.pkgrid button:disabled { opacity: .35; cursor: default; }
+.pkinfo { margin-top: 8px; text-align: center; font: 500 12px Inter, sans-serif; color: #9aa6bf; }

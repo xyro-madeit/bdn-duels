@@ -55,6 +55,31 @@ function irons(g, y, zRear, zFront) {
   part(g, 0.007, 0.014, 0.01, P.mag, 0, y, zFront, 0, { outline: false });
 }
 
+
+// One throwing dagger (our design): a leaf-shaped blade, dark in the middle with bright steel bevels, and a flat black
+// grip with four cut-outs. Grip at the origin, blade toward -z, the flat of the blade facing up (+y).
+const DAGGER_GEO = {};
+function leaf(len, half, depth) {
+  const k = [len, half, depth].join();
+  if (DAGGER_GEO[k]) return DAGGER_GEO[k];
+  const sh = new THREE.Shape();
+  sh.moveTo(-half * 0.62, 0); sh.lineTo(-half, len * 0.55); sh.lineTo(0, len); sh.lineTo(half, len * 0.55); sh.lineTo(half * 0.62, 0); sh.closePath();
+  const g = new THREE.ExtrudeGeometry(sh, { depth, bevelEnabled: true, bevelThickness: depth * 0.5, bevelSize: Math.min(half * 0.18, 0.004), bevelSegments: 1 });
+  g.translate(0, 0, -depth / 2); g.rotateX(-Math.PI / 2); // length along -z, thickness along y
+  return (DAGGER_GEO[k] = g);
+}
+export function buildDagger(parent) {
+  const d = new THREE.Group(); parent.add(d);
+  const edge = new THREE.Mesh(leaf(0.24, 0.03, 0.004), mat(P.steel, { metalness: 0.85, roughness: 0.2 })); edge.position.z = -0.012; edge.userData.hex = P.steel;
+  const core = new THREE.Mesh(leaf(0.205, 0.02, 0.009), mat(0x1c1f26, { metalness: 0.55, roughness: 0.35 })); core.position.z = -0.014; core.userData.hex = P.purple;
+  edge.castShadow = core.castShadow = true; d.add(edge, core);
+  part(d, 0.052, 0.018, 0.016, P.dark, 0, 0, -0.006);                    // collar
+  part(d, 0.009, 0.014, 0.13, P.dark, -0.0155, 0, 0.06);                 // grip: two rails...
+  part(d, 0.009, 0.014, 0.13, P.dark, 0.0155, 0, 0.06);
+  for (let i = 0; i < 5; i++) part(d, 0.04, 0.014, 0.011, P.dark, 0, 0, 0.0045 + i * 0.0275); // ...and bars, leaving four holes
+  return d;
+}
+
 const BUILDERS = {
   striker(g, o) {
     part(g, 0.075, 0.1, 0.4, P.body, 0, 0.02, -0.14);
@@ -143,6 +168,15 @@ const BUILDERS = {
       part(p, 0.04, 0.1, 0.05, P.dark, x, -0.06 + y, 0.03 + z, 0.25);
     }
     o.muzzle.set(0, 0.03, -0.17); o.left = [V(-0.26, -0.055, 0.03), V(-0.4, -0.2, 0.3)]; // akimbo: left hand holds the second pistol
+  },
+  // Daggers: one in each hand (the left one in its own group, like the Energy Pistols), thrown right then left
+  daggers(g, o) {
+    const r = new THREE.Group(); r.name = 'right_blade'; g.add(r); o.rightBlade = r;
+    buildDagger(r).rotation.set(0.55, 0, -0.12);
+    const lg = new THREE.Group(); lg.name = 'left_gun'; lg.position.set(-0.34, -0.035, 0.03); g.add(lg); o.leftGun = lg;
+    buildDagger(lg).rotation.set(0.55, 0, 0.2);
+    o.muzzle.set(0, 0.13, -0.2); o.left = [V(-0.34, -0.08, 0.05), V(-0.5, -0.22, 0.3)];
+    o.right = [V(0.002, -0.045, 0.05), V(0.13, -0.2, 0.3)];
   },
   trowel(g, o) {
     part(g, 0.04, 0.16, 0.04, 0xb5642e, 0, 0, 0);
@@ -410,6 +444,7 @@ export function buildGun(def, cos = null) {
   const out = { group: g, mag: null, muzzle: new THREE.Vector3(), right: [V(0.005, -0.055, 0.03), V(0.12, -0.2, 0.3)], left: null };
   const mid = def.model || def.id; // a weapon can show another weapon's model (the Gunblade's sword form uses the rifle)
   (BUILDERS[mid] || BUILDERS.striker)(g, out);
+  out.rightBlade = out.rightBlade || null;
   // Blender model available? Swap the visuals, keep the procedural anchors as fallbacks.
   const glb = cloneModel(mid);
   if (glb) {
@@ -485,6 +520,7 @@ export function buildProjectile(kind) {
     const core = new THREE.Mesh(new THREE.ConeGeometry(0.035, 0.25, 6), new THREE.MeshBasicMaterial({ color: 0xfff1c4 })); core.rotation.x = Math.PI / 2; core.position.z = 0.4; g.add(core);
   }
   else if (kind === 'frost') { part(g, 0.16, 0.16, 0.16, 0xbff0ff, 0, 0, 0, 0, { mat: { emissive: 0x5ec8ff, emissiveIntensity: 2.2 } }); part(g, 0.1, 0.1, 0.24, 0x9fe0ff, 0, 0, 0.14, 0, { outline: false, mat: { emissive: 0x5ec8ff, emissiveIntensity: 1.5 } }); }
+  else if (kind === 'dagger') { buildDagger(g).rotation.y = Math.PI; g.scale.setScalar(1.6); } // flies tip first (+z faces the way it moves)
   else if (kind === 'flare') { part(g, 0.08, 0.08, 0.08, 0xffe066, 0, 0, 0, 0, { mat: { emissive: 0xff7a1a, emissiveIntensity: 3 } }); }
   else { const b = BUILDERS[kind]; if (b) b(g, { muzzle: new THREE.Vector3() }); g.scale.setScalar(1.6); }
   return g;

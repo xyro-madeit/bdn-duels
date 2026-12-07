@@ -1,9 +1,10 @@
-// Level-up track: XP from matches, 50 levels, one unlock at every level from 2 to 50.
+// Level-up track: XP from matches. Levels never cap; there's an unlock at every level from 2 to 50, and past 50 you
+// keep levelling for the number.
 // Saved in this browser (localStorage). Online matches will feed the same award() calls.
 const KEY = 'bdn_duels_progress';
 
 export const XP_RULES = { kill: 100, headshot: 25, roundWin: 150, matchWin: 500, matchPlayed: 150 };
-export const MAX_LEVEL = 50;
+export const MAX_LEVEL = Infinity; // (no cap: the UI's MAX label never shows)
 export const xpToNext = (level) => 500 + 75 * (level - 1);
 
 // What you start with
@@ -21,7 +22,7 @@ export const UNLOCKS = {
 };
 // Second reward on some levels (newer items)
 // Bat, Karambit, Butterfly Knife, Rapier and the Sword (future Katana skin) are hidden skins now (kept in defs.js), so they no longer unlock as weapons.
-export const BONUS = { 4: 'w:molotov', 10: 'w:medkit', 14: 'w:gunblade', 18: 'w:energy', 28: 'w:warhorn', 36: 'w:permafrost' };
+export const BONUS = { 4: 'w:molotov', 6: 'w:daggers', 10: 'w:medkit', 14: 'w:gunblade', 18: 'w:energy', 28: 'w:warhorn', 36: 'w:permafrost' };
 export const LEVEL_OF = Object.fromEntries([...Object.entries(UNLOCKS), ...Object.entries(BONUS)].map(([l, id]) => [id, +l]));
 
 export class Progress {
@@ -40,15 +41,13 @@ export class Progress {
   add(amount) {
     const ups = [];
     this.total += amount;
-    if (this.level >= MAX_LEVEL) { this.save(); return ups; }
     this.xp += amount;
-    while (this.level < MAX_LEVEL && this.xp >= xpToNext(this.level)) {
+    while (this.xp >= xpToNext(this.level)) {
       this.xp -= xpToNext(this.level);
       this.level++;
-      ups.push({ level: this.level, reward: UNLOCKS[this.level] });
+      ups.push({ level: this.level, reward: UNLOCKS[this.level] }); // (past 50: no reward, just the level)
       if (BONUS[this.level]) ups.push({ level: this.level, reward: BONUS[this.level] });
     }
-    if (this.level >= MAX_LEVEL) this.xp = 0;
     this.save();
     return ups;
   }

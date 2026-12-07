@@ -232,7 +232,7 @@ export class WeaponSystem {
       let want = false;
       if (d.kind === 'auto') want = c.fireHeld;
       else if (d.kind === 'spin') want = c.fireHeld && this.spinT >= d.spinUp;
-      else if (d.kind === 'burst') { if (this.burstLeft === 0 && this.semiBuf > 0 && this.cd <= 1e-4) this.burstLeft = Math.min(d.burst, s.mag); want = this.burstLeft > 0; }
+      else if (d.kind === 'burst' || d.burst && d.kind === 'proj') { if (this.burstLeft === 0 && this.semiBuf > 0 && this.cd <= 1e-4) this.burstLeft = Math.min(d.burst, s.mag); want = this.burstLeft > 0; }
       else want = this.semiBuf > 0;
       if (want && d.openLock && this.openLock > 0) { // opening lockout: no shot yet (a click tells you so)
         if (c.firePressed) this.hooks.onDry && this.hooks.onDry(d);
@@ -276,7 +276,7 @@ export class WeaponSystem {
     this.sinceShot = 0;
     this.semiBuf = 0;
     const rateMul = this.buffs.overclock > 0 ? 1 / 1.35 : 1;
-    if (d.kind === 'burst') {
+    if (d.kind === 'burst' || d.burst && d.kind === 'proj') { // (the Daggers throw a 2-blade burst)
       this.burstLeft--;
       this.cd += (this.burstLeft > 0 && s.mag > 0 ? d.rate : d.burstDelay) * rateMul;
       if (s.mag === 0) this.burstLeft = 0;

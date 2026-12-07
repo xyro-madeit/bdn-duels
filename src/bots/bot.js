@@ -248,7 +248,7 @@ export class Bot {
     if (m.onGround) this.lastGround = m.pos.clone();
     if (!ctx.floaty && m.events.some((e) => e.type === 'fell')) { this.hp = 0; this.alive = false; this.deaths++; ctx.onFell && ctx.onFell(this); }
 
-    poseSoldier(this.soldier, { pos: m.pos, yaw: this.yaw, pitch: this.pitch, speed: m.hSpeed, crouched: m.crouched, t: this.t, onGround: m.onGround });
+    poseSoldier(this.soldier, { pos: m.pos, yaw: this.yaw, pitch: this.pitch, speed: m.hSpeed, crouched: m.crouched, t: this.t, onGround: m.onGround, sliding: m.sliding });
   }
 
   fire(ctx, D) {
