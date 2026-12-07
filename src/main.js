@@ -140,6 +140,7 @@ function loadMap(id) {
   mapGroup.traverse((o) => { if (o.geometry) o.geometry.dispose(); });
   map = m;
   bricks.clear(); // (before the colliders are rebuilt)
+  MOVE.mapJump = map.jump || 1;
   mapGroup = buildMap(scene, world, map);
   nav = new NavGraph(world, navOpts(map));
   botCtx.nav = nav;
@@ -163,7 +164,7 @@ let nav = new NavGraph(world);
 // bots' walkable grid: the map's own bounds (bigger maps) and nothing below its lava or water
 function navOpts(m) {
   const h = (m.size || 44) / 2 - 2.5;
-  return { hints: m.navHints, bounds: m.bounds || (m.size ? { x0: -h, x1: h, z0: -h, z1: h } : undefined), minY: world.hazardY != null ? world.hazardY + 0.3 : undefined };
+  return { climb: m.navClimb, hints: m.navHints, bounds: m.bounds || (m.size ? { x0: -h, x1: h, z0: -h, z1: h } : undefined), minY: world.hazardY != null ? world.hazardY + 0.3 : undefined };
 }
 function respawn() {
   const s = (map.spawns || map.teamSpawns[0])[0]; // every map has team spawns; the range maps also list free spawns
@@ -1108,7 +1109,7 @@ const botCtx = {
   get chasm() { return !!map.noGround; },
   safe: (x, y, z) => {
     if (!map.noGround) return true;
-    for (const b of world.boxes) if (x >= b.min[0] && x <= b.max[0] && z >= b.min[2] && z <= b.max[2] && b.max[1] <= y + 1.1 && b.max[1] >= y - 3) return true; // (a ledge a jump clears counts)
+    for (const b of world.boxes) if (x >= b.min[0] && x <= b.max[0] && z >= b.min[2] && z <= b.max[2] && b.max[1] <= y + 1.1 && b.max[1] >= y - (map.safeDrop || 3)) return true; // (a ledge a jump clears counts)
     return false;
   },
   enemies: (b) => match.enemiesOf(b),
@@ -1744,6 +1745,22 @@ function bouncePads() {
     for (const p of map.pads) if (Math.hypot(m.pos.x - p.x, m.pos.z - p.z) < p.r && Math.abs(m.pos.y - (p.y || 0)) < 0.35) { m.launch(p.vy || 16); if (m === me) sfx.pad(); }
   }
 }
+// Teleporters (map.teleports: [{ a: [x, y, z], b: [x, y, z], r }]): step on one pad and you're on the other. You stay on
+// the arrival pad until you step off it, so you don't bounce straight back.
+function teleporters() {
+  if (!map.teleports) return;
+  for (const m of [me, ...bots.map((b) => b.mover)]) {
+    let on = null;
+    for (const t of map.teleports) for (const [p, q] of [[t.a, t.b], [t.b, t.a]]) {
+      if (Math.hypot(m.pos.x - p[0], m.pos.z - p[2]) < (t.r || 0.6) && Math.abs(m.pos.y - p[1]) < 0.4) on = { p, q };
+    }
+    if (!on) { m.tpLock = null; continue; }
+    if (m.tpLock || !m.onGround) continue;
+    m.pos.set(on.q[0], on.q[1] + 0.01, on.q[2]); m.prevPos.copy(m.pos); m.vel.set(0, 0, 0);
+    m.tpLock = on.q;
+    if (m === me) sfx.pad();
+  }
+}
 
 // ---------- loop
 const LOOP = {
@@ -1774,7 +1791,7 @@ const LOOP = {
     botCtx.floaty = floaty; me.gravityScale = floaty ? 0 : 1;
     for (const b of bots) b.mover.gravityScale = floaty ? 0 : 1;
     for (const b of bots) b.update(dt, botCtx);
-    bouncePads();
+    bouncePads(); teleporters();
     if (net && net.started) netStep(dt);
     if (match && !match.mode.range) killcam.record(dt, matchTime, match.actors);
     if (player.burnT > 0) { player.burnT -= dt; player.burnTick += dt; if (player.burnTick >= 0.5) { player.burnTick -= 0.5; dealDamage(player, player.burnDps * 0.5, false, chest(player), true, player.burnBy || null); } }

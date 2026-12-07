@@ -12,6 +12,10 @@ export class Projectiles {
     this.list = [];
     this.pads = [];
     this.smokes = [];
+    // Glows (flying flares/rockets, fire pools) come from a fixed pool of point lights that never leave the scene:
+    // adding or removing a light makes three.js recompile every lit material, a big hitch on every shot.
+    this.lightPool = [];
+    for (let i = 0; i < 4; i++) { const l = new THREE.PointLight(0xffffff, 0, 1); l.userData.busy = false; scene.add(l); this.lightPool.push(l); }
     this.fx = [];
   }
 
@@ -22,10 +26,19 @@ export class Projectiles {
     const obj = buildProjectile(p.model);
     obj.position.copy(origin);
     this.scene.add(obj);
-    const glow = p.model === 'flare' ? new THREE.PointLight(0xff8a2a, 3, 8) : p.model === 'rocket' ? new THREE.PointLight(0xff8a2a, 5, 12) : p.model === 'frost' ? new THREE.PointLight(0x6fd0ff, 3, 9) : null;
-    if (glow) obj.add(glow);
-    this.list.push({ type: 'proj', def, obj, pos: origin.clone(), vel: dir.clone().multiplyScalar(p.speed), g: p.gravity, life: 4, ...extra, cfg: p });
+    const glow = p.model === 'flare' ? this.light(0xff8a2a, 3, 8) : p.model === 'rocket' ? this.light(0xff8a2a, 5, 12) : p.model === 'frost' ? this.light(0x6fd0ff, 3, 9) : null;
+    if (glow) glow.position.copy(origin);
+    this.list.push({ type: 'proj', def, obj, pos: origin.clone(), vel: dir.clone().multiplyScalar(p.speed), g: p.gravity, life: 4, ...extra, cfg: p, glow });
   }
+
+  // a free light from the pool (null when all are lit: that glow is skipped); free it with unlight()
+  light(color, intensity, distance) {
+    const l = this.lightPool.find((x) => !x.userData.busy);
+    if (!l) return null;
+    l.userData.busy = true; l.color.setHex(color); l.intensity = intensity; l.distance = distance;
+    return l;
+  }
+  unlight(l) { if (l) { l.userData.busy = false; l.intensity = 0; } }
 
   // Boomerang axe: a big flat-spinning blade that loops out ahead (curving to one side), turns at the far end or on
   // the first wall it meets, then sweeps back to the thrower. Hits each target once. The game supplies
@@ -82,7 +95,7 @@ export class Projectiles {
   update(dt) {
     for (let i = this.list.length - 1; i >= 0; i--) {
       const p = this.list[i];
-      if (p.type === 'proj' ? this.stepProj(p, dt) : p.type === 'boom' ? this.stepBoom(p, dt) : this.stepNade(p, dt)) { this.scene.remove(p.obj); this.list.splice(i, 1); }
+      if (p.type === 'proj' ? this.stepProj(p, dt) : p.type === 'boom' ? this.stepBoom(p, dt) : this.stepNade(p, dt)) { this.scene.remove(p.obj); this.unlight(p.glow); this.list.splice(i, 1); }
     }
     for (let i = this.pads.length - 1; i >= 0; i--) {
       const pad = this.pads[i]; pad.life -= dt; pad.cool = Math.max(0, pad.cool - dt);
@@ -99,8 +112,8 @@ export class Projectiles {
       const f = this.fires[i]; f.t += dt;
       const k = Math.min(1, f.t / 0.3) * Math.min(1, (f.life - f.t) / 1.0);
       for (const sp of f.flames) { const u = sp.userData; const fl = 0.75 + Math.sin(f.t * 13 + u.ph) * 0.25; sp.scale.set(u.s * fl * k, u.s * 1.6 * fl * k, 1); sp.position.y = 0.3 + 0.35 * u.s * fl; }
-      f.light.intensity = (5 + Math.sin(f.t * 17) * 1.5) * k;
-      if (f.t >= f.life) { this.scene.remove(f.obj); f.flames.forEach((sp) => sp.material.dispose()); this.fires.splice(i, 1); }
+      if (f.light) f.light.intensity = (5 + Math.sin(f.t * 17) * 1.5) * k;
+      if (f.t >= f.life) { this.scene.remove(f.obj); this.unlight(f.light); f.flames.forEach((sp) => sp.material.dispose()); this.fires.splice(i, 1); }
     }
     for (let i = this.fx.length - 1; i >= 0; i--) { const f = this.fx[i]; f.t += dt; if (f.step(f.t)) { this.scene.remove(f.obj); this.fx.splice(i, 1); } }
   }
@@ -119,6 +132,7 @@ export class Projectiles {
     }
     p.pos.addScaledVector(p.vel, dt);
     p.obj.position.copy(p.pos);
+    if (p.glow) p.glow.position.copy(p.pos);
     p.obj.lookAt(p.pos.clone().add(p.vel));
     if (p.cfg.model === 'flare') this.flareTrail(p, dt);
     if (p.spin) { p.spinA = (p.spinA || 0) + dt * p.spin; p.obj.rotateX(p.spinA); }
@@ -130,13 +144,13 @@ export class Projectiles {
   flareTrail(p, dt) {
     p.trailT = (p.trailT || 0) - dt;
     if (p.trailT > 0) return;
-    p.trailT = 0.016;
+    p.trailT = 0.03;
     const map = this.flameTex('orange'), smoke = Math.random() < 0.4;
     const sp = new THREE.Sprite(new THREE.SpriteMaterial(smoke ? { color: 0x9a9aa6, transparent: true, opacity: 0.35, depthWrite: false } : { map, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
     sp.position.copy(p.pos).add(new THREE.Vector3((Math.random() - 0.5) * 0.12, (Math.random() - 0.5) * 0.12, (Math.random() - 0.5) * 0.12));
     const sz = smoke ? 0.35 : 0.22, vy = smoke ? 0.5 : 0.8;
-    sp.scale.setScalar(sz); this.scene.add(sp);
-    this.fx.push({ obj: sp, t: 0, step: (t) => { const k = t / (smoke ? 0.9 : 0.35); sp.position.y += vy * 0.016; sp.scale.setScalar(sz * (1 + (smoke ? 2.2 : 0.2) * k)); sp.material.opacity = (smoke ? 0.35 : 1) * (1 - k); if (k >= 1) { sp.material.dispose(); } return k >= 1; } });
+    sp.scale.setScalar(sz); sp.userData.y0 = sp.position.y; this.scene.add(sp);
+    this.fx.push({ obj: sp, t: 0, step: (t) => { const k = t / (smoke ? 0.9 : 0.35); sp.position.y = sp.userData.y0 + vy * t; sp.scale.setScalar(sz * (1 + (smoke ? 2.2 : 0.2) * k)); sp.material.opacity = (smoke ? 0.35 : 1) * (1 - k); if (k >= 1) { sp.material.dispose(); } return k >= 1; } });
   }
 
   // sphere (r = 0.08) vs boxes, bounce with restitution; utilities settle, frags keep fusing
@@ -237,7 +251,8 @@ export class Projectiles {
     } else for (let i = 0; i < 26; i++) add(Math.sqrt(Math.random()) * def.radius * 0.9, Math.random() * Math.PI * 2, 0.5 + Math.random() * 0.6);
     const scorch = new THREE.Mesh(new THREE.CircleGeometry(opts.flare ? def.radius * 0.5 : def.radius, 24), new THREE.MeshBasicMaterial({ color: 0x1a0d06, transparent: true, opacity: 0.55, depthWrite: false }));
     scorch.rotation.x = -Math.PI / 2; scorch.position.y = 0.03; obj.add(scorch);
-    const light = new THREE.PointLight(opts.flare ? (opts.friendly ? 0x55ff88 : 0xff4422) : 0xff7a1a, opts.flare ? 8 : 6, def.radius * 4); light.position.y = 0.8; obj.add(light);
+    const light = this.light(opts.flare ? (opts.friendly ? 0x55ff88 : 0xff4422) : 0xff7a1a, opts.flare ? 8 : 6, def.radius * 4);
+    if (light) light.position.set(obj.position.x, obj.position.y + 0.8, obj.position.z);
     this.scene.add(obj);
     const f = { obj, flames, light, pos: obj.position.clone(), r: def.radius, life: def.life, t: 0, def, owner, tick: 0, flare: !!opts.flare, friendly: !!opts.friendly, ghost: !!opts.ghost, weapon: opts.weapon };
     (this.fires = this.fires || []).push(f);

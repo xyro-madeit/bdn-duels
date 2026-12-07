@@ -3,11 +3,22 @@
 // Links: two-way between neighbours within a step-up (0.6 m) with a clear body-width corridor;
 // one-way "climb" links up ledges a jump clears (up to 1.05 m; bots jump when they reach one) and
 // one-way "drop" links off ledges (up to 5.5 m down). Bots run A* over it.
-const STEP = 1.5, R = 0.4, H = 1.8;
+import { rayAABB } from '../physics/world.js';
+
+const STEP = 1.5, R = 0.4, H = 1.8, CELL = 4;
 
 export class NavGraph {
   constructor(world, opts = {}) {
     this.world = world;
+    this.climb = opts.climb ?? 1.05; // highest ledge a bot jumps onto (map.navClimb, for maps with a jump boost)
+    // static boxes bucketed on a 4 m grid, so building the graph on big maps (thousands of blocks) stays fast
+    this.cells = new Map(); this.stamp = 0;
+    for (const bx of world.boxes) {
+      if (bx.temp) continue;
+      for (let i = Math.floor(bx.min[0] / CELL); i <= Math.floor(bx.max[0] / CELL); i++) for (let k = Math.floor(bx.min[2] / CELL); k <= Math.floor(bx.max[2] / CELL); k++) {
+        const ck = i + ',' + k; let l = this.cells.get(ck); if (!l) this.cells.set(ck, (l = [])); l.push(bx);
+      }
+    }
     const b = opts.bounds || { x0: -19.5, x1: 19.5, z0: -19.5, z1: 19.5 };
     const minY = opts.minY ?? Math.max(-6, (world.killY ?? -25) + 0.5);
     this.nodes = [];
@@ -31,11 +42,21 @@ export class NavGraph {
           if (d > STEP * 1.5 + 0.01) continue;
           const dy = m.y - n.y;
           if (Math.abs(dy) <= 0.6) { if (this.walkable(n, m, Math.max(n.y, m.y)) && this.supported(n, m)) n.links.push({ n: m, d }); }
-          else if (dy > 0.6 && dy <= 1.05 && d <= STEP * 1.05 && this.walkable(n, m, m.y) && this.supported(n, m)) n.links.push({ n: m, d: d + 1.5 }); // climb (jump up)
+          else if (dy > 0.6 && dy <= this.climb && d <= STEP * 1.05 && this.walkable(n, m, m.y) && this.supported(n, m)) n.links.push({ n: m, d: d + 1.5 }); // climb (jump up)
           else if (dy < -0.6 && dy >= -5.5 && this.walkable(n, m, n.y)) n.links.push({ n: m, d: d + 1 }); // drop
         }
       }
     }
+  }
+
+  // static boxes that may overlap the area x0..x1 / z0..z1
+  boxesIn(x0, z0, x1, z1) {
+    const out = [], st = ++this.stamp;
+    for (let i = Math.floor(x0 / CELL); i <= Math.floor(x1 / CELL); i++) for (let k = Math.floor(z0 / CELL); k <= Math.floor(z1 / CELL); k++) {
+      const l = this.cells.get(i + ',' + k); if (!l) continue;
+      for (const bx of l) if (bx._nav !== st) { bx._nav = st; out.push(bx); }
+    }
+    return out;
   }
 
   addNode(x, y, z, cells, ck) {
@@ -52,18 +73,19 @@ export class NavGraph {
   surfacesAt(x, z, minY) {
     const out = [];
     const tops = [];
-    const E = 0.05, under = (px, pz, y) => this.world.boxes.some((bx) => !bx.temp && bx.max[1] <= y + 0.06 && bx.max[1] >= y - 0.6 && px >= bx.min[0] - E && px <= bx.max[0] + E && pz >= bx.min[2] - E && pz <= bx.max[2] + E);
-    for (const bx of this.world.boxes) {
-      if (bx.temp) continue;
+    const near = this.boxesIn(x - R - 0.1, z - R - 0.1, x + R + 0.1, z + R + 0.1);
+    const E = 0.05, under = (px, pz, y) => near.some((bx) => !bx.temp && bx.max[1] <= y + 0.06 && bx.max[1] >= y - 0.6 && px >= bx.min[0] - E && px <= bx.max[0] + E && pz >= bx.min[2] - E && pz <= bx.max[2] + E);
+    for (const bx of near) {
       if (x < bx.min[0] - E || x > bx.max[0] + E || z < bx.min[2] - E || z > bx.max[2] + E) continue;
       if (bx.max[1] < minY || bx.max[1] > 30) continue;
       const y = bx.max[1];
-      if (tops.some((v) => Math.abs(v - y) < 0.06)) continue;
-      if (under(x - 0.15, z - 0.15, y) && under(x + 0.15, z - 0.15, y) && under(x - 0.15, z + 0.15, y) && under(x + 0.15, z + 0.15, y)) tops.push(y);
+      if (!(under(x - 0.15, z - 0.15, y) && under(x + 0.15, z - 0.15, y) && under(x - 0.15, z + 0.15, y) && under(x + 0.15, z + 0.15, y))) continue;
+      const j = tops.findIndex((v) => Math.abs(v - y) < 0.06); // two tops within 6 cm are one floor: keep the higher (thin plates on a baseplate)
+      if (j < 0) tops.push(y); else if (y > tops[j]) tops[j] = y;
     }
     for (const y of tops) {
       let ok = true;
-      for (const bx of this.world.boxes) {
+      for (const bx of near) {
         if (x + R <= bx.min[0] || x - R >= bx.max[0] || z + R <= bx.min[2] || z - R >= bx.max[2]) continue;
         if (y + 0.05 < bx.max[1] && y + H > bx.min[1]) { ok = false; break; }
       }
@@ -77,9 +99,10 @@ export class NavGraph {
     const dx = b.x - a.x, dz = b.z - a.z, len = Math.hypot(dx, dz);
     if (len < 1e-3) return true;
     const d = [dx / len, 0, dz / len];
+    const near = this.boxesIn(Math.min(a.x, b.x) - 0.4, Math.min(a.z, b.z) - 0.4, Math.max(a.x, b.x) + 0.4, Math.max(a.z, b.z) + 0.4);
     for (const h of [0.65, 1.3]) for (const off of [-0.3, 0.3]) {
       const o = [a.x - d[2] * off, y + h, a.z + d[0] * off];
-      if (this.world.raycast(o, d, len)) return false;
+      for (const bx of near) if (rayAABB(o, d, bx.min, bx.max, len) !== null) return false;
     }
     return true;
   }
@@ -87,10 +110,11 @@ export class NavGraph {
   // floor all the way along a link (so paths never cut a corner over a gap)
   supported(a, b) {
     const lo = Math.min(a.y, b.y) - 0.7, hi = Math.max(a.y, b.y) + 0.6;
+    const near = this.boxesIn(Math.min(a.x, b.x) - 0.1, Math.min(a.z, b.z) - 0.1, Math.max(a.x, b.x) + 0.1, Math.max(a.z, b.z) + 0.1);
     for (let t = 0.25; t < 1; t += 0.25) {
       const x = a.x + (b.x - a.x) * t, z = a.z + (b.z - a.z) * t;
       let ok = false;
-      for (const bx of this.world.boxes) {
+      for (const bx of near) {
         if (x < bx.min[0] - 0.05 || x > bx.max[0] + 0.05 || z < bx.min[2] - 0.05 || z > bx.max[2] + 0.05) continue;
         if (bx.max[1] >= lo && bx.max[1] <= hi) { ok = true; break; }
       }

@@ -19,6 +19,7 @@ export const MOVE = {
   maxSpeed: 18,
   bhopWindow: 0.08, bhopLoss: 0.02,
   stepUp: 0.55,
+  mapJump: 1,                                       // set per map (map.jump): the classic ROBLOX level wants a higher jump
   ledgeForgive: 0.4, ledgeMaxFall: 7,             // ledge snap: lift onto a ledge your feet just missed (airborne)
   radius: 0.4, hStand: 1.8, hCrouch: 1.1,
 };
@@ -126,7 +127,7 @@ export class Mover {
         // slide-jump: keeps most of the slide's speed, not all of it
         const v = Math.min(M.maxSpeed, this.slideSpeed * M.slideJumpKeep);
         this.vel.x = this.slideDir.x * v; this.vel.z = this.slideDir.z * v;
-        this.vel.y = M.jumpV * (this.jumpMul ?? 1);
+        this.vel.y = M.jumpV * (this.jumpMul ?? 1) * M.mapJump;
         this.endSlide();
         jumped = true;
         this.events.push({ type: 'slidejump', v });
@@ -155,7 +156,7 @@ export class Mover {
       }
     } else {
       if (wantJump && canJump) {
-        this.vel.y = M.jumpV * (this.jumpMul ?? 1);
+        this.vel.y = M.jumpV * (this.jumpMul ?? 1) * M.mapJump;
         jumped = true;
         this.jumpBuf = 0;
         this.events.push({ type: 'jump', v: hs });

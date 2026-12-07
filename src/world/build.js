@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { TOON } from './toon.js';
 
 // Turns a map's block list into colliders + merged meshes, one per surface type.
 // Each block gets world-scale UVs (box-projected, 1 texture tile = 2 m) so textures never stretch,
@@ -29,7 +30,8 @@ export function buildMap(scene, world, map) {
     const colors = new Float32Array(pos.count * 3);
     col.set(map.palette[key] || '#888888');
     const jitter = 0.94 + (Math.abs(Math.sin(x0 * 12.9 + z0 * 78.2 + y0 * 3.7)) * 0.12);
-    const tile = surf === 'container' ? 2.6 : surf === 'grid' ? GRID_TILE : 2;
+    const toon = toonOf(surf);
+    const tile = toon ? toon.tile : surf === 'container' ? 2.6 : surf === 'grid' ? GRID_TILE : surf.startsWith('img:') ? map.texTile || 2 : 2;
     // grid tiles: every face is split into whole tiles, edge to edge (no cut-off tiles at the edges)
     const fit = (v, lo, hi) => ((v - lo) / (hi - lo)) * Math.max(1, Math.round((hi - lo) / tile));
     for (let i = 0; i < pos.count; i++) {
@@ -49,11 +51,15 @@ export function buildMap(scene, world, map) {
       colors[i * 3] = col.r * k; colors[i * 3 + 1] = col.g * k; colors[i * 3 + 2] = col.b * k;
     }
     g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-    (buckets[surf] || (buckets[surf] = [])).push(g);
+    if (toon && toon.side) { // cartoon kinds can dress the sides differently (grass on top, dirt down the sides)
+      const [top, side] = splitTop(g);
+      if (top) (buckets[surf] || (buckets[surf] = [])).push(top);
+      if (side) { const sk = 'toon:' + toon.side; (buckets[sk] || (buckets[sk] = [])).push(side); }
+    } else (buckets[surf] || (buckets[surf] = [])).push(g);
   }
   for (const surf in buckets) {
     const mesh = new THREE.Mesh(mergeGeometries(buckets[surf].map((g) => (g.index ? g.toNonIndexed() : g))), surfaceMaterial(surf));
-    mesh.castShadow = surf !== 'ceiling' && surf !== 'glow'; mesh.receiveShadow = surf !== 'glow';
+    mesh.castShadow = surf !== 'ceiling' && surf !== 'glow' && surf !== 'beam'; mesh.receiveShadow = surf !== 'glow' && surf !== 'beam';
     mesh.userData.surface = surf; // (map previews hide ceilings to show the layout from above)
     group.add(mesh);
   }
@@ -145,9 +151,13 @@ function meshFromTris(map) {
   g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
   g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   g.computeVertexNormals();
-  const mesh = new THREE.Mesh(g, surfaceMaterial('grid'));
-  mesh.castShadow = mesh.receiveShadow = true;
-  return mesh;
+  const fk = map.surfaces && map.surfaces.floor, wk = (map.surfaces && map.surfaces.wall) || 'grid';
+  if (!fk) { const mesh = new THREE.Mesh(g, surfaceMaterial(wk)); mesh.castShadow = mesh.receiveShadow = true; return mesh; }
+  // upward faces (floors, ledge tops) get the floor kind and colour, the rest the wall kind
+  const [top, side] = splitTop(g), grp = new THREE.Group();
+  if (top && map.palette.ground) { const c = new THREE.Color(map.palette.ground), wc = new THREE.Color(map.palette.wall || '#aeb1c4'), a = top.attributes.color.array; for (let i = 0; i < a.length; i += 3) { const k = a[i] / Math.max(1e-6, wc.r); a[i] = c.r * k; a[i + 1] = c.g * k; a[i + 2] = c.b * k; } }
+  for (const [geo, kind] of [[top, fk], [side, wk]]) if (geo) { const m = new THREE.Mesh(geo, surfaceMaterial(kind)); m.castShadow = m.receiveShadow = true; m.userData.surface = kind; grp.add(m); }
+  return grp;
 }
 
 // ---------- shapes: { g: 'cyl' | 'cone' | 'ball', p: [x, y, z] (base centre; ball = centre), r, h, sides, rot: [x, y, z],
@@ -207,6 +217,45 @@ function liquidMaterial(L) {
   return new THREE.MeshStandardMaterial({ map, color: new THREE.Color(L.color || '#2f9fd8'), roughness: 0.18, metalness: 0.1, transparent: true, opacity: 0.92 });
 }
 
+// cartoon kinds are named 'toon:<kind>' (see toon.js)
+const toonOf = (surf) => (surf && surf.startsWith('toon:') ? TOON[surf.slice(5)] : null);
+// split a box into its upward faces and the rest (two non-indexed geometries; null when empty)
+function splitTop(g) {
+  const ng = g.index ? g.toNonIndexed() : g, nor = ng.attributes.normal, n = nor.count / 3, keep = [[], []];
+  for (let t = 0; t < n; t++) keep[nor.getY(t * 3) > 0.5 ? 0 : 1].push(t);
+  return keep.map((tris) => {
+    if (!tris.length) return null;
+    const out = new THREE.BufferGeometry();
+    for (const name of ['position', 'normal', 'uv', 'color']) {
+      const a = ng.attributes[name], k = a.itemSize, arr = new Float32Array(tris.length * 3 * k);
+      tris.forEach((t, j) => arr.set(a.array.subarray(t * 3 * k, (t + 1) * 3 * k), j * 3 * k));
+      out.setAttribute(name, new THREE.BufferAttribute(arr, k));
+    }
+    return out;
+  });
+}
+
+// A texture image from public/textures/<name>.png. It's brightened so its flat background reads near white: the
+// block's palette colour tints it (a mid-grey picture would otherwise darken every colour by half).
+function imageTexture(name) {
+  const c = document.createElement('canvas'); c.width = c.height = 1; c.getContext('2d').fillStyle = '#fff'; c.getContext('2d').fillRect(0, 0, 1, 1); // white until the picture loads
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8;
+  const img = new Image();
+  img.onload = () => {
+    c.width = img.width; c.height = img.height;
+    const g = c.getContext('2d'); g.drawImage(img, 0, 0);
+    const d = g.getImageData(0, 0, c.width, c.height), a = d.data, hist = new Uint32Array(256);
+    for (let i = 0; i < a.length; i += 4) hist[(a[i] * 0.3 + a[i + 1] * 0.59 + a[i + 2] * 0.11) | 0]++;
+    let n = 0, median = 128; for (let v = 0; v < 256; v++) { n += hist[v]; if (n >= a.length / 8) { median = v; break; } }
+    const k = 232 / Math.max(1, median);
+    for (let i = 0; i < a.length; i += 4) for (let ch = 0; ch < 3; ch++) a[i + ch] = Math.min(255, a[i + ch] * k);
+    g.putImageData(d, 0, 0); t.needsUpdate = true;
+  };
+  img.src = `${import.meta.env.BASE_URL}textures/${name}.png`;
+  return t;
+}
+
 // ---------- procedural textures (generated once, cached)
 const GROUND_KINDS = ['grass', 'carpet', 'plain', 'asphalt', 'sand'];
 // 'grid': clean video-game tiles (light lavender-grey, thin seams, a small + at every corner)
@@ -226,7 +275,11 @@ function stains(g, s, n) { for (let i = 0; i < n; i++) { const x = Math.random()
 function surfaceMaterial(kind) {
   if (CACHE[kind]) return CACHE[kind].clone();
   let map, rough = 0.85, metal = 0;
-  if (kind === 'grid' || kind === 'gridfloor') {
+  const toon = toonOf(kind);
+  if (toon) {
+    rough = toon.rough;
+    map = canvasTex(512, (g, s) => toon.draw(g, s));
+  } else if (kind === 'grid' || kind === 'gridfloor') {
     rough = 0.85;
     // neutral tile: the palette colour tints it. Seams ~86% and the + marks ~74% of the tile brightness,
     // like the reference sheet. Corners carry a quarter of a + each, so whole tiles meet in a full +.
@@ -264,9 +317,15 @@ function surfaceMaterial(kind) {
       for (let i = 0; i < 160; i++) { g.strokeStyle = `rgba(80,50,20,${Math.random() * 0.12})`; g.beginPath(); const y = Math.random() * s; g.moveTo(0, y); g.bezierCurveTo(s / 3, y + Math.random() * 6 - 3, (2 * s) / 3, y + Math.random() * 6 - 3, s, y); g.stroke(); }
       g.fillStyle = 'rgba(0,0,0,.4)'; g.fillRect(0, 0, 4, s); g.fillRect(s - 4, 0, 4, s); // frame edges
     });
+  } else if (kind.startsWith('img:')) { // a picture from public/textures (map.texTile = metres per repeat)
+    rough = 0.6;
+    map = imageTexture(kind.slice(4));
   } else if (kind === 'soft') { // inflatable vinyl: plain and shiny
     rough = 0.3;
     map = canvasTex(64, (g, s) => { g.fillStyle = '#ffffff'; g.fillRect(0, 0, s, s); });
+  } else if (kind === 'beam') { // see-through light (teleporter beams): no shadows, no depth write
+    CACHE[kind] = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.35, depthWrite: false });
+    return CACHE[kind].clone();
   } else if (kind === 'glow') {
     CACHE[kind] = new THREE.MeshBasicMaterial({ vertexColors: true });
     return CACHE[kind].clone();
