@@ -4,8 +4,8 @@
 export const ARENA = {
   id: 'arena',
   name: 'Arena',
-  palette: { ground: '#7d95d0', wall: '#e8cf9c' },
-  surfaces: { floor: 'toon:floortile', wall: 'toon:wallpanel' },
+  palette: { ground: '#7a7c92', wall: '#7a7c92' },
+  surfaces: { wall: 'grid' },
   env: { sky: ['#3d8ff0', '#8cc6f7', '#eaf5ff'], fog: 0xdcecfb, fogNear: 70, fogFar: 200, sun: 2.6 },
   spawns: [{"x": -13.21, "z": 0.0, "yaw": -1.5708}, {"x": 13.21, "z": 0.0, "yaw": 1.5708}],
   teamSpawns: [[{"x": -13.21, "z": 0.0, "yaw": -1.5708}, {"x": -13.21, "z": -6.25, "yaw": -2.0127}, {"x": -13.21, "z": 5.25, "yaw": -1.1925}], [{"x": 13.21, "z": 0.0, "yaw": 1.5708}, {"x": 13.21, "z": 6.25, "yaw": 1.1289}, {"x": 13.21, "z": -5.5, "yaw": 1.9653}]],
