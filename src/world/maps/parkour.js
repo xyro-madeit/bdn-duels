@@ -7,7 +7,12 @@
 //   slide-jump up to 7.5 m (~8.3 m edge to edge) · bunny hops keep 9.5 -> 7.3 m/s over five hops
 //   double jump (Daggers, Fists) 8.5 m and 2.7 m up · RPG rocket jump ~5.7 m up and well forward
 //   Twin Fang blast jump +1.9 m on top of a jump · Scythe dash 7 m where you look · Knife lunge 5 m flat
-// To add a level: append to LEVELS (they're numbered by position).
+// Tool charges: every level hands you a set number of uses of each movement ability (rocket jumps, grapples, dashes,
+// lunges, blast jumps), counted from the obstacles that need them plus one spare per section; a checkpoint refills
+// them for its own section. RPG rockets are off (shooting your feet would be a free rocket jump).
+// Weapon pickups: some levels start you on the basic kit and place the tool weapon partway along.
+// To add a hand-made level: append to LEVELS (they're numbered by position). Levels past those are generated from the
+// same tested segments (genLevel), with gaps kept inside the ranges the hand-made levels already use.
 
 export const PK_KITS = {
   base:    { loadout: ['wasp', 'sidekick', 'katana', 'smoke'], hold: 2 },
@@ -21,6 +26,10 @@ export const PK_KITS = {
   mixA:    { loadout: ['rpg', 'daggers', 'scythe', 'smoke'], hold: 1 },
   mixB:    { loadout: ['quill', 'daggers', 'fists', 'smoke'], hold: 2 },
 };
+// the weapon each kit is built around (shown floating over its pickup)
+export const PK_SIG = { daggers: 'daggers', rpg: 'rpg', fists: 'fists', quill: 'quill', scythe: 'scythe', knife: 'knife', twin: 'twinfang' };
+// movement abilities that are rationed, and how the HUD names them
+export const PK_CHARGE = { rocketjump: 'ROCKET JUMPS', grapple: 'GRAPPLES', reaper: 'DASHES', lunge: 'LUNGES', blastjump: 'BLAST JUMPS' };
 
 // colour themes, one per 10 levels: platforms (3), runways, bars, room walls, lava
 const THEMES = [
@@ -41,10 +50,12 @@ function rng(seed) { // mulberry32: the same level always comes out the same
 // A course builder. The course runs toward -z (straight ahead from the start). The cursor is the last platform:
 // x its centre, y its top, z its front edge (the side facing the next jump), w/d its size.
 class Course {
-  constructor(seed) {
-    this.r = rng(seed); this.blocks = []; this.pads = []; this.teleports = []; this.checks = []; this.decor = [];
+  constructor(seed, kit) {
+    this.r = rng(seed); this.blocks = []; this.pads = []; this.teleports = []; this.checks = []; this.decor = []; this.pickups = [];
+    this.kit = kit; this.sec = {};
     this.x = 0; this.y = 6; this.z = 0; this.w = 0; this.d = 0; this.pi = 0; this.lane0 = 0;
   }
+  use(key) { this.sec[key] = (this.sec[key] || 0) + 1; return this; } // this section needs one more of `key`
   rr(a, b) { return a + (b - a) * this.r(); }
   pick(v) { return Array.isArray(v) ? this.rr(v[0], v[1]) : v; }
   key() { this.pi = (this.pi + 1) % 3; return 'p' + this.pi; }
@@ -62,7 +73,7 @@ class Course {
     this.z = cz - d / 2; this.w = w; this.d = d;
     return this;
   }
-  start() { this.box(0, this.y, -3.5, 7, 7, 'run'); this.z = -7; this.w = 7; this.d = 7; this.spawn = { x: 0, y: this.y, z: -2, yaw: 0 }; return this; }
+  start() { this.box(0, this.y, -3.5, 7, 7, 'run'); this.z = -7; this.w = 7; this.d = 7; this.spawn = { x: 0, y: this.y, z: -2, yaw: 0, kit: this.kit, need: this.sec }; return this; }
   hops(n, { gap = [1.6, 2.6], size = [3, 4], dy = [0, 0], dx = [0, 0] } = {}) {
     for (let i = 0; i < n; i++) { const s = this.pick(size); this.hop(this.pick(gap), s, s, this.pick(dy), this.pick(dx) * (this.r() < 0.5 ? -1 : 1)); }
     return this;
@@ -86,24 +97,24 @@ class Course {
   dblLedge(h = 2.3) { return this.runway(5, 4, 2).hop(1.2, 4, 4, h); }
   dblGap(g = 7.8) { return this.runway(10).hop(g, 5, 5); }
   // RPG: a wall to rocket over (rocket jump ~5.7 m up)
-  rocketWall(h = 4.6) { return this.hop(2, 6, 7).hop(0.6, 6, 10, h); }
-  rocketGap(g = 9, dy = 0) { return this.hop(2, 6, 6).hop(g, 7, 9, dy); }
+  rocketWall(h = 4.6) { return this.use('rocketjump').hop(2, 6, 7).hop(0.6, 6, 10, h); }
+  rocketGap(g = 9, dy = 0) { return this.use('rocketjump').hop(2, 6, 6).hop(g, 7, 9, dy); }
   // Quill: a long gap to grapple across. A wall stands at the far side of the landing to catch the bolt (and you);
   // the way on is round its right-hand end
   grapple(g = 15, dy = 2) {
-    this.hop(g, 8, 7, dy);
+    this.use('grapple').hop(g, 8, 7, dy);
     this.blocks.push([this.x - 2.5, 0, this.z - 1, this.x + 2.5, this.y + 6, this.z, 'roof']);
     this.x += 5.5;
     return this.hop(1.4, 3.5, 3.5);
   }
   // Scythe: jump, then dash where you look (7 m)
-  dashGap(g = 9.5) { return this.runway(8).hop(g, 6, 7); }
-  dashLedge(h = 3.8) { return this.runway(6).hop(2, 6, 9, h); }
+  dashGap(g = 9.5) { return this.use('reaper').runway(8).hop(g, 6, 7); }
+  dashLedge(h = 3.8) { return this.use('reaper').runway(6).hop(2, 6, 9, h); }
   // Knife: a flat 5 m lunge, in the air too
-  lungeGap(g = 8.6) { return this.runway(8).hop(g, 6, 6); }
+  lungeGap(g = 8.6) { return this.use('lunge').runway(8).hop(g, 6, 6); }
   // Twin Fang: jump, blast at the top of it (+1.9 m)
-  blastLedge(h = 3.0) { return this.runway(5).hop(1.0, 4, 4, h); }
-  blastGap(g = 8.4) { return this.runway(8).hop(g, 6, 6); }
+  blastLedge(h = 3.0) { return this.use('blastjump').runway(5).hop(1.0, 4, 4, h); }
+  blastGap(g = 8.4) { return this.use('blastjump').runway(8).hop(g, 6, 6); }
   // bunny hops: a slide-jump onto a small island, then a quick chain of small islands (jump the moment you land
   // to keep the slide's speed)
   bhop(gaps = [3.4, 3.2, 3.0], first = 6.6) { this.runway(14).hop(first, 3, 3); for (const g of gaps) this.hop(g, 2.6, 2.6); return this; }
@@ -125,9 +136,17 @@ class Course {
     for (const p of [a, b]) { this.blocks.push([p[0] - 1.1, p[1] + 0.005, p[2] - 1.1, p[0] + 1.1, p[1] + 0.03, p[2] + 1.1, 'tp']); this.decor.push([p[0] - 0.9, p[1], p[2] - 0.9, p[0] + 0.9, p[1] + 3.2, p[2] + 0.9, 'tpb']); }
     return this;
   }
+  // a weapon on a glowing pad: walk over it to swap to that kit
+  pickup(kit) {
+    this.hop(2.2, 6, 6);
+    this.pickups.push({ x: this.x, y: this.y, z: this.z + 3, r: 1.8, kit, w: PK_SIG[kit] });
+    this.blocks.push([this.x - 1.6, this.y + 0.005, this.z + 1.4, this.x + 1.6, this.y + 0.03, this.z + 4.6, 'pick']);
+    this.kit = kit;
+    return this;
+  }
   check() {
     this.hop(2.2, 6, 6);
-    const c = { x: this.x, y: this.y, z: this.z + 3, yaw: 0, r: 3 };
+    const c = { x: this.x, y: this.y, z: this.z + 3, yaw: 0, r: 3, kit: this.kit, need: this.sec = {} };
     this.checks.push(c);
     this.blocks.push([this.x - 2.6, this.y + 0.005, this.z + 0.4, this.x + 2.6, this.y + 0.03, this.z + 5.6, 'cp']);
     return this;
@@ -203,16 +222,93 @@ const LEVELS = [
   ['Gauntlet IV', 'mixB', 'Bounce, swing, squeeze.', (c) => c.pad(6).grapple(16, 1).check().tunnel(10).dblGap(7.8).hops(4, { gap: [2.4, 3], size: [1.4, 1.7] })],
   ['The Summit', 'mixA', 'The last climb. Everything you have learned.', (c) => c.zig(3).slideGap(7.0).dblLedge(2.4).check().rocketWall(4.8).tunnel(10).check().dashGap(9.4).pad(6).check().tp().bhop([3.2, 3.0]).rocketGap(9, 2).dblGap(7.8)],
 ];
-export const PARKOUR_COUNT = LEVELS.length;
-export const levelName = (n) => LEVELS[n - 1][0];
+
+// ---- generated levels (51 on). Each block of 10 runs every kit once: base, one per tool weapon, and a gauntlet where
+// you pick the tools up along the way. Difficulty climbs block by block, only ever inside the tested gap ranges.
+const GEN_COUNT = 110;
+const ADJ = ['Amber', 'Brisk', 'Cobalt', 'Dizzy', 'Ember', 'Frosty', 'Gilded', 'Hollow', 'Ivory', 'Jade', 'Kinetic', 'Lunar', 'Mossy',
+  'Neon', 'Onyx', 'Polar', 'Quartz', 'Rusty', 'Solar', 'Tidal', 'Upper', 'Velvet', 'Windy'];
+const NOUN = ['Alley', 'Bridge', 'Canyon', 'Ducts', 'Echo', 'Falls', 'Gardens', 'Heights', 'Isles', 'Junction', 'Keep', 'Ladder', 'Maze',
+  'Needles', 'Orbit', 'Pylons', 'Quarry', 'Rafters', 'Spiral', 'Terrace', 'Underpass', 'Vault', 'Walkway', 'Crossing', 'Yard', 'Zenith',
+  'Steps', 'Sprint', 'Overlook'];
+const ROMAN = (n) => [[10, 'X'], [9, 'IX'], [5, 'V'], [4, 'IV'], [1, 'I']].reduce((o, [v, r]) => { while (n >= v) { o += r; n -= v; } return o; }, '');
+const ORDER = ['base', 'daggers', 'rpg', 'fists', 'quill', 'scythe', 'knife', 'twin', 'pick', 'gauntlet'];
+const TOOLS = ['daggers', 'rpg', 'fists', 'quill', 'scythe', 'knife', 'twin'];
+const TIPS = {
+  base: 'No tools: jumps, slides, beams and bounces.',
+  daggers: 'Daggers: jump again in mid-air.',
+  rpg: 'RPG: E to rocket jump. You get a set number (top left), so make each one count.',
+  fists: 'Fists: double jump, and longer slides.',
+  quill: 'Quill: E fires a grapple bolt. Aim at the wall behind each far platform. Grapples are limited.',
+  scythe: 'Scythe: jump, then E to dash where you look. Dashes are limited.',
+  knife: 'Knife: jump, then E to lunge forward. Lunges are limited.',
+  twin: 'Twin Fang: jump, then E at the top to blast higher. Blast jumps are limited.',
+  pick: 'Walk over the floating weapon to pick it up.',
+  gauntlet: 'Pick up each weapon as you reach it. Each one is only good for its own obstacles.',
+};
+// the moves that need no tool, scaled by d (0 easy .. 1 hard)
+const BASE_SEGS = [
+  (c, d) => c.hops(3 + Math.round(d * 2), { gap: [1.8 + d * 0.8, 2.6 + d * 1.2], size: [2.8 - d * 0.8, 3.6 - d * 1], dy: [-0.6, 0.8] }),
+  (c, d) => c.hops(3 + Math.round(d * 2), { gap: [2.4, 3.0], size: [1.7 - d * 0.4, 2.0 - d * 0.3], dy: [-0.4, 0.8] }),
+  (c, d) => c.stairs(3 + Math.round(d * 2), 0.9 + d * 0.2),
+  (c, d) => c.zig(4, 2.3, 2.6 - d * 0.4, 3.2),
+  (c, d) => c.beam(8 + Math.round(d * 3), 0.8 - d * 0.3).hop(2, 3, 3),
+  (c, d) => c.runway(8).hop(4.0 + d * 0.8, 4, 4),
+  (c, d) => c.slideGap(6.6 + d * 0.5),
+  (c, d) => c.tunnel(10 + Math.round(d * 4)),
+  (c, d) => c.pad(5 + Math.round(d * 2)).hops(1),
+  (c) => c.tp().hops(1),
+  (c, d) => (d > 0.3 ? c.bhop([3.4, 3.2, 3.0]) : c.hops(2)),
+];
+// the obstacles each tool is for
+const TOOL_SEGS = {
+  daggers: [(c, d) => c.dblGap(7.4 + d * 0.4), (c, d) => c.dblLedge(2.2 + d * 0.2), (c, d) => c.runway(8).hop(6.6 + d * 0.6, 3.4, 3.4).hop(6.6 + d * 0.6, 3.4, 3.4)],
+  rpg: [(c, d) => c.rocketWall(4.4 + d * 0.4), (c, d) => c.rocketGap(8.5 + d, c.rr(0, 1.5))],
+  fists: [(c, d) => c.slideGap(7.6 + d * 0.4), (c, d) => c.dblLedge(2.3 + d * 0.1), (c, d) => c.dblGap(7.6 + d * 0.4), (c, d) => c.runway(14).hop(9.4 + d * 0.6, 6, 6)],
+  quill: [(c, d) => c.grapple(13 + d * 5, c.rr(0, 3)), (c, d) => c.grapple(11, 4 + d)],
+  scythe: [(c, d) => c.dashGap(9 + d * 0.5), (c, d) => c.dashLedge(3.6 + d * 0.2)],
+  knife: [(c, d) => c.lungeGap(8.4 + d * 0.4)],
+  twin: [(c, d) => c.blastLedge(2.9 + d * 0.2), (c, d) => c.blastGap(8.0 + d * 0.4)],
+};
+function genLevel(n) {
+  const i = n - LEVELS.length - 1, block = Math.floor(i / 10), type = ORDER[i % 10], d = Math.min(1, block / 10 + (i % 10) * 0.004);
+  const tool = TOOLS[(block * 3 + i) % TOOLS.length], tool2 = TOOLS[(block * 3 + i + 3) % TOOLS.length];
+  const name = type === 'gauntlet' ? `Gauntlet ${ROMAN(block + 5)}` : `${ADJ[(n * 5) % ADJ.length]} ${NOUN[(n * 7) % NOUN.length]}`;
+  const kit = type === 'base' || type === 'pick' || type === 'gauntlet' ? 'base' : type;
+  const segs = 5 + Math.round(d * 4); // 5 .. 9 obstacles, a checkpoint after every three
+  const build = (c) => {
+    const base = (k) => { for (let j = 0; j < k; j++) BASE_SEGS[Math.floor(c.r() * BASE_SEGS.length)](c, d); };
+    const sig = (t) => { const L = TOOL_SEGS[t]; L[Math.floor(c.r() * L.length)](c, d); };
+    if (type === 'base') {
+      for (let j = 0; j < segs; j++) { BASE_SEGS[Math.floor(c.r() * BASE_SEGS.length)](c, d); if (j % 3 === 2 && j < segs - 1) c.check(); }
+    } else if (type === 'pick' || type === 'gauntlet') {
+      const tools = type === 'pick' ? [tool] : [tool, tool2];
+      base(2);
+      tools.forEach((t, k) => {
+        if (k) c.check(); // a checkpoint before each pickup after the first
+        c.pickup(t);
+        const m = (type === 'pick' ? 3 : 2) + Math.round(d);
+        for (let j = 0; j < m; j++) { sig(t); if (type === 'pick' && j === 1 && j < m - 1) c.check(); }
+      });
+    } else {
+      for (let j = 0; j < segs; j++) { (j % 2 ? base(1) : sig(type)); if (j % 3 === 2 && j < segs - 1) c.check(); }
+      if (segs % 2 === 0) sig(type); // always end on the tool
+    }
+  };
+  const tip = type === 'pick' ? `${TIPS.pick} ${TIPS[tool]}` : TIPS[type];
+  return [name, kit, tip, build];
+}
+const levelDef = (n) => (n <= LEVELS.length ? LEVELS[n - 1] : genLevel(n));
+export const PARKOUR_COUNT = LEVELS.length + GEN_COUNT;
+export const levelName = (n) => levelDef(n)[0];
 
 const CACHE = {};
 // level n (1-based) as a map the game can load, plus { loadout, hold, tip, spawn, goal, checks }
 export function parkourLevel(n) {
   if (CACHE[n]) return CACHE[n];
-  const [name, kit, tip, build] = LEVELS[n - 1];
+  const [name, kit, tip, build] = levelDef(n);
   const T = THEMES[Math.floor((n - 1) / 10) % THEMES.length];
-  const c = new Course(n * 7919).start();
+  const c = new Course(n * 7919, kit).start();
   build(c);
   c.finish();
   // the room: walls, ceiling and a lava floor around the whole course
@@ -236,8 +332,8 @@ export function parkourLevel(n) {
   const m = {
     id: 'pk' + n, name: `${n}. ${name}`, parkour: true, size, noGround: true, killY: -6,
     bounds: { x0, x1, z0, z1 },
-    palette: { p0: T.p[0], p1: T.p[1], p2: T.p[2], run: T.run, roof: T.roof, wall: T.wall, floor: '#1a1a1a', fin: '#5dff9a', finb: '#5dff9a', cp: '#ffe066', pad: '#ff4fd8', tp: '#5ad1ff', tpb: '#5ad1ff' },
-    surfaces: { p0: 'img:stud', p1: 'img:stud', p2: 'img:stud', run: 'img:stud', roof: 'img:stud', wall: 'ceiling', floor: 'ceiling', fin: 'glow', cp: 'glow', pad: 'glow', tp: 'glow', finb: 'beam', tpb: 'beam' },
+    palette: { p0: T.p[0], p1: T.p[1], p2: T.p[2], run: T.run, roof: T.roof, wall: T.wall, floor: '#1a1a1a', fin: '#5dff9a', finb: '#5dff9a', cp: '#ffe066', pad: '#ff4fd8', tp: '#5ad1ff', tpb: '#5ad1ff', pick: '#ffb84d' },
+    surfaces: { p0: 'img:stud', p1: 'img:stud', p2: 'img:stud', run: 'img:stud', roof: 'img:stud', wall: 'ceiling', floor: 'ceiling', fin: 'glow', cp: 'glow', pad: 'glow', tp: 'glow', pick: 'glow', finb: 'beam', tpb: 'beam' },
     texTile: 2.24,
     liquid: { kind: 'lava', y: 0.5, color: T.lava, size: size + 20 },
     env: { sky: T.sky, fog: 0x000000, fogNear: 200, fogFar: 400, sun: 1.9, sunPos: [16, 22, 12], shadows: size < 140, hemi: 0.75, hemiGround: 0xff7a3a },
@@ -246,7 +342,7 @@ export function parkourLevel(n) {
     decor: c.decor.map(mv),
     pads: c.pads.map(mp), teleports: c.teleports.map((t) => ({ ...t, a: ma(t.a), b: ma(t.b) })),
     // parkour data
-    level: n, tip, ...PK_KITS[kit], kit, spawn: sp, goal: mp(c.goal), checks: c.checks.map(mp),
+    level: n, tip, ...PK_KITS[kit], kit, spawn: sp, goal: mp(c.goal), checks: c.checks.map(mp), pickups: c.pickups.map(mp),
   };
   return (CACHE[n] = m);
 }

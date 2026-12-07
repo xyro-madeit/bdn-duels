@@ -28,7 +28,7 @@ import { sfx } from './audio/sfx.js';
 import { Mover, MOVE } from './physics/move.js';
 import { buildMap } from './world/build.js';
 import { CRATE_YARD } from './world/maps/crateyard.js';
-import { parkourLevel, PARKOUR_COUNT, levelName } from './world/maps/parkour.js';
+import { parkourLevel, PARKOUR_COUNT, levelName, PK_KITS, PK_CHARGE } from './world/maps/parkour.js';
 import { MAPS } from './world/maps/index.js';
 import { LEDGE_LAB } from './world/maps/ledgelab.js';
 import { FPSCamera } from './fps/camera.js';
@@ -42,6 +42,7 @@ import { finImg } from './ui/finIcons.js';
 import { tickCosmetics } from './progression/cosmetics.js';
 import { prepareGlass, releaseGlass } from './fx/glass.js';
 import { preloadModels } from './weapons/glb.js';
+import { buildGun } from './weapons/models.js';
 import { Progress, XP_RULES, xpToNext, MAX_LEVEL, UNLOCKS, BONUS } from './progression/xp.js';
 import { WRAPS, COLORS, HATS, rewardInfo } from './progression/cosmetics.js';
 import { findMatch, newCode } from './net/lobby.js';
@@ -173,7 +174,7 @@ function loadPk() {
   try { const s = JSON.parse(localStorage.getItem(PK_KEY)); if (s && s.unlocked) return { unlocked: Math.min(PARKOUR_COUNT, s.unlocked), cur: s.cur || 1, best: s.best || {} }; } catch (e) {}
   return { unlocked: 1, cur: 1, best: {} };
 }
-const pk = { save: loadPk(), lvl: null, ci: -1, t: 0, done: false, nextT: 0 };
+const pk = { save: loadPk(), lvl: null, ci: -1, t: 0, done: false, kit: null, charges: {}, picks: null };
 const savePk = () => { try { localStorage.setItem(PK_KEY, JSON.stringify(pk.save)); } catch (e) {} };
 function respawn() {
   if (pk.lvl && map === pk.lvl) { pkRespawn(); return; }
@@ -367,50 +368,89 @@ let matchTime = 0;
 const isRange = () => !match || match.mode.range;
 const inParkour = () => !!(match && match.mode.parkour && pk.lvl && map === pk.lvl);
 // load parkour level n: its room, its weapons, you on the start platform
-function pkLoad(n) {
+// `done`: [title, time] for the level you just finished (the next one loads straight away)
+function pkLoad(n, done = null) {
   n = Math.max(1, Math.min(n, pk.save.unlocked, PARKOUR_COUNT));
   const L = parkourLevel(n);
-  pk.lvl = L; pk.ci = -1; pk.t = 0; pk.done = false; pk.nextT = 0;
+  pk.lvl = L; pk.ci = -1; pk.t = 0; pk.done = false; pk.kit = null;
   pk.save.cur = n; savePk();
   loadMap(L);
-  ws.setLoadout(L.loadout); if (L.hold) ws.switchTo(L.hold, true);
+  pkPickups(L);
   pkRespawn();
-  hud.big(`LEVEL ${n}`, levelName(n).toUpperCase());
+  if (done) hud.big(done[0], `${done[1]} · NEXT: ${n}. ${levelName(n).toUpperCase()}`);
+  else hud.big(`LEVEL ${n}`, levelName(n).toUpperCase());
   pkHud();
+}
+// swap to one of the parkour kits. RPG rockets are emptied: firing at your feet would be an unlimited rocket jump.
+function pkKit(kit) {
+  const K = PK_KITS[kit];
+  pk.kit = kit;
+  ws.setLoadout(K.loadout);
+  for (const s of ws.slots) if (s.def.id === 'rpg') { s.mag = 0; s.reserve = 0; s.keep = true; }
+  if (K.hold != null) ws.switchTo(K.hold, true);
+}
+// the movement abilities a section needs, plus one spare of each
+function pkRefill(need) { pk.charges = {}; for (const k in need) pk.charges[k] = need[k] + 1; }
+// called by the weapon system before a movement ability fires: spend a charge or refuse
+function pkUseCharge(key) {
+  if (!PK_CHARGE[key]) return true;
+  if ((pk.charges[key] || 0) > 0) { pk.charges[key]--; pkHud(); return true; }
+  hud.toast(`NO ${PK_CHARGE[key]} LEFT`); sfx.dry();
+  return false;
 }
 function pkRespawn() {
   const L = pk.lvl, s = pk.ci >= 0 ? L.checks[pk.ci] : L.spawn;
+  if (pk.kit !== s.kit) pkKit(s.kit); // back to the weapons you had at that checkpoint
+  pkRefill(s.need);
   me.spawn(s.x, s.y + 0.01, s.z); me.vel.set(0, 0, 0);
   input.yaw = s.yaw || 0; input.pitch = 0;
-  if (L.hold != null && ws.cur !== L.hold && !pk.done) ws.switchTo(L.hold, true); // back to the level's tool
+  const hold = PK_KITS[pk.kit].hold;
+  if (hold != null && ws.cur !== hold && !pk.done) ws.switchTo(hold, true); // back to the level's tool
+}
+// the weapons waiting on pickup pads: a spinning model over each
+function pkPickups(L) {
+  if (pk.picks) { scene.remove(pk.picks); pk.picks = null; } // (shared model geometry: removed, not disposed)
+  if (!L || !L.pickups || !L.pickups.length) return;
+  pk.picks = new THREE.Group();
+  for (const p of L.pickups) {
+    const g = new THREE.Group(), m = buildGun(WEAPONS[p.w]).group;
+    m.scale.setScalar(2.6); g.add(m);
+    m.position.sub(new THREE.Box3().setFromObject(m).getCenter(new THREE.Vector3())); // spin about its middle
+    g.position.set(p.x, p.y + 1.3, p.z); g.userData.p = p;
+    pk.picks.add(g);
+  }
+  scene.add(pk.picks);
 }
 function pkHud() {
   const el = document.getElementById('pkHud'); if (!el) return;
   const L = pk.lvl, on = !!(L && match && match.mode.parkour);
   el.classList.toggle('on', on); if (!on) return;
   el.querySelector('b').textContent = `${L.level}. ${levelName(L.level)}`;
-  el.querySelector('small').textContent = `LEVEL ${L.level} / ${PARKOUR_COUNT} · ${fmtTime(pk.t)}${pk.ci >= 0 ? ` · CHECKPOINT ${pk.ci + 1}` : ''}`;
+  const ch = Object.keys(pk.charges).map((k) => ` · ${PK_CHARGE[k]} ${pk.charges[k]}`).join('');
+  el.querySelector('small').textContent = `LEVEL ${L.level} / ${PARKOUR_COUNT} · ${fmtTime(pk.t)}${pk.ci >= 0 ? ` · CHECKPOINT ${pk.ci + 1}` : ''}${ch}`;
   el.querySelector('i').textContent = L.tip;
 }
 // each step: checkpoints, the finish pad, and the hop to the next level
 function pkStep(dt) {
   const L = pk.lvl, p = me.pos;
-  if (pk.done) {
-    pk.nextT -= dt;
-    if (pk.nextT <= 0 && L.level < PARKOUR_COUNT) pkLoad(L.level + 1);
-    return;
-  }
+  if (pk.done) return;
   pk.t += dt;
   const on = (c) => me.onGround && Math.hypot(p.x - c.x, p.z - c.z) < c.r && Math.abs(p.y - c.y) < 0.6;
-  for (let i = pk.ci + 1; i < L.checks.length; i++) if (on(L.checks[i])) { pk.ci = i; hud.toast('CHECKPOINT'); sfx.pad(); }
+  for (let i = pk.ci + 1; i < L.checks.length; i++) if (on(L.checks[i])) { pk.ci = i; pkRefill(L.checks[i].need); hud.toast('CHECKPOINT'); sfx.pad(); }
+  if (pk.picks) for (const g of pk.picks.children) {
+    const q = g.userData.p, here = pk.kit === q.kit;
+    g.visible = !here; g.rotation.y += dt * 1.6; g.position.y = q.y + 1.3 + Math.sin(pk.t * 2.4) * 0.15;
+    if (!here && Math.hypot(p.x - q.x, p.z - q.z) < q.r && Math.abs(p.y - q.y) < 1.2) { pkKit(q.kit); hud.toast(`PICKED UP ${WEAPONS[q.w].name.toUpperCase()}`); sfx.pad(); }
+  }
   if (on(L.goal)) {
-    pk.done = true; pk.nextT = 2.4;
     const n = L.level, first = !pk.save.best[n], best = !pk.save.best[n] || pk.t < pk.save.best[n];
     if (best) pk.save.best[n] = +pk.t.toFixed(2);
     pk.save.unlocked = Math.min(PARKOUR_COUNT, Math.max(pk.save.unlocked, n + 1));
     pk.save.cur = Math.min(PARKOUR_COUNT, n + 1); savePk();
-    hud.big(n === PARKOUR_COUNT ? 'ALL LEVELS CLEARED' : `LEVEL ${n} COMPLETE`, `${fmtTime(pk.t)}${best && !first ? ' · NEW BEST' : ''}`);
     sfx.roundWin();
+    const time = `${fmtTime(pk.t)}${best && !first ? ' · NEW BEST' : ''}`;
+    if (n < PARKOUR_COUNT) { pkLoad(n + 1, [`LEVEL ${n} CLEARED`, time]); return; } // straight on to the next level
+    pk.done = true; hud.big('ALL LEVELS CLEARED', time);
   }
   if ((pk.hudT = (pk.hudT || 0) - dt) <= 0) { pk.hudT = 0.1; pkHud(); }
 }
@@ -570,7 +610,8 @@ function meleeHit(def, dmg, opts = {}) {
     if (dist > range) continue;
     const ang = Math.acos(Math.max(-1, Math.min(1, f.dot(v.clone().normalize()))));
     if (!opts.all && ang > half && dist > 0.6) continue;
-    if (!clearLine(_o, c)) continue;
+    // point-blank (pressed together in a corner) the eye-to-chest line can graze the corner walls: try the head too
+    if (!clearLine(_o, c) && !(dist < 0.9 && clearLine(_o, c.clone().setY(c.y + 0.35)))) continue;
     hits.push({ dm, dist, c });
   }
   if (def.id === 'trowel') { // what the swing touches first: a brick?
@@ -587,8 +628,12 @@ function meleeHit(def, dmg, opts = {}) {
     let dd = dmg;
     if (def.backstab && dmg === def.dmg) { // behind the target (they're facing away from you) = backstab
       const yaw = h.dm.yaw ?? (h.dm.model ? h.dm.model.rotation.y : 0);
-      const tf = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw)), toMe = me.pos.clone().sub(h.dm.pos).setY(0).normalize();
-      if (tf.dot(toMe) < -0.25) { dd = def.backstab; hud.toast('BACKSTAB'); }
+      const tf = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw)), toMe = me.pos.clone().sub(h.dm.pos).setY(0);
+      const lim = def.backstabDot ?? -0.25;
+      // behind them by position, or (squeezed together in a corner, where positions overlap) both facing the same way
+      const byPos = toMe.lengthSq() > 0.04 && tf.dot(toMe.normalize()) < lim;
+      const byFacing = h.dist < 1.2 && tf.dot(flatForward()) > 0.55;
+      if (byPos || byFacing) { dd = def.backstab; hud.toast('BACKSTAB'); }
     }
     dealDamage(h.dm, dd, dd !== dmg, h.c, true); // a backstab counts as a critical (red number)
     sfx.meleeHit(def);
@@ -885,6 +930,7 @@ const ws = new WeaponSystem(loadout, {
   onFireFx(def) { vm.shot(); sfx.fire(def); },
   onAbilityDenied() { sfx.dry(); },
   onAbility({ def, a }) { useAbility(def, a); },
+  canAbility(def, a) { return !inParkour() || pkUseCharge(a.key); },
   onAbilityHit({ def, a }) { abilityHit(def, a); },
   onProjectile({ def, dir }) {
     eyePos(_o);
@@ -1118,8 +1164,8 @@ function renderLocker() {
     const vis = img ? `<canvas class="sw" width="256" height="256" data-tt="${id}"></canvas>` : kind === 'color' ? `<div class="swatch" style="background:#${it.hex.toString(16).padStart(6, '0')}"></div>` : `<div class="ficon">${icon({ none: 'ban', beanie: 'snowflake', cap: 'hard-hat', headset: 'headphones', bucket: 'sun', crown: 'crown', halo: 'circle-dashed' }[k], { size: 34, stroke: 1.8 })}</div>`;
     return `<button class="wcard ${cur === k ? 'on' : ''} ${ok ? '' : 'locked'}" data-kind="${kind}" data-k="${k}">${vis}<b>${it.name}</b>${it.desc ? `<small>${it.desc}</small>` : ''}${lockTag(id)}</button>`;
   }).join('')}</div></div>`;
-  $('tab-locker').innerHTML = sec('Wrap · applies to every gun and blade', 'wrap', WRAPS, settings.wrap, true) 
-    + sec('Avatar color · glove cuffs, visor and armbands', 'color', COLORS, settings.color, false) + sec('Headwear · seen in killcams', 'hat', HATS, settings.hat, false)
+  $('tab-locker').innerHTML = sec('Wrap', 'wrap', WRAPS, settings.wrap, true) 
+    + sec('Avatar color', 'color', COLORS, settings.color, false) + sec('Headwear', 'hat', HATS, settings.hat, false)
     + `<div class="lsec"><div class="lph">Level track</div><div class="track">${Object.entries(UNLOCKS).map(([l, id]) => { const nm = (x) => { const r = rewardInfo(x); return r.kind === 'w' ? WEAPONS[r.key].name : r.kind === 'fin' ? FINISHERS[r.key].name : r.name; }; return `<div class="ti ${progress.level >= +l ? 'got' : ''}"><b>${l}</b><span>${nm(id)}${BONUS[l] ? ' + ' + nm(BONUS[l]) : ''}</span></div>`; }).join('')}</div></div>`;
   // every wrap card shows its animated 1:1 image; hovering spins weapons wearing it
   turntable.set([...$('tab-locker').querySelectorAll('canvas.sw')].map((cv) => {
@@ -1219,7 +1265,7 @@ function startMatch(modeId, { defer = false } = {}) {
   const ids = Object.keys(MAPS), pkMode = !!MODES[modeId].parkour;
   loadMap(pkMode ? parkourLevel(Math.min(pk.save.cur, pk.save.unlocked)) : range ? 'crateyard' : settings.map === 'random' ? ids[Math.floor(Math.random() * ids.length)] : settings.map);
   for (const d of dummies) { d.model.visible = range && !pkMode; d.alive = range && !pkMode; d.hp = d.maxHp; d.bar.draw(1); }
-  if (!pkMode) { pk.lvl = null; pkHud(); }
+  if (!pkMode) { pk.lvl = null; pkPickups(null); pkHud(); }
   match = new Match(modeId, {
     map, player,
     makeBot: (team, colorIdx) => { const b = new Bot(scene, world, team, { colorIdx }); bots.push(b); return b; },

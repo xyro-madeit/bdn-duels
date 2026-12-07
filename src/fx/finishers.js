@@ -222,6 +222,77 @@ function fxSpotlight(pos, yaw, color, model) {
   });
 }
 
+// Midas Touch: the body freezes in its last pose and gold spreads over it like paint, outward from the chest with a
+// bright wet edge, until it's a polished gold statue. A gleam sweeps up it, sparkles twinkle around it, and it stands
+// there shining for a few seconds before sinking away.
+function midasMaterial(src, u) {
+  const m = new THREE.MeshStandardMaterial({ color: src && src.color ? src.color.clone() : new THREE.Color(0x888888), map: src ? src.map || null : null,
+    roughness: src && src.roughness !== undefined ? src.roughness : 0.7, metalness: src && src.metalness !== undefined ? src.metalness : 0.05, transparent: false });
+  m.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, u);
+    sh.vertexShader = 'varying vec3 vMidasW;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\nvMidasW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    sh.fragmentShader = 'uniform vec3 uOrigin; uniform float uR; uniform float uGlint; uniform float uFade;\nvarying vec3 vMidasW;\n'
+      + 'float midasN(vec3 p){ return fract(sin(dot(floor(p), vec3(12.9898, 78.233, 37.719))) * 43758.5453); }\n'
+      + sh.fragmentShader
+        .replace('#include <color_fragment>', `#include <color_fragment>
+          float mdD = distance(vMidasW, uOrigin) + (midasN(vMidasW * 14.0) - 0.5) * 0.14 + sin(vMidasW.y * 23.0 + vMidasW.x * 17.0) * 0.03;
+          float mdG = 1.0 - smoothstep(uR - 0.05, uR, mdD);
+          float mdEdge = smoothstep(uR - 0.14, uR - 0.04, mdD) * (1.0 - smoothstep(uR - 0.04, uR, mdD));
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.95, 0.6, 0.1), mdG);`)
+        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.26, mdG);')
+        .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = mix(metalnessFactor, 0.9, mdG);')
+        .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+          float mdGl = exp(-pow((vMidasW.y - uGlint) * 7.0, 2.0));
+          totalEmissiveRadiance += (vec3(1.0, 0.85, 0.45) * (mdEdge * 2.2 + mdG * mdGl * 1.3) + vec3(0.9, 0.5, 0.08) * mdG * 0.22) * uFade;`);
+  };
+  return m;
+}
+function fxMidas(pos, yaw, color, model) {
+  const u = { uOrigin: { value: pos.clone().add(new V3(0, 1.25, 0)) }, uR: { value: 0 }, uGlint: { value: -10 }, uFade: { value: 1 } };
+  let c = null;
+  if (model) {
+    model.updateMatrixWorld(true);
+    c = cloneModel(model, (m) => midasMaterial(Array.isArray(m) ? m[0] : m, u));
+    c.position.copy(model.position); c.rotation.copy(model.rotation); c.scale.copy(model.scale);
+    scene.add(c); model.visible = false;
+  }
+  if (sfx.midas) sfx.midas();
+  const grp = new THREE.Group(); scene.add(grp);
+  const halo = makeGlow(0xffcf5a, 3.4, 0); halo.position.copy(pos).add(new V3(0, 1.1, 0)); grp.add(halo);
+  const burst = makeGlow(0xfff1b0, 1.2, 0.9); burst.position.copy(u.uOrigin.value); grp.add(burst);
+  // sparkles: little four-point stars that twinkle around the statue
+  const star = (() => { const cv = document.createElement('canvas'); cv.width = cv.height = 64; const g = cv.getContext('2d'); const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.2, 'rgba(255,236,170,.7)'); gr.addColorStop(1, 'rgba(255,200,80,0)'); g.fillStyle = gr; g.beginPath(); for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4, r = i % 2 ? 5 : 32; g.lineTo(32 + Math.cos(a) * r, 32 + Math.sin(a) * r); } g.fill(); const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; return t; })();
+  const sparks = [];
+  for (let i = 0; i < 22; i++) {
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: star, color: 0xffe7a0, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
+    const a = Math.random() * Math.PI * 2, r = rand(0.25, 0.65);
+    sp.position.set(pos.x + Math.cos(a) * r, pos.y + rand(0.1, 2.0), pos.z + Math.sin(a) * r);
+    sp.userData = { ph: Math.random() * 6, sp: rand(3, 6), s: rand(0.12, 0.26), start: rand(0.2, 1.2) };
+    grp.add(sp); sparks.push(sp);
+  }
+  const STAND = 5.0, END = 6.0;
+  let t = 0;
+  addFx((dt) => {
+    t += dt;
+    u.uR.value = 2.6 * easeOut(clamp(t / 1.0, 0, 1));             // gold spreads over ~1 s
+    u.uGlint.value = t > 1.1 ? pos.y - 0.3 + ((t - 1.1) % 1.6) * 1.9 : -10; // a gleam sweeps up every 1.6 s
+    burst.material.opacity = Math.max(0, 0.9 - t * 1.6); burst.scale.setScalar(1.2 + t * 2.5);
+    halo.material.opacity = 0.32 * clamp((t - 0.6) / 0.5, 0, 1) * (0.8 + 0.2 * Math.sin(t * 4));
+    for (const sp of sparks) {
+      const d = sp.userData, k = t - d.start;
+      const tw = k > 0 ? Math.max(0, Math.sin(k * d.sp + d.ph)) : 0;
+      sp.material.opacity = tw; sp.scale.setScalar(d.s * (0.5 + tw)); sp.material.rotation = t * 1.5 + d.ph;
+    }
+    if (t > STAND) { // sink into the floor and fade
+      const k = (t - STAND) / (END - STAND);
+      if (c) c.position.y = pos.y - easeInOut(clamp(k, 0, 1)) * 2.2;
+      u.uFade.value = 1 - k; fadeGroup(grp, 1 - k);
+    }
+    if (t > END) { if (c) remove(c); remove(grp); star.dispose(); return false; }
+    return true;
+  });
+}
+
 export const FINISHERS = {
   ghost: { name: 'Ghost & Coffin', desc: 'A ghost floats up into an open coffin, and the lid slams shut.', fn: fxGhost },
   lightning: { name: 'Thunder Strike', desc: 'A bolt from the sky chars them and scorches the ground.', fn: fxLightning },
@@ -230,6 +301,7 @@ export const FINISHERS = {
   ember: { name: 'Ember Dissolve', desc: 'They glow hot and burn away into rising embers.', fn: fxEmber },
   pixel: { name: 'Pixel Delete', desc: 'They break into glowing voxels that blink out of existence.', fn: fxPixel },
   balloon: { name: 'Balloon Float', desc: 'A bunch of balloons carries them up into the sky.', fn: fxBalloon },
+  midas: { name: 'Midas Touch', desc: 'Gold spreads over them like paint, and they stay frozen in place as a shining gold statue.', fn: fxMidas },
   spotlight: { name: 'Spotlight Bow', desc: 'A spotlight snaps on, they take a bow, lights out.', fn: fxSpotlight },
 };
 export function playFinisher(kind, pos, yaw, color, model) {

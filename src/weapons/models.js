@@ -486,22 +486,47 @@ export function applyCosmetics(out, cos) {
   });
 }
 
-// Hand box at `hand` + forearm sleeve reaching toward `elbow` (parent-local coordinates).
-// cuff = avatar color band at the wrist.
-export function buildArm(hand, elbow, cuff = P.cuff, thick = false) {
+// First-person arm: a gloved hand (palm, knuckle pad, four curled fingers, thumb) at `hand` and a rounded, tapered
+// sleeve reaching toward `elbow` (parent-local coordinates). cuff = avatar color band at the wrist.
+// thick = one-handed items and fists: a bigger hand and a wider sleeve. left = mirror the thumb side.
+const ARM = {
+  glove: new THREE.MeshStandardMaterial({ color: 0x2a2d33, roughness: 0.78, metalness: 0.05 }),
+  pad: new THREE.MeshStandardMaterial({ color: 0x40444d, roughness: 0.7, metalness: 0.05 }),
+  sleeve: new THREE.MeshStandardMaterial({ color: 0x3a414b, roughness: 0.92, metalness: 0 }),
+  sleeveThick: new THREE.MeshStandardMaterial({ color: 0x23262c, roughness: 0.92, metalness: 0 }),
+};
+const ARM_GEO = {};
+function armGeo(key, make) { return ARM_GEO[key] || (ARM_GEO[key] = make()); }
+function fingerGeo(k) {
+  // a finger curled into the fist: arc from the knuckle top, forward, down and back under the palm
+  return armGeo('finger' + k, () => {
+    const g = new THREE.TorusGeometry(0.019 * k, 0.0098 * k, 8, 14, Math.PI * 1.25);
+    g.rotateZ(-Math.PI * 0.75); g.rotateY(Math.PI / 2); return g;
+  });
+}
+export function buildArm(hand, elbow, cuff = P.cuff, thick = false, left = false) {
   const arm = new THREE.Group();
-  // thick: the sleeve is ~0.11 m across on screen (about 2x), the hand is just a short skin-tone cap, and the cuff is a wide band
-  const w = thick ? 0.15 : 0.088;
-  const h = thick ? new THREE.Group() : part(arm, 0.07, 0.085, 0.1, P.skin, 0, 0, 0);
+  const k = thick ? 1.6 : 1;
   const dir = new THREE.Vector3().subVectors(elbow, hand);
   const len = dir.length() + 0.12;
   dir.normalize();
-  const fore = new THREE.Group();
+  const fore = new THREE.Group(); // +z runs up the forearm toward the elbow; the fingers point to -z
   fore.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir);
   arm.add(fore);
-  if (thick) { part(fore, w * 0.94, w * 0.94, 0.1, P.skin, 0, 0, 0.03); arm.add(h); } // skin-tone cap, lined up with the arm
-  part(fore, w, w, len, thick ? 0x17181c : P.sleeve, 0, 0, len / 2 + (thick ? 0.07 : 0.03));
-  part(fore, w + 0.012, w + 0.012, thick ? 0.07 : 0.014, cuff, 0, 0, thick ? 0.11 : 0.075); // avatar-color band at the wrist
+  const add = (geo, m, x, y, z, rx = 0, ry = 0, rz = 0, parent = fore) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.rotation.set(rx, ry, rz); o.castShadow = true; parent.add(o); return o; };
+  // glove
+  const h = new THREE.Group(); fore.add(h); if (left) h.scale.x = -1;
+  add(armGeo('palm' + k, () => new RoundedBoxGeometry(0.07 * k, 0.042 * k, 0.074 * k, 2, 0.015 * k)), ARM.glove, 0, 0, -0.03 * k, 0, 0, 0, h);
+  add(armGeo('knuckle' + k, () => new RoundedBoxGeometry(0.074 * k, 0.026 * k, 0.03 * k, 2, 0.011 * k)), ARM.pad, 0, 0.008 * k, -0.064 * k, 0, 0, 0, h);
+  for (const fx of [-0.026, -0.0088, 0.0088, 0.026]) add(fingerGeo(k), ARM.glove, fx * k, -0.012 * k, -0.07 * k + Math.abs(fx) * 0.12 * k, 0, 0, 0, h);
+  add(armGeo('thumb' + k, () => new THREE.CapsuleGeometry(0.0115 * k, 0.03 * k, 4, 10)), ARM.glove, -0.036 * k, -0.018 * k, -0.052 * k, -1.15, 0, 0.55, h);
+  add(armGeo('thumbBase' + k, () => new THREE.SphereGeometry(0.019 * k, 12, 10)), ARM.glove, -0.03 * k, -0.008 * k, -0.026 * k, 0, 0, 0, h);
+  // wrist, avatar-color cuff, sleeve (wider toward the elbow)
+  const r = thick ? 0.058 : 0.044;
+  add(armGeo('wrist' + k, () => new THREE.CylinderGeometry(0.03 * k, 0.03 * k, 0.04 * k, 16)), ARM.glove, 0, 0, 0.012 * k, Math.PI / 2);
+  add(armGeo('cuff' + thick, () => new THREE.CylinderGeometry(r * 1.1, r * 1.06, thick ? 0.07 : 0.03, 20)), mat(cuff), 0, 0, (thick ? 0.065 : 0.045), Math.PI / 2);
+  const sl = len + (thick ? 0.07 : 0.03);
+  add(new THREE.CylinderGeometry(r * 1.28, r, sl, 20, 1, true), thick ? ARM.sleeveThick : ARM.sleeve, 0, 0, (thick ? 0.07 : 0.04) + sl / 2, Math.PI / 2);
   arm.position.copy(hand);
   arm.userData.hand = h;
   return arm;
@@ -522,6 +547,6 @@ export function buildProjectile(kind) {
   else if (kind === 'frost') { part(g, 0.16, 0.16, 0.16, 0xbff0ff, 0, 0, 0, 0, { mat: { emissive: 0x5ec8ff, emissiveIntensity: 2.2 } }); part(g, 0.1, 0.1, 0.24, 0x9fe0ff, 0, 0, 0.14, 0, { outline: false, mat: { emissive: 0x5ec8ff, emissiveIntensity: 1.5 } }); }
   else if (kind === 'dagger') { buildDagger(g).rotation.y = Math.PI; g.scale.setScalar(1.6); } // flies tip first (+z faces the way it moves)
   else if (kind === 'flare') { part(g, 0.08, 0.08, 0.08, 0xffe066, 0, 0, 0, 0, { mat: { emissive: 0xff7a1a, emissiveIntensity: 3 } }); }
-  else { const b = BUILDERS[kind]; if (b) b(g, { muzzle: new THREE.Vector3() }); g.scale.setScalar(1.6); }
+  else { const glb = cloneModel(kind); if (glb) g.add(glb.group); else { const b = BUILDERS[kind]; if (b) b(g, { muzzle: new THREE.Vector3() }); } g.scale.setScalar(1.6); } // thrown utilities use their Blender model when it's loaded
   return g;
 }

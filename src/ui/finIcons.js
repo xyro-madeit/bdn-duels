@@ -37,6 +37,9 @@ export const FIN_SVG = {
     <ellipse cx="80" cy="22" rx="11" ry="13" fill="#ff3d7f"/><ellipse cx="100" cy="16" rx="11" ry="13" fill="#ffd166"/><ellipse cx="120" cy="24" rx="11" ry="13" fill="#2ee6c5"/>
     <g fill="#fff" opacity="0.6"><ellipse cx="76" cy="17" rx="3" ry="4"/><ellipse cx="96" cy="11" rx="3" ry="4"/><ellipse cx="116" cy="19" rx="3" ry="4"/></g>
     ${soldier(100, 112, '#2b2e33', 1, 'transform-origin="0 0"').replace('translate(100 112)', 'translate(100 112) scale(0.6)')}`,
+  midas: `${bg('#5a4214', '#1a1206')}${ground('#ffcf5a40')}<circle cx="100" cy="64" r="44" fill="#ffd166" opacity="0.18"/>
+    ${soldier(100, 104, '#e0a83a')}<path d="M88 30L96 104" stroke="#fff6c8" stroke-width="5" opacity="0.55"/>
+    <g fill="#fff6c8"><path d="M62 36l2 6 6 2-6 2-2 6-2-6-6-2 6-2z"/><path d="M140 52l2 5 5 2-5 2-2 5-2-5-5-2 5-2z"/><path d="M128 22l1.5 4 4 1.5-4 1.5-1.5 4-1.5-4-4-1.5 4-1.5z"/><path d="M70 82l1.5 4 4 1.5-4 1.5-1.5 4-1.5-4-4-1.5 4-1.5z"/></g>`,
   spotlight: `${bg('#2a2236', '#0a0810')}
     <path d="M100 0L60 104H140Z" fill="#fff4c8" opacity="0.28"/><path d="M100 0L76 104H124Z" fill="#fff4c8" opacity="0.25"/>
     <ellipse cx="100" cy="104" rx="34" ry="7" fill="#fff4c8" opacity="0.5"/>

@@ -67,6 +67,7 @@ export class WeaponSystem {
     if (s.abilityCd > 0 || !(this.state === 'ready' || this.state === 'inspect' || (this.isGun && this.state === 'reload'))) {
       this.hooks.onAbilityDenied && this.hooks.onAbilityDenied(d); return false;
     }
+    if (this.hooks.canAbility && !this.hooks.canAbility(d, a)) return false; // e.g. out of parkour charges
     s.abilityCd = Math.min(a.cd, this.cdCap); // cdCap is 1 s in the Practice Range
     const B = this.buffs;
     switch (a.key) {
@@ -152,7 +153,7 @@ export class WeaponSystem {
     if (cs.gunDef && cs.def === cs.gunDef && cs.mag <= 0) this.queueMorph(true); // out of rounds: the Gunblade stays a sword
     const dry = this.isGun && !cs.gunDef ? cs.mag <= 0 && cs.reserve <= 0 && this.buffs.noAmmo <= 0 && this.state !== 'reload' && this.fanLeft <= 0
       : this.def.kind === 'util' && cs.charges <= 0 && !isFinite(this.def.recharge) && this.state !== 'throw' && this.state !== 'cook' && this.cdCap === Infinity; // (the range refills utilities instead)
-    if (dry && !cs.gone) {
+    if (dry && !cs.gone && !cs.keep) { // (keep: an empty gun that stays in hand, e.g. the parkour RPG used only for rocket jumps)
       cs.gone = true;
       const nxt = this.firstAvail();
       this.hooks.onItemGone && this.hooks.onItemGone(cs.def);

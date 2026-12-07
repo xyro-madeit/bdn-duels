@@ -467,7 +467,7 @@ export class Viewmodel {
       if (gun.left) {
         const lh = toHolder(gun.left[0]);
         const le = gun.pose ? lh.clone().add(new THREE.Vector3(-0.24, -0.34, 0.24)) : toHolder(gun.left[1]);
-        gun.leftArm = buildArm(lh, le, cuff, gun.thickArms); holder.add(gun.leftArm); gun.leftHome = gun.leftArm.position.clone();
+        gun.leftArm = buildArm(lh, le, cuff, gun.thickArms, true); holder.add(gun.leftArm); gun.leftHome = gun.leftArm.position.clone();
       }
       gun.rightHome = gun.rightArm.position.clone();
       gun.magHome = gun.mag ? gun.mag.position.clone() : null;

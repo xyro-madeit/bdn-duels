@@ -2,7 +2,7 @@
 // scores, spawns and respawns. The game supplies the actors and reacts to events.
 export const MODES = {
   range: { id: 'range', name: 'Practice Range', desc: 'Test weapons on dummies.', range: true },
-  parkour: { id: 'parkour', name: 'Parkour', desc: '50 obstacle courses. Your progress saves.', range: true, parkour: true },
+  parkour: { id: 'parkour', name: 'Parkour', desc: '160 obstacle courses. Your progress saves.', range: true, parkour: true },
   duel: { id: 'duel', name: 'Duel 1v1', desc: 'You vs 1 bot.', teams: [1, 1], goal: 5, rounds: true },
   '2v2': { id: '2v2', name: '2v2', desc: 'You + a bot vs 2 bots.', teams: [2, 2], goal: 5, rounds: true },
   '1v1v1': { id: '1v1v1', name: '1v1v1', desc: 'You vs 2 other bots, FFA.', teams: [1, 1, 1], goal: 5, rounds: true, spread: true },

@@ -112,6 +112,8 @@ export const sfx = {
   roundWin() { if (sample('roundWin', 1)) return; [660, 880, 1320].forEach((f, i) => tone(f, 0.22, 0.18, 'triangle', 1, i * 0.09)); },
   roundLose() { if (sample('roundLose', 1)) return; [440, 330, 220].forEach((f, i) => tone(f, 0.25, 0.18, 'triangle', 1, i * 0.1)); },
   ability() { if (!sample('ability', 0.9)) tone(500, 0.3, 0.15, 'sine', 2.4); },
+  // Midas Touch: a bright rising chime and a fizz of sparkle as the gold spreads
+  midas() { [1047, 1319, 1568, 2093, 2637].forEach((f, i) => tone(f, 0.55, 0.09, 'sine', 1, i * 0.08)); noise(1.0, 7000, 0.7, 0.12, 'highpass', 0.05); },
   levelUp() { if (!sample('levelUp', 1)) this.roundWin(); },
   ui() { if (!sample('ui', 1, 0.95 + Math.random() * 0.1)) tone(700, 0.04, 0.08, 'sine', 1.2); },
   unlock() { if (!sample('unlock', 1)) tone(880, 0.2, 0.15, 'triangle', 1.5); },

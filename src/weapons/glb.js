@@ -12,8 +12,11 @@ import { addDetail } from '../fx/detail.js';
 export const MODEL_IDS = ['striker', 'triburst', 'wasp', 'breacher', 'twinfang', 'longshot', 'quill', 'buzzsaw', 'glasscannon',
   'sidekick', 'judge', 'hornet', 'signal', 'rpg',
   'knife', 'butterfly', 'karambit', 'rapier', 'bat', 'shard', 'katana', 'doubleedge', 'scythe', 'hammer', 'axe', 'permafrost', 'gunblade', 'gunblade_blade',
-  'energy', 'trowel', 'medkit', 'warhorn', 'flash'];
+  'energy', 'trowel', 'medkit', 'warhorn', 'flash', 'frag', 'molotov'];
 const cache = {};
+// red-dot optics: clear, faintly blue glass you look straight through, and an unlit red dot on it
+const SIGHT_GLASS = new THREE.MeshBasicMaterial({ name: 'M_SightGlass', color: 0xa8dcff, transparent: true, opacity: 0.16, depthWrite: false });
+const SIGHT_DOT = new THREE.MeshBasicMaterial({ name: 'M_Dot', color: 0xff2424 });
 export const ROLE_BY_MATERIAL = { M_Body: 'body', M_Furniture: 'wrap', M_Accent: 'accent', M_Blade: 'steel' };
 
 export function preloadModels(onEach) {
@@ -26,6 +29,8 @@ export function preloadModels(onEach) {
         if (!o.isMesh) return;
         o.castShadow = true; o.receiveShadow = true;
         if (o.material && o.material.name === 'M_GlassWeapon') { o.material = glassMaterial(); o.castShadow = false; o.renderOrder = 2; }
+        else if (o.material && o.material.name === 'M_SightGlass') { o.material = SIGHT_GLASS; o.castShadow = false; o.renderOrder = 2; }
+        else if (o.material && o.material.name === 'M_Dot') { o.material = SIGHT_DOT; o.castShadow = false; o.renderOrder = 3; }
         else addDetail(o.material);
       });
       cache[id] = mergeStatic(g.scene);
