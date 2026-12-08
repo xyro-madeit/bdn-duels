@@ -187,9 +187,9 @@ export class Hud {
     const gap = style === 'static' ? 5 : Math.max(4, Math.min(22, 4 + px * 0.45));
     this.xh.style.setProperty('--gap', gap + 'px');
     const isGun = ws.isGun;
-    this.xh.style.opacity = (isGun && ws.adsT > 0.5) || ws.state === 'inspect' ? 0 : 1;
+    this.xh.style.opacity = (isGun && ws.adsT > 0.5 && this.aimAnim !== false) || ws.state === 'inspect' ? 0 : 1; // (aiming animations off: keep the crosshair)
     if (!isGun) this.xh.style.setProperty('--gap', '4px');
-    const sc = this.root.querySelector('#scopeOv'), on = !!d.scope && ws.adsT > 0.85;
+    const sc = this.root.querySelector('#scopeOv'), on = !!d.scope && ws.adsT > 0.85 && this.aimAnim !== false;
     sc.style.opacity = on ? 1 : 0;
     const xb = d.scope === 'crossbow'; // crossbow optic: a lens circle with the world still visible around it
     if (xb !== sc.classList.contains('xb')) sc.classList.toggle('xb', xb);

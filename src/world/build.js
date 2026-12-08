@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { TOON } from './toon.js';
+import { buildLava } from './lava.js';
 
 // Turns a map's block list into colliders + merged meshes, one per surface type.
 // Each block gets world-scale UVs (box-projected, 1 texture tile = 2 m) so textures never stretch,
@@ -20,9 +21,10 @@ export function buildMap(scene, world, map) {
   for (const c of map.colliders || []) world.add([c[0], c[1], c[2]], [c[3], c[4], c[5]]);
   if (map.mesh) group.add(meshFromTris(map));
   for (const [x0, y0, z0, x1, y1, z1, key, solid] of all) {
-    if (solid && y1 - y0 > 0.03) world.add([x0, y0, z0], [x1, y1, z1]); // (paint: road lines, stripes, paths don't collide)
-    if (key === 'ground') continue;
     const surf = (map.surfaces && map.surfaces[key]) || SURFACE[key] || 'concrete';
+    // (paint: road lines, stripes, paths don't collide). Surface 'none': an invisible barrier that also eats projectiles
+    if (solid && y1 - y0 > 0.03) world.add([x0, y0, z0], [x1, y1, z1], surf === 'none' ? { barrier: true } : {});
+    if (key === 'ground' || surf === 'none') continue;
     const rad = surf === 'soft' ? Math.min(0.35, (x1 - x0) / 2.2, (y1 - y0) / 2.2, (z1 - z0) / 2.2) : 0;
     const g = rad > 0.02 ? new RoundedBoxGeometry(x1 - x0, y1 - y0, z1 - z0, 2, rad) : new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0);
     g.translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
@@ -31,13 +33,14 @@ export function buildMap(scene, world, map) {
     col.set(map.palette[key] || '#888888');
     const jitter = 0.94 + (Math.abs(Math.sin(x0 * 12.9 + z0 * 78.2 + y0 * 3.7)) * 0.12);
     const toon = toonOf(surf);
-    const tile = toon ? toon.tile : surf === 'container' ? 2.6 : surf === 'grid' ? GRID_TILE : surf.startsWith('img:') ? map.texTile || 2 : 2;
+    const grid = surf === 'grid' || surf === 'gridwall';
+    const tile = toon ? toon.tile : surf === 'container' ? 2.6 : grid ? map.gridTile || GRID_TILE : surf.startsWith('img:') ? map.texTile || 2 : 2;
     // grid tiles: every face is split into whole tiles, edge to edge (no cut-off tiles at the edges)
     const fit = (v, lo, hi) => ((v - lo) / (hi - lo)) * Math.max(1, Math.round((hi - lo) / tile));
     for (let i = 0; i < pos.count; i++) {
       const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
       const nx = Math.abs(nor.getX(i)), ny = Math.abs(nor.getY(i));
-      if (surf === 'grid') {
+      if (grid) {
         if (ny > 0.5) uv.setXY(i, fit(x, x0, x1), fit(z, z0, z1));
         else if (nx > 0.5) uv.setXY(i, fit(z, z0, z1), fit(y, y0, y1));
         else uv.setXY(i, fit(x, x0, x1), fit(y, y0, y1));
@@ -57,9 +60,9 @@ export function buildMap(scene, world, map) {
       if (side) { const sk = 'toon:' + toon.side; (buckets[sk] || (buckets[sk] = [])).push(side); }
     } else (buckets[surf] || (buckets[surf] = [])).push(g);
   }
-  for (const surf in buckets) {
+  for (const surf in buckets) { // ('gridwall': room walls and roofs, cast no shadow or they'd shade the whole room)
     const mesh = new THREE.Mesh(mergeGeometries(buckets[surf].map((g) => (g.index ? g.toNonIndexed() : g))), surfaceMaterial(surf));
-    mesh.castShadow = surf !== 'ceiling' && surf !== 'glow' && surf !== 'beam'; mesh.receiveShadow = surf !== 'glow' && surf !== 'beam';
+    mesh.castShadow = surf !== 'ceiling' && surf !== 'gridwall' && surf !== 'glow' && surf !== 'beam'; mesh.receiveShadow = surf !== 'glow' && surf !== 'beam';
     mesh.userData.surface = surf; // (map previews hide ceilings to show the layout from above)
     group.add(mesh);
   }
@@ -68,9 +71,15 @@ export function buildMap(scene, world, map) {
   // lava or water: a flat sheet that eliminates whoever drops into it
   world.hazardY = null;
   if (map.liquid) {
-    const L = map.liquid, sheet = new THREE.Mesh(new THREE.PlaneGeometry(L.size || 600, L.size || 600), liquidMaterial(L));
-    sheet.rotation.x = -Math.PI / 2; sheet.position.y = L.y; sheet.receiveShadow = L.kind !== 'lava';
-    group.add(sheet);
+    const L = map.liquid;
+    if (L.kind === 'lava') { // a live liquid with bubbles (lava.js); the map's tick animates it
+      const lava = buildLava(L, L.size || 600, map.bounds);
+      group.add(lava.group); group.userData.tick = lava.tick;
+    } else {
+      const sheet = new THREE.Mesh(new THREE.PlaneGeometry(L.size || 600, L.size || 600), liquidMaterial(L));
+      sheet.rotation.x = -Math.PI / 2; sheet.position.y = L.y; sheet.receiveShadow = true;
+      group.add(sheet);
+    }
     world.hazardY = L.y + (L.depth ?? 0.15);
   }
 
@@ -196,18 +205,8 @@ function buildShapes(map, world) {
   return out;
 }
 
-// lava glows on its own (bright, unlit, with darker crust cells); water is a glossy tinted sheet
+// water: a glossy tinted sheet (lava is its own live shader, see lava.js)
 function liquidMaterial(L) {
-  if (L.kind === 'lava') {
-    const map = canvasTex(256, (g, s) => {
-      g.fillStyle = '#ff7a12'; g.fillRect(0, 0, s, s);
-      for (let i = 0; i < 70; i++) { const x = Math.random() * s, y = Math.random() * s, r = 8 + Math.random() * 26; const gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, 'rgba(255,214,90,.75)'); gr.addColorStop(1, 'rgba(255,214,90,0)'); g.fillStyle = gr; g.fillRect(x - r, y - r, r * 2, r * 2); }
-      g.strokeStyle = 'rgba(150,30,0,.55)'; g.lineWidth = 3;
-      for (let i = 0; i < 40; i++) { g.beginPath(); let x = Math.random() * s, y = Math.random() * s; g.moveTo(x, y); for (let k = 0; k < 4; k++) { x += Math.random() * 40 - 20; y += Math.random() * 40 - 20; g.lineTo(x, y); } g.stroke(); }
-    });
-    map.repeat.set((L.size || 600) / 14, (L.size || 600) / 14);
-    return new THREE.MeshBasicMaterial({ map, color: 0xffffff });
-  }
   const map = canvasTex(256, (g, s) => {
     g.fillStyle = '#ffffff'; g.fillRect(0, 0, s, s);
     g.strokeStyle = 'rgba(255,255,255,.9)'; g.globalAlpha = 0.35;
@@ -279,7 +278,7 @@ function surfaceMaterial(kind) {
   if (toon) {
     rough = toon.rough;
     map = canvasTex(512, (g, s) => toon.draw(g, s));
-  } else if (kind === 'grid' || kind === 'gridfloor') {
+  } else if (kind === 'grid' || kind === 'gridfloor' || kind === 'gridwall') {
     rough = 0.85;
     // neutral tile: the palette colour tints it. Seams ~86% and the + marks ~74% of the tile brightness,
     // like the reference sheet. Corners carry a quarter of a + each, so whole tiles meet in a full +.

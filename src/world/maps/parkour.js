@@ -54,6 +54,7 @@ class Course {
     this.r = rng(seed); this.blocks = []; this.pads = []; this.teleports = []; this.checks = []; this.decor = []; this.pickups = [];
     this.kit = kit; this.sec = {};
     this.x = 0; this.y = 6; this.z = 0; this.w = 0; this.d = 0; this.pi = 0; this.lane0 = 0;
+    this.lane = 0; this.lanes = []; // x extent of each teleporter lane's platforms
   }
   use(key) { this.sec[key] = (this.sec[key] || 0) + 1; return this; } // this section needs one more of `key`
   rr(a, b) { return a + (b - a) * this.r(); }
@@ -62,6 +63,7 @@ class Course {
   // a platform as a pillar down to the lava (Roblox-obby style); returns [x0, z0, x1, z1]
   box(cx, top, cz, w, d, key = this.key(), thick = null) {
     const x0 = cx - w / 2, x1 = cx + w / 2, z0 = cz - d / 2, z1 = cz + d / 2;
+    const L = this.lanes[this.lane] || (this.lanes[this.lane] = { x0: 1e9, x1: -1e9 }); L.x0 = Math.min(L.x0, x0); L.x1 = Math.max(L.x1, x1);
     this.blocks.push([x0, thick == null ? 0 : top - thick, z0, x1, top, z1, key]);
     return [x0, z0, x1, z1];
   }
@@ -130,7 +132,7 @@ class Course {
   tp() {
     this.hop(2, 4, 4);
     const a = [this.x, this.y, this.z + 2];
-    this.lane0 += 30; this.x = this.lane0; this.z = 0;
+    this.lane0 = Math.max(this.lane0 + 30, this.lanes[this.lane].x1 + 18); this.lane++; this.x = this.lane0; this.z = 0; // (always well clear of this lane)
     this.box(this.x, this.y, -2.5, 5, 5, 'run'); this.z = -5; this.w = 5; this.d = 5;
     const b = [this.x, this.y, -2.5];
     this.teleports.push({ a, b, r: 1.1 });
@@ -323,6 +325,12 @@ export function parkourLevel(n) {
     [x0 - t, 0, z0 - t, x0, H, z1 + t, 'wall'], [x1, 0, z0 - t, x1 + t, H, z1 + t, 'wall'],
     [x0, 0, z0 - t, x1, H, z0, 'wall'], [x0, 0, z1, x1, H, z1 + t, 'wall'],
   ];
+  // invisible walls between teleporter lanes, floor to ceiling, so no tool (rocket jump, grapple, dash) can carry you
+  // across to the next lane; grapple bolts and rockets that touch one just vanish (see 'inv' in build.js)
+  for (let k = 0; k + 1 < c.lanes.length; k++) {
+    const mid = (c.lanes[k].x1 + c.lanes[k + 1].x0) / 2;
+    room.push([mid - 0.5, 0, z0, mid + 0.5, H, z1, 'inv']);
+  }
   // centre everything on the origin (the sun's shadow area is centred there)
   const cx = Math.round((x0 + x1) / 2), cz = Math.round((z0 + z1) / 2), size = Math.max(x1 - x0, z1 - z0);
   const mv = (b) => [b[0] - cx, b[1], b[2] - cz, b[3] - cx, b[4], b[5] - cz, b[6]];
@@ -333,9 +341,9 @@ export function parkourLevel(n) {
   const m = {
     id: 'pk' + n, name: `${n}. ${name}`, parkour: true, size, noGround: true, killY: -6,
     bounds: { x0, x1, z0, z1 },
-    palette: { p0: T.p[0], p1: T.p[1], p2: T.p[2], run: T.run, roof: T.roof, wall: T.wall, floor: '#1a1a1a', fin: '#5dff9a', finb: '#5dff9a', cp: '#ffe066', pad: '#ff4fd8', tp: '#5ad1ff', tpb: '#5ad1ff', pick: '#ffb84d' },
-    surfaces: { p0: 'img:stud', p1: 'img:stud', p2: 'img:stud', run: 'img:stud', roof: 'img:stud', wall: 'ceiling', floor: 'ceiling', fin: 'glow', cp: 'glow', pad: 'glow', tp: 'glow', pick: 'glow', finb: 'beam', tpb: 'beam' },
-    texTile: 2.24,
+    palette: { p0: T.p[0], p1: T.p[1], p2: T.p[2], run: T.run, roof: T.roof, wall: '#7a7c92', floor: '#1a1a1a', fin: '#5dff9a', finb: '#5dff9a', cp: '#ffe066', pad: '#ff4fd8', tp: '#5ad1ff', tpb: '#5ad1ff', pick: '#ffb84d' },
+    surfaces: { p0: 'img:stud', p1: 'img:stud', p2: 'img:stud', run: 'img:stud', roof: 'img:stud', wall: 'gridwall', floor: 'ceiling', inv: 'none', fin: 'glow', cp: 'glow', pad: 'glow', tp: 'glow', pick: 'glow', finb: 'beam', tpb: 'beam' },
+    texTile: 2.24, gridTile: 2, // walls and ceiling: the Arena's grey tiles, 2 m each
     liquid: { kind: 'lava', y: 0.5, color: T.lava, size: size + 20 },
     env: { sky: T.sky, fog: 0x000000, fogNear: 200, fogFar: 400, sun: 1.9, sunPos: [16, 22, 12], shadows: size < 140, hemi: 0.75, hemiGround: 0xff7a3a },
     spawns: [{ x: sp.x, z: sp.z, yaw: 0 }], teamSpawns: [[{ x: sp.x, z: sp.z, yaw: 0 }], [{ x: sp.x, z: sp.z, yaw: 0 }]], ffaSpawns: [{ x: sp.x, z: sp.z, yaw: 0 }],

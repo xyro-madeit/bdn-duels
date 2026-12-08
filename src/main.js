@@ -35,7 +35,6 @@ import { FPSCamera } from './fps/camera.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { renderThumbs } from './ui/thumbs.js';
 import { HoverPreview } from './ui/hoverpreview.js';
-import { drawSwatch } from './progression/wraps.js';
 import { Turntable } from './ui/turntable.js';
 import { LoadingScreen, PickScreen, MapVote } from './ui/flow.js';
 import { finImg } from './ui/finIcons.js';
@@ -45,6 +44,7 @@ import { preloadModels } from './weapons/glb.js';
 import { buildGun } from './weapons/models.js';
 import { Progress, XP_RULES, xpToNext, MAX_LEVEL, UNLOCKS, BONUS } from './progression/xp.js';
 import { WRAPS, COLORS, HATS, rewardInfo } from './progression/cosmetics.js';
+import { SKINS, skinOf } from './progression/skins.js';
 import { findMatch, newCode } from './net/lobby.js';
 import { RemotePlayer, SNAP_HZ } from './net/remote.js';
 import { backend } from './net/net.js';
@@ -216,7 +216,7 @@ scene.add(playerSoldier.group);
 
 // ---------- settings (saved in this browser)
 const SETTINGS_KEY = 'bdn_duels_settings';
-const settings = { sens: 0.8, fov: 90, bob: 0.6, diff: 'normal', finisher: 'shatter', mode: 'duel', map: 'random', wrap: 'none', skin: 'none', color: 'graphite', hat: 'none', crosshair: 'cross', shadows: true, perf: false, padSens: 1, invertY: false, aimAssist: 'strong', name: 'Player' + Math.floor(1000 + Math.random() * 9000) };
+const settings = { sens: 0.8, fov: 90, bob: 0.6, diff: 'normal', finisher: 'shatter', mode: 'duel', map: 'random', wrap: 'none', skins: {}, color: 'graphite', hat: 'none', crosshair: 'cross', aimAnim: true, shadows: true, perf: false, padSens: 1, invertY: false, aimAssist: 'strong', name: 'Player' + Math.floor(1000 + Math.random() * 9000) };
 const progress = new Progress();
 try { Object.assign(settings, JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}')); } catch (e) {}
 if (settings.aimAssist === true || settings.aimAssist === false || settings.aimAssist === undefined) settings.aimAssist = 'strong';
@@ -243,6 +243,7 @@ function renderAssist() {
   $('sAssist').querySelectorAll('button').forEach((b) => b.onclick = () => { settings.aimAssist = b.dataset.k; applySettings(); renderAssist(); sfx.ui(); });
 }
 renderAssist();
+$('sAimAnim').checked = settings.aimAnim !== false; $('sAimAnim').onchange = () => { settings.aimAnim = $('sAimAnim').checked; applySettings(); vm.aimAnim = hud.aimAnim = settings.aimAnim; };
 $('sShadows').checked = !!settings.shadows; $('sShadows').onchange = () => { settings.shadows = $('sShadows').checked; applySettings(); };
 $('sPerf').checked = !!settings.perf; $('sPerf').onchange = () => { settings.perf = $('sPerf').checked; applySettings(); };
 // crosshair style picker (Settings)
@@ -327,6 +328,7 @@ function drawGraph() {
 const vm = new Viewmodel();
 const impacts = new Impacts(scene);
 const hud = new Hud($('hud'));
+vm.aimAnim = hud.aimAnim = settings.aimAnim !== false; // aiming animations off: aiming still zooms and tightens your aim, but the sights don't come up
 // Top-bar portraits: everyone's own avatar headshot, level and device (mouse + keyboard or controller)
 hud.setProfiles((a) => {
   if (a.isPlayer) return { img: portrait({ teamColor: TEAM_COLORS[0], outfit: 'you', hat: settings.hat, color: (COLORS[settings.color] || {}).hex }), lvl: progress.level, dev: input.device };
@@ -500,6 +502,7 @@ function dealDamage(dm, dmg, head, point, quiet, attacker = player, weapon = ws.
   // Frozen solid: the ice soaks half of every hit. Online the shooter's side already halved it, so don't halve it again here.
   if (isFrozen(dm) && !(dm === player && attacker && attacker.isRemote)) dmg *= 0.5;
   if (dm.isRemote && attacker === player) { if (weapon && weapon.light) { lightHit.dmg += dmg; lightHit.w = weapon.id; } else nsend('hit', { dmg, head, w: weapon && weapon.id }); }
+  if (point && point.isVector3) dm.lastHit = point.clone(); // (finishers can start from where the killing hit landed)
   const killed = dm.damage(dmg, weapon);
   if (dm === player && dmg > 0) ws.cancelChannel();
   if (dm !== player && dmg > 0 && dm.model) hitFlash(dm.model, head ? 1 : 0.85); // red flash + jitter on whoever you hit
@@ -518,7 +521,7 @@ function dealDamage(dm, dmg, head, point, quiet, attacker = player, weapon = ws.
 }
 
 function onKilled(victim, killer, weapon, head) {
-  if (victim.isDummy) { victim.finished = true; if (killer === player) playFinisher(settings.finisher, victim.pos.clone(), victim.model.rotation.y, 0xd8433a, victim.model); return; }
+  if (victim.isDummy) { victim.finished = true; if (killer === player) playFinisher(settings.finisher, victim.pos.clone(), victim.model.rotation.y, 0xd8433a, victim.model, victim.lastHit); return; }
   // online: tell the opponent first, so they count the kill before the host's round-over arrives
   if (victim === player) nsend('dead', { by: killer && killer.isRemote ? 1 : 0, w: weapon && weapon.id, head: !!head });
   hud.feed(killer, victim, weapon, head);
@@ -526,7 +529,7 @@ function onKilled(victim, killer, weapon, head) {
   // finisher on the last kill of a round (or every kill in FFA)
   if (roundOver || (match && match.mode.ffa)) {
     const kind = killer === player ? settings.finisher : killer && killer.finisher;
-    if (victim.isBot || victim.isRemote) playFinisher(kind || 'shatter', victim.pos.clone(), victim.yaw, 0xd8433a, victim.model);
+    if (victim.isBot || victim.isRemote) playFinisher(kind || 'shatter', victim.pos.clone(), victim.yaw, 0xd8433a, victim.model, victim.lastHit);
   }
   if (victim === player) {
     vm.hidden = true;
@@ -597,7 +600,23 @@ function flashPlayer(point, r) {
 
 // Melee: everything in the swing arc (wide weapons cleave, narrow ones hit the nearest).
 // opts: { reach, all: hit in 360°, range, knock, launch }
-function meleeHit(def, dmg, opts = {}) {
+// Whether a backstab would land: behind the target (they're facing away from you), or squeezed together in a
+// corner (positions overlap) both facing the same way.
+function isBehind(h, def) {
+  const yaw = h.dm.yaw ?? (h.dm.model ? h.dm.model.rotation.y : 0);
+  const tf = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw)), toMe = me.pos.clone().sub(h.dm.pos).setY(0);
+  const lim = def.backstabDot ?? -0.25;
+  const byPos = toMe.lengthSq() > 0.04 && tf.dot(toMe.normalize()) < lim;
+  const byFacing = h.dist < 1.2 && tf.dot(flatForward()) > 0.55;
+  return byPos || byFacing;
+}
+// At the start of a knife swing: is the target it will hit someone whose back is turned? (knife skins play their backstab move)
+function predictBackstab(def) {
+  if (!def.backstab) return false;
+  const hits = meleeTargets(def, {});
+  return !!hits.length && isBehind(hits[0], def);
+}
+function meleeTargets(def, opts) {
   eyePos(_o);
   const f = lookDir();
   const half = (def.arc / 2) * Math.PI / 180;
@@ -614,6 +633,12 @@ function meleeHit(def, dmg, opts = {}) {
     if (!clearLine(_o, c) && !(dist < 0.9 && clearLine(_o, c.clone().setY(c.y + 0.35)))) continue;
     hits.push({ dm, dist, c });
   }
+  return hits.sort((a, b) => a.dist - b.dist);
+}
+function meleeHit(def, dmg, opts = {}) {
+  const hits = meleeTargets(def, opts); // (sets _o to the eye)
+  const f = lookDir();
+  const range = (opts.range || def.range) + (opts.reach || 0);
   if (def.id === 'trowel') { // what the swing touches first: a brick?
     const w = world.raycast([_o.x, _o.y, _o.z], [f.x, f.y, f.z], range + 0.4);
     if (w && w.box && w.box.brick && !hits.some((h) => h.dist < w.t)) {
@@ -622,19 +647,10 @@ function meleeHit(def, dmg, opts = {}) {
       sfx.meleeHit(def); return 1;
     }
   }
-  hits.sort((a, b) => a.dist - b.dist);
   const cleave = opts.all || def.arc >= 100;
   for (const h of cleave ? hits : hits.slice(0, 1)) {
     let dd = dmg;
-    if (def.backstab && dmg === def.dmg) { // behind the target (they're facing away from you) = backstab
-      const yaw = h.dm.yaw ?? (h.dm.model ? h.dm.model.rotation.y : 0);
-      const tf = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw)), toMe = me.pos.clone().sub(h.dm.pos).setY(0);
-      const lim = def.backstabDot ?? -0.25;
-      // behind them by position, or (squeezed together in a corner, where positions overlap) both facing the same way
-      const byPos = toMe.lengthSq() > 0.04 && tf.dot(toMe.normalize()) < lim;
-      const byFacing = h.dist < 1.2 && tf.dot(flatForward()) > 0.55;
-      if (byPos || byFacing) { dd = def.backstab; hud.toast('BACKSTAB'); }
-    }
+    if (def.backstab && dmg === def.dmg && isBehind(h, def)) { dd = def.backstab; hud.toast('BACKSTAB'); } // behind the target = backstab
     dealDamage(h.dm, dd, dd !== dmg, h.c, true); // a backstab counts as a critical (red number)
     sfx.meleeHit(def);
     impacts.puff(h.c, [-f.x, -f.y, -f.z], 0xb03a2e, 6);
@@ -817,6 +833,7 @@ const proj = new Projectiles(scene, world, {
   hitscan: (o, d, r, p) => hitscan(o, d, r, p && p.ghost && net ? net.remote : player),
   onHit(p, hit, point) {
     const def = p.def;
+    if (hit.kind === 'world' && hit.box && hit.box.barrier) return; // an invisible lane wall: the projectile just vanishes (no blast, no grapple)
     if (p.ghost) { // the opponent's projectile: visuals only (their client sends the damage)
       if (hit.kind === 'world') impacts.puff(point, hit.normal, def.proj && def.proj.model === 'flare' ? 0xff8a2a : undefined);
       if (def.proj && def.proj.zone) flareLand(point, def, null, true);
@@ -893,6 +910,7 @@ const ws = new WeaponSystem(loadout, {
       if (i < 4) impacts.tracer(_m, end);
       if (!hit) return;
       if (hit.kind === 'world') {
+        if (hit.box && hit.box.barrier) return; // invisible lane wall: no bullet holes hanging in the air
         if (hit.box && hit.box.brick) breakBrick(hit.box, (slug ? 90 : def.dmg) * dmgMul);
         if (def.light) { if (Math.random() < 0.3) impacts.puff(end, hit.normal, 0x7ff9ff, 1); return; }
         if (i < 5) impacts.hole(end, hit.normal); impacts.puff(end, hit.normal, undefined, dirs.length > 1 ? 2 : 6); if (i === 0) sfx.impact(); return;
@@ -941,7 +959,8 @@ const ws = new WeaponSystem(loadout, {
   },
   onPump() { sfx.pump(); },
   onInspect() { sfx.inspect(); },
-  onSwing(def) { sfx.swing(def); nsend('swing', { w: def.id }); },
+  inspectFor(d) { const s = skinOf(d.id, settings.skins); return s && s.inspect; }, // a knife skin's own inspect
+  onSwing(def) { sfx.swing(def); nsend('swing', { w: def.id }); vm.skinStab = predictBackstab(def); },
   onMelee({ def, dmg, reach }) { meleeHit(def, dmg || def.dmg, { reach }); },
   onThrow({ def, fuseLeft }) {
     eyePos(_o);
@@ -962,8 +981,11 @@ const debug = { ads: false, strafe: false }; // automation-only overrides (windo
 initFinishers(scene, camera);
 // equipped cosmetics must be unlocked (e.g. after a progress reset)
 for (const [k, pre, def] of [['finisher', 'fin', 'shatter'], ['wrap', 'wrap', 'none'], ['color', 'color', 'graphite'], ['hat', 'hat', 'none']]) if (!progress.has(pre + ':' + settings[k])) settings[k] = def;
+if (!WRAPS[settings.wrap]) settings.wrap = 'none'; // (a wrap that was retired)
+if (!settings.skins || typeof settings.skins !== 'object') settings.skins = {};
+for (const w in settings.skins) if (!SKINS[w] || !SKINS[w][settings.skins[w]] || !progress.has('skin:' + settings.skins[w])) delete settings.skins[w];
 function applyCosmetics() {
-  vm.setCosmetics({ wrap: settings.wrap, cuff: COLORS[settings.color].hex });
+  vm.setCosmetics({ wrap: settings.wrap, cuff: COLORS[settings.color].hex, skins: { ...settings.skins } });
   setSoldierLook(playerSoldier, { color: COLORS[settings.color].hex, hat: settings.hat });
   applySettings();
 }
@@ -1126,7 +1148,7 @@ function renderLobby() {
   $('ptitle').textContent = `Choose ${SLOT_NAMES[pickSlot]}`;
   $('lgrid').innerHTML = byslot(SLOTS[pickSlot]).map((w) => `<button class="wcard ${loadout[pickSlot] === w.id ? 'on' : ''} ${progress.has('w:' + w.id) ? '' : 'locked'}" data-id="${w.id}"><canvas class="tt" width="280" height="150"></canvas><b>${w.name}</b><small>${KIND_NAMES[w.kind]}${w.ability ? ' · ' + w.ability.name : ''}</small>${lockTag('w:' + w.id)}</button>`).join('');
   // every weapon card is a live model, turning slowly
-  gridTT.set([...$('lgrid').querySelectorAll('.wcard')].map((b) => ({ canvas: b.querySelector('canvas'), def: WEAPONS[b.dataset.id], cos: { wrap: settings.wrap } })));
+  gridTT.set([...$('lgrid').querySelectorAll('.wcard')].map((b) => ({ canvas: b.querySelector('canvas'), def: WEAPONS[b.dataset.id], cos: { wrap: settings.wrap, skins: settings.skins } })));
   if (!input.active) gridTT.start();
   renderDetail(hoverId || loadout[pickSlot]);
   $('lslots').querySelectorAll('.lslot').forEach((b) => b.onclick = () => { pickSlot = +b.dataset.i; hoverId = null; sfx.ui(); renderLobby(); });
@@ -1143,7 +1165,7 @@ function renderDetail(id) {
   $('ldetail').innerHTML = `<canvas class="tt big" width="520" height="260"></canvas><div class="type">${SLOT_NAMES[SLOTS.indexOf(w.slot)]} · ${KIND_NAMES[w.kind]}</div><h2>${w.name}</h2><p>${w.desc}</p>
     ${statsOf(w).map(([n, v, t]) => `<div class="stat"><span>${n}</span><i><u style="width:${pct(v)}%"></u></i><em>${t}</em></div>`).join('')}
     ${w.ability ? `<div class="abilitybox"><div class="t">${w.ability.name}<span>${w.ability.passive ? 'Passive' : 'E · ' + w.ability.cd + 's'}</span></div><p>${w.ability.desc}</p></div>` : ''}`;
-  detailTT.set([{ canvas: $('ldetail').querySelector('canvas'), def: w, cos: { wrap: settings.wrap } }]);
+  detailTT.set([{ canvas: $('ldetail').querySelector('canvas'), def: w, cos: { wrap: settings.wrap, skins: settings.skins } }]);
   if (!input.active) detailTT.start();
 }
 document.querySelectorAll('#ltabs button').forEach((b) => b.onclick = () => {
@@ -1164,19 +1186,20 @@ function renderLocker() {
     const vis = img ? `<canvas class="sw" width="256" height="256" data-tt="${id}"></canvas>` : kind === 'color' ? `<div class="swatch" style="background:#${it.hex.toString(16).padStart(6, '0')}"></div>` : `<div class="ficon">${icon({ none: 'ban', beanie: 'snowflake', cap: 'hard-hat', headset: 'headphones', bucket: 'sun', crown: 'crown', halo: 'circle-dashed' }[k], { size: 34, stroke: 1.8 })}</div>`;
     return `<button class="wcard ${cur === k ? 'on' : ''} ${ok ? '' : 'locked'}" data-kind="${kind}" data-k="${k}">${vis}<b>${it.name}</b>${it.desc ? `<small>${it.desc}</small>` : ''}${lockTag(id)}</button>`;
   }).join('')}</div></div>`;
-  $('tab-locker').innerHTML = sec('Wrap', 'wrap', WRAPS, settings.wrap, true) 
+  $('tab-locker').innerHTML = sec('Wrap', 'wrap', WRAPS, settings.wrap, true) + sec('Knife skin', 'skin', SKINS.knife, settings.skins.knife || 'none', true)
     + sec('Avatar color', 'color', COLORS, settings.color, false) + sec('Headwear', 'hat', HATS, settings.hat, false)
     + `<div class="lsec"><div class="lph">Level track</div><div class="track">${Object.entries(UNLOCKS).map(([l, id]) => { const nm = (x) => { const r = rewardInfo(x); return r.kind === 'w' ? WEAPONS[r.key].name : r.kind === 'fin' ? FINISHERS[r.key].name : r.name; }; return `<div class="ti ${progress.level >= +l ? 'got' : ''}"><b>${l}</b><span>${nm(id)}${BONUS[l] ? ' + ' + nm(BONUS[l]) : ''}</span></div>`; }).join('')}</div></div>`;
-  // every wrap card shows its animated 1:1 image; hovering spins weapons wearing it
+  // every wrap card shows a live swatch sheet; hovering spins weapons wearing it
   turntable.set([...$('tab-locker').querySelectorAll('canvas.sw')].map((cv) => {
     const [kind, k] = cv.dataset.tt.split(':');
-    return { canvas: cv, kind, key: k, swatch: (ctx, t, size) => drawSwatch(ctx, k, t, size) };
+    return { canvas: cv, kind, key: k };
   }));
   turntable.start();
   $('tab-locker').querySelectorAll('.wcard').forEach((b) => b.onclick = () => {
     const kind = b.dataset.kind, k = b.dataset.k;
     if (!progress.has(kind + ':' + k)) { sfx.dry(); return; }
-    settings[{ wrap: 'wrap', color: 'color', hat: 'hat' }[kind]] = k;
+    if (kind === 'skin') settings.skins = { ...settings.skins, knife: k };
+    else settings[{ wrap: 'wrap', color: 'color', hat: 'hat' }[kind]] = k;
     applyCosmetics(); sfx.ui(); renderLocker();
   });
 }
@@ -1904,10 +1927,11 @@ const LOOP = {
     cmd.ads = ws.adsT > 0.35;
     // bots
     botCtx.time = matchTime; botCtx.live = !!match && match.live;
-    // round won: zero gravity for everyone until the next round, and the void can't kill
+    // round won: moon gravity for everyone until the next round (floaty, much higher jumps), and the void can't kill
     const floaty = !!match && !match.mode.range && (match.state === 'roundEnd' || match.state === 'over');
-    botCtx.floaty = floaty; me.gravityScale = floaty ? 0 : 1;
-    for (const b of bots) b.mover.gravityScale = floaty ? 0 : 1;
+    const MOON = 0.3;
+    botCtx.floaty = floaty; me.gravityScale = floaty ? MOON : 1;
+    for (const b of bots) b.mover.gravityScale = floaty ? MOON : 1;
     for (const b of bots) b.update(dt, botCtx);
     bouncePads(); teleporters();
     if (net && net.started) netStep(dt);
@@ -1944,7 +1968,7 @@ const LOOP = {
     if (pad) { me.launch(pad.launch); me.vel.x *= 1.15; me.vel.z *= 1.15; pad.cool = 0.4; sfx.pad(); fcam.shake(0.006, 0.15); }
     proj.update(dt);
     burnFires(dt);
-    if (isRange() && !lab) for (const d of dummies) d.update(dt, me.pos, (dm, n) => dealDamage(dm, n, false, chest(dm), true));
+    if (isRange() && !lab && !inParkour()) for (const d of dummies) d.update(dt, me.pos, (dm, n) => dealDamage(dm, n, false, chest(dm), true));
   },
   render(alpha, dt) {
     input.pollPad(dt);
@@ -1959,6 +1983,7 @@ const LOOP = {
     if (!document.hidden) adaptResolution(dt);
     updateFinishers(dt);
     tickCosmetics(performance.now() / 1000);
+    if (mapGroup.userData.tick) mapGroup.userData.tick(performance.now() / 1000, dt, camera.position); // live lava
     let thirdPerson = false;
     if (killcam.active) {
       // replay from the killer's eyes
@@ -1987,7 +2012,7 @@ const LOOP = {
       hud.spectate(null);
     }
     vm.setWeapon(ws.def);
-    vm.hidden = thirdPerson || !player.alive || (!!ws.def.scope && ws.adsT > 0.85); // scoped: the HUD scope replaces the gun
+    vm.hidden = thirdPerson || !player.alive || (!!ws.def.scope && ws.adsT > 0.85 && settings.aimAnim !== false); // scoped: the HUD scope replaces the gun
     vm.update(dt, ws, me, fcam, input.takeLook());
     impacts.update(dt);
     hud.update(dt, ws, camera);

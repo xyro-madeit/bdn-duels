@@ -23,6 +23,57 @@ function track(p, K) {
 }
 const Z6 = [0, 0, 0, 0, 0, 0], Z3 = [0, 0, 0];
 
+// Knife skin move sets, keyed from the reference clips. Each part: rig keys ([x, y, z, rx, ry, rz] over 0..1),
+// spin(t) = the knife's turn in its own blade plane about `pivot` ([y, z] in the knife's frame: the karambit's ring,
+// the balisong's pins), handles(t) = [A, B] balisong handle angles (0 = open in the hand, +-PI = folded over the blade).
+// lift(t) 0..1 pushes the knife out past the fingertips (`lift` = camera-space offset; or lift(t) returns its own offset) while it spins, so the hand
+// block doesn't hide it. equip plays on its own clock (dur in seconds) and runs on past the 0.45 s equip until you swing.
+// swing / swing2 alternate per click; stab is the backstab (you were behind someone when you swung).
+const sm = (t, a, b) => ease(clamp01((t - a) / (b - a)));
+const _skV = new THREE.Vector3(), _skQ = new THREE.Quaternion();
+const bump = (t, a, b) => Math.sin(Math.PI * clamp01((t - a) / (b - a)));
+const SKIN_ANIM = {
+  karambit: {
+    pivot: [-0.122, -0.016], lift: [-0.03, 0.13, -0.05],
+    equip: { dur: 1.15, rig: [[0, [0.02, -0.25, 0.05, -0.6, 0, 0]], [0.12, [-0.03, 0.0, -0.05, 0.2, 0, 0.1]], [0.68, [-0.03, 0.0, -0.05, 0.2, 0, 0.1]], [0.82, [-0.06, -0.06, 0, -0.2, 0, 0.25]], [1, Z6]],
+      spin: (t) => -TAU * 3 * sm(t, 0.06, 0.68), lift: (t) => sm(t, 0.02, 0.12) * (1 - sm(t, 0.66, 0.8)) },
+    // right-to-left slash out of view, back up spinning once round the finger
+    swing: { rig: [[0, Z6], [0.18, [0.07, 0.05, 0.02, 0.2, -0.6, -0.5]], [0.38, [-0.12, 0, -0.08, -0.1, 0.7, 0.6]], [0.5, [-0.28, -0.1, -0.05, -0.3, 1.1, 0.9]], [0.62, [-0.18, -0.2, 0.02, -0.5, 0.6, 0.4]], [0.8, [-0.03, 0.03, 0, 0.15, 0.1, 0.1]], [1, Z6]],
+      spin: (p) => -TAU * sm(p, 0.58, 0.98), lift: (p) => bump(p, 0.55, 1) },
+    // high, then down to the left
+    swing2: { rig: [[0, Z6], [0.18, [0.05, 0.1, 0.03, 0.7, -0.2, -0.3]], [0.38, [-0.08, -0.1, -0.08, -0.7, 0.3, 0.5]], [0.5, [-0.16, -0.24, -0.02, -1.1, 0.5, 0.7]], [0.65, [-0.1, -0.15, 0.02, -0.5, 0.3, 0.3]], [0.82, [-0.02, 0.03, 0, 0.15, 0, 0.1]], [1, Z6]],
+      spin: (p) => -TAU * sm(p, 0.6, 0.98), lift: (p) => bump(p, 0.57, 1) },
+    // backstab: raised high, driven forward and down into their back, pulled out with a spin
+    stab: { rig: [[0, Z6], [0.2, [0.02, 0.14, 0.06, 0.9, 0, -0.1]], [0.38, [-0.06, -0.02, -0.16, -0.5, 0.2, 0.2]], [0.5, [-0.07, -0.04, -0.18, -0.55, 0.2, 0.2]], [0.68, [0, -0.05, 0, -0.2, 0, 0]], [1, Z6]],
+      spin: (p) => -TAU * sm(p, 0.62, 0.98), lift: (p) => bump(p, 0.6, 1) },
+    // up and spun three and a half times, held up close with the hook hanging down, spun back the right way up, lowered
+    inspect: { rig: [[0, Z6], [0.06, [-0.03, 0.0, -0.05, 0.2, 0, 0.1]], [0.24, [-0.03, 0.0, -0.05, 0.2, 0, 0.1]], [0.3, [-0.03, 0.1, 0.0, 0.1, 0, 0.2]], [0.5, [-0.025, 0.105, 0.0, 0.08, 0.08, 0.24]], [0.72, [-0.03, 0.1, 0.0, 0.1, 0, 0.2]], [0.78, [-0.03, 0.0, -0.05, 0.2, 0, 0.1]], [0.9, [-0.04, -0.02, 0, 0.1, 0, 0.1]], [1, Z6]],
+      spin: (t) => -TAU * (3.42 * sm(t, 0.06, 0.26) + 1.58 * sm(t, 0.76, 0.92)),
+      lift: (t) => { // while it hangs from the finger it's held up and in front of the hand
+        const a = sm(t, 0.02, 0.08) * (1 - sm(t, 0.9, 0.98)), h = sm(t, 0.24, 0.3) * (1 - sm(t, 0.74, 0.8));
+        return [-0.03 * a - 0.09 * h, 0.13 * a + 0.12 * h, -0.05 * a + 0.1 * h];
+      } },
+  },
+  balisong: {
+    pivot: [0.03, 0], lift: [-0.04, 0.1, -0.04],
+    // comes up folded, flips open twice with the latch handle swinging round, settles lying flat
+    equip: { dur: 1.25, rig: [[0, [0.03, -0.22, 0.04, -0.6, 0, 0]], [0.1, [-0.05, 0.06, 0, 0.3, 0, -0.3]], [0.75, [-0.04, 0.04, 0, 0.2, 0, -0.2]], [1, Z6]],
+      spin: (t) => TAU * 2 * sm(t, 0.08, 0.78), handles: (t) => [Math.PI * (1 - sm(t, 0.55, 0.8)), -Math.PI - TAU * 2.5 * sm(t, 0.08, 0.8)], lift: (t) => sm(t, 0.02, 0.12) * (1 - sm(t, 0.75, 0.95)) },
+    swing: { rig: [[0, Z6], [0.18, [0.1, 0.03, 0.02, 0.1, -0.5, 0]], [0.38, [-0.12, 0, -0.1, 0, 0.6, 0]], [0.5, [-0.3, -0.06, -0.05, 0, 1.0, 0.1]], [0.65, [-0.12, -0.12, 0, 0, 0.4, 0]], [0.85, [-0.02, 0.02, 0, 0.1, 0, 0]], [1, Z6]],
+      spin: (p) => TAU * sm(p, 0.55, 0.95), handles: (p) => [Math.PI * 0.6 * bump(p, 0.55, 0.9), -TAU * sm(p, 0.5, 0.95)], lift: (p) => bump(p, 0.5, 1) },
+    swing2: { rig: [[0, Z6], [0.18, [-0.1, 0.02, 0.02, 0, 0.5, 0]], [0.38, [0.1, -0.02, -0.1, 0, -0.5, 0]], [0.5, [0.24, -0.06, -0.04, 0, -0.9, 0]], [0.65, [0.1, -0.12, 0, 0, -0.3, 0]], [0.85, [0.01, 0.02, 0, 0.1, 0, 0]], [1, Z6]],
+      spin: (p) => -TAU * sm(p, 0.55, 0.95), handles: (p) => [Math.PI * 0.6 * bump(p, 0.55, 0.9), TAU * sm(p, 0.5, 0.95)], lift: (p) => bump(p, 0.5, 1) },
+    stab: { rig: [[0, Z6], [0.2, [0.03, 0.1, 0.06, 0.5, -0.4, -0.6]], [0.38, [-0.04, -0.02, -0.18, 0, -1.2, 0]], [0.5, [-0.05, -0.03, -0.2, 0, -1.25, 0]], [0.68, [0, -0.04, 0, 0, -0.4, 0]], [1, Z6]],
+      spin: (p) => TAU * sm(p, 0.6, 0.98), handles: (p) => [Math.PI * 0.6 * bump(p, 0.6, 0.92), -TAU * sm(p, 0.55, 0.95)], lift: (p) => bump(p, 0.55, 1) },
+    // flips, then stood up blade-up to show the handles, flipped blade-down and held, flipped back and laid down again
+    inspect: { rig: [[0, Z6], [0.05, [-0.04, 0.05, 0, 0.2, 0, -0.4]], [0.25, [-0.04, 0.05, 0, 0.2, 0, -0.4]], [0.3, [-0.05, 0.04, 0.06, 0.1, 0.2, -1.5]], [0.5, [-0.05, 0.045, 0.06, 0.1, 0.28, -1.52]], [0.52, [-0.05, 0.04, 0.06, 0.1, 0.2, -1.5]],
+      [0.6, [-0.05, 0.06, 0.06, 0.1, -0.2, -1.5]], [0.78, [-0.05, 0.06, 0.06, 0.1, -0.25, -1.48]], [0.8, [-0.05, 0.06, 0.06, 0.1, -0.2, -1.5]], [0.92, [-0.04, 0.04, 0, 0.2, 0, -0.4]], [1, Z6]],
+      spin: (t) => TAU * 2 * sm(t, 0.05, 0.25) + Math.PI * sm(t, 0.52, 0.6) + (Math.PI + TAU) * sm(t, 0.8, 0.92),
+      handles: (t) => [Math.PI * 0.8 * (bump(t, 0.05, 0.25) + bump(t, 0.52, 0.6) + bump(t, 0.8, 0.92)), -TAU * (3 * sm(t, 0.05, 0.25) + sm(t, 0.52, 0.6) + 2 * sm(t, 0.8, 0.92))],
+      lift: (t) => sm(t, 0.02, 0.06) * (1 - sm(t, 0.92, 0.99)) },
+  },
+};
+
 // Assault rifle animations, keyed from the reference clips. Rig offsets are [x, y, z, rx, ry, rz]
 // (rx > 0 muzzle up, ry > 0 muzzle left, rz > 0 rolls the top to the left, so the magazine side faces you).
 const RIFLE = {
@@ -539,7 +590,7 @@ export class Viewmodel {
     if (!this.rig) return;
     const d = this.def, g = this.rig.gun, rig = this.rig.rig;
     this.root.visible = !this.hidden;
-    const a = ease(ws.adsT);
+    const a = this.aimAnim === false ? 0 : ease(ws.adsT); // aiming animations off: the gun stays at the hip
     // hold the weapon a little further out than the raw hip pose (less crowded view)
     const far = d.kind === 'melee' && d.anim !== 'gunblade' ? 0 : 1;
     const hip = [d.vm.hip[0] + 0.012 * far, d.vm.hip[1] - 0.008 * far, d.vm.hip[2] - 0.075 * far];
@@ -590,12 +641,13 @@ export class Viewmodel {
 
     const p = ws.progress;
     const rifle = d.anim === 'rifle' && (ws.state === 'equip' || ws.state === 'reload' || ws.state === 'inspect');
-    const KS = d.anim === 'smg' ? SMG : KEYED[d.anim];
+    const KS = g.skinAnim ? null : d.anim === 'smg' ? SMG : KEYED[d.anim]; // (knife skins bring their own moves)
     const kspec = KS && (ws.state === 'reload' ? (KS.empty && Math.abs(ws.stateDur - d.reloadEmpty) < 1e-3 && d.reloadEmpty !== d.reload ? KS.empty : KS.reload)
       : ws.state === 'swing' ? (KS.swing2 && ws.swingN % 2 ? KS.swing2 : KS.swing)
+      : ws.state === 'inspect' && this.rig && this.rig.gun && this.rig.gun.inspect ? null // a skin with its own inspect
       : ws.state === 'equip' || ws.state === 'inspect' || ws.state === 'ability' || ws.state === 'channel' || ws.state === 'throw' ? KS[ws.state] : null);
     this.kMirror = !!(kspec && kspec.mirror && ws.swingN % 2);
-    let gb = d.anim === 'daggers' ? this.animDaggers(ws, p, dt, g) : d.anim === 'gunblade' ? this.animGunblade(ws, p, d, g) : d.anim === 'rpg' ? this.animRpg(ws, p, d, g, item) : d.anim === 'crossbow' ? this.animCrossbow(ws, p, d, g) : d.anim === 'shotgun' ? this.animShotgun(ws, p, dt, g) : d.anim === 'flare' && ws.state === 'reload' ? this.animFlareReload(p, g) : null;
+    let gb = g.skinAnim ? this.animSkin(g.skinAnim, ws, p, dt, g, item) : d.anim === 'daggers' ? this.animDaggers(ws, p, dt, g) : d.anim === 'gunblade' ? this.animGunblade(ws, p, d, g) : d.anim === 'rpg' ? this.animRpg(ws, p, d, g, item) : d.anim === 'crossbow' ? this.animCrossbow(ws, p, d, g) : d.anim === 'shotgun' ? this.animShotgun(ws, p, dt, g) : d.anim === 'flare' && ws.state === 'reload' ? this.animFlareReload(p, g) : null;
     if (gb) {
       x += gb[0]; y += gb[1]; z += gb[2]; rx += gb[3]; ry += gb[4]; rz += gb[5];
     } else if (kspec) {
@@ -960,7 +1012,7 @@ export class Viewmodel {
 
   // Inspect: flick the weapon up out of the hand, it spins on its axis, drop back and catch.
   animToss(p, d, g, item) {
-    const ins = d.inspect || { axis: 'x', turns: 1, height: 0.4 };
+    const ins = g.inspect || d.inspect || { axis: 'x', turns: 1, height: 0.4 };
     if (ins.axis === 'none') { // fists: crack knuckles, bump fists
       const k = Math.sin(clamp01(p) * Math.PI);
       g.rightArm.position.x -= k * 0.12; g.rightArm.position.y += k * 0.06 + Math.sin(p * 40) * 0.006 * k;
@@ -998,6 +1050,28 @@ export class Viewmodel {
     if (g.leftArm) { const away = p > wind && p < catchEnd ? 1 : 0; g.leftArm.position.y -= 0.15 * away; g.leftArm.position.x -= 0.05 * away; }
   }
 
+  // Knife skin moves (SKIN_ANIM). Returns rig offsets, or null when there's nothing to play (plain idle).
+  animSkin(fam, ws, p, dt, g, item) {
+    const S = SKIN_ANIM[fam], st = ws.state;
+    if (st !== this.skinSt) { this.skinFlo = st === 'equip' ? 0 : st === 'ready' ? this.skinFlo : null; this.skinSt = st; }
+    let K, t;
+    if ((st === 'equip' || st === 'ready') && this.skinFlo != null) {
+      this.skinFlo += dt; t = this.skinFlo / S.equip.dur; K = S.equip;
+      if (t >= 1) { this.skinFlo = null; return null; }
+    } else if (st === 'swing') { K = this.skinStab ? S.stab : ws.swingN % 2 ? S.swing : S.swing2; t = p; }
+    else if (st === 'inspect') { K = S.inspect; t = p; }
+    else return null;
+    const spin = K.spin ? K.spin(t) : 0;
+    if (spin) { // turn in the blade plane about the pivot (P - R(P) keeps the pivot still)
+      const [py, pz] = S.pivot, c = Math.cos(spin), s = Math.sin(spin);
+      item.rotation.x = spin; item.position.y += py - (py * c - pz * s); item.position.z += pz - (py * s + pz * c);
+    }
+    if (K.handles) { const [a, b] = K.handles(t); if (g.handleA) g.handleA.rotation.x = a; if (g.handleB) g.handleB.rotation.x = b; }
+    const L = K.lift ? K.lift(t) : 0;
+    if (L && g.poseGroup) item.position.add((Array.isArray(L) ? _skV.fromArray(L) : _skV.fromArray(S.lift).multiplyScalar(L)).applyQuaternion(_skQ.copy(g.poseGroup.quaternion).invert()));
+    return track(t, K.rig);
+  }
+
   // Signature inspects. Return true when handled.
   customInspect(style, p, g, item) {
     const k = Math.sin(clamp01(p) * Math.PI); // 0 -> 1 -> 0 envelope
@@ -1019,6 +1093,16 @@ export class Viewmodel {
       item.rotation.z = -spin;
       item.position.set(-ry * Math.sin(spin), ry - ry * Math.cos(spin) + 0.05 * k, 0); // pivot at the finger ring
       g.rightArm.position.y += 0.05 * k;
+      return true;
+    }
+    if (style === 'keyturn') {
+      // Skeleton Key: push it forward into an imaginary lock, turn it a quarter, back, turn again (click), pull out
+      const a = ease(clamp01(p / 0.18)) * (1 - ease(clamp01((p - 0.82) / 0.18)));
+      const turn = ease(clamp01((p - 0.22) / 0.12)) - ease(clamp01((p - 0.4) / 0.1)) + ease(clamp01((p - 0.52) / 0.1)) - ease(clamp01((p - 0.7) / 0.1));
+      const click = Math.max(0, Math.sin(clamp01((p - 0.62) / 0.06) * Math.PI)) * 0.012;
+      item.rotation.x = -1.25 * a; item.rotation.y = turn * Math.PI / 2;
+      item.position.set(-0.06 * a, 0.03 * a, -0.05 * a - click);
+      g.rightArm.position.x -= 0.06 * a; g.rightArm.position.y += 0.03 * a; g.rightArm.position.z -= 0.05 * a + click;
       return true;
     }
     if (style === 'salute') {

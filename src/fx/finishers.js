@@ -222,7 +222,8 @@ function fxSpotlight(pos, yaw, color, model) {
   });
 }
 
-// Midas Touch: the body freezes in its last pose and gold spreads over it like paint, outward from the chest with a
+// Midas Touch: the body freezes in its last pose and gold spreads over it like paint, outward from where the killing
+// hit landed (the chest if we don't know), taking about 1.8 s, with a
 // bright wet edge, until it's a polished gold statue. A gleam sweeps up it, sparkles twinkle around it, and it stands
 // there shining for a few seconds before sinking away.
 function midasMaterial(src, u) {
@@ -247,8 +248,10 @@ function midasMaterial(src, u) {
   };
   return m;
 }
-function fxMidas(pos, yaw, color, model) {
-  const u = { uOrigin: { value: pos.clone().add(new V3(0, 1.25, 0)) }, uR: { value: 0 }, uGlint: { value: -10 }, uFade: { value: 1 } };
+function fxMidas(pos, yaw, color, model, hit) {
+  // start at the hit, kept on the body (a shot that clipped the edge of a hitbox still starts on them)
+  const o = hit ? new V3(pos.x + clamp(hit.x - pos.x, -0.35, 0.35), clamp(hit.y, pos.y + 0.15, pos.y + 2.05), pos.z + clamp(hit.z - pos.z, -0.35, 0.35)) : pos.clone().add(new V3(0, 1.25, 0));
+  const u = { uOrigin: { value: o }, uR: { value: 0 }, uGlint: { value: -10 }, uFade: { value: 1 } };
   let c = null;
   if (model) {
     model.updateMatrixWorld(true);
@@ -270,14 +273,14 @@ function fxMidas(pos, yaw, color, model) {
     sp.userData = { ph: Math.random() * 6, sp: rand(3, 6), s: rand(0.12, 0.26), start: rand(0.2, 1.2) };
     grp.add(sp); sparks.push(sp);
   }
-  const STAND = 5.0, END = 6.0;
+  const SPREAD = 1.8, STAND = 5.8, END = 6.8;
   let t = 0;
   addFx((dt) => {
     t += dt;
-    u.uR.value = 2.6 * easeOut(clamp(t / 1.0, 0, 1));             // gold spreads over ~1 s
-    u.uGlint.value = t > 1.1 ? pos.y - 0.3 + ((t - 1.1) % 1.6) * 1.9 : -10; // a gleam sweeps up every 1.6 s
+    u.uR.value = 3.0 * Math.pow(clamp(t / SPREAD, 0, 1), 1.4);     // gold creeps out from the hit, then speeds up over the rest
+    u.uGlint.value = t > SPREAD + 0.1 ? pos.y - 0.3 + ((t - SPREAD - 0.1) % 1.6) * 1.9 : -10; // a gleam sweeps up every 1.6 s
     burst.material.opacity = Math.max(0, 0.9 - t * 1.6); burst.scale.setScalar(1.2 + t * 2.5);
-    halo.material.opacity = 0.32 * clamp((t - 0.6) / 0.5, 0, 1) * (0.8 + 0.2 * Math.sin(t * 4));
+    halo.material.opacity = 0.32 * clamp((t - SPREAD * 0.6) / 0.5, 0, 1) * (0.8 + 0.2 * Math.sin(t * 4));
     for (const sp of sparks) {
       const d = sp.userData, k = t - d.start;
       const tw = k > 0 ? Math.max(0, Math.sin(k * d.sp + d.ph)) : 0;
@@ -304,7 +307,7 @@ export const FINISHERS = {
   midas: { name: 'Midas Touch', desc: 'Gold spreads over them like paint, and they stay frozen in place as a shining gold statue.', fn: fxMidas },
   spotlight: { name: 'Spotlight Bow', desc: 'A spotlight snaps on, they take a bow, lights out.', fn: fxSpotlight },
 };
-export function playFinisher(kind, pos, yaw, color, model) {
+export function playFinisher(kind, pos, yaw, color, model, hit = null) {
   const f = FINISHERS[kind] || FINISHERS.shatter;
-  try { f.fn(pos.clone(), yaw, color, model); } catch (e) { console.error(e); if (model) model.visible = false; }
+  try { f.fn(pos.clone(), yaw, color, model, hit); } catch (e) { console.error(e); if (model) model.visible = false; }
 }

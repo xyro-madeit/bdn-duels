@@ -1,4 +1,4 @@
-// Level-up track: XP from matches. Levels never cap; there's an unlock at every level from 2 to 50, and past 50 you
+// Level-up track: XP from matches. Levels never cap; there's an unlock at almost every level from 2 to 50 (34 is free for the next wrap; 40 has only the Gilded Talon knife skin), and past 50 you
 // keep levelling for the number.
 // Saved in this browser (localStorage). Online matches will feed the same award() calls.
 const KEY = 'bdn_duels_progress';
@@ -8,21 +8,23 @@ export const MAX_LEVEL = Infinity; // (no cap: the UI's MAX label never shows)
 export const xpToNext = (level) => 500 + 75 * (level - 1);
 
 // What you start with
-export const STARTER = new Set(['w:striker', 'w:sidekick', 'w:fists', 'w:frag', 'wrap:none', 'fin:shatter', 'color:teal', 'color:graphite', 'hat:none']);
+export const STARTER = new Set(['w:striker', 'w:sidekick', 'w:fists', 'w:frag', 'wrap:none', 'fin:shatter', 'color:teal', 'color:graphite', 'hat:none', 'skin:none']);
 
 // level -> reward id. Prefixes: w: weapon, wrap: wrap (guns and blades), fin: finisher, color: avatar color, hat: hat
 export const UNLOCKS = {
-  2: 'w:wasp', 3: 'w:knife', 4: 'w:flash', 5: 'w:judge', 6: 'w:breacher', 7: 'wrap:neon', 8: 'w:smoke', 9: 'w:katana',
-  10: 'wrap:arctic', 11: 'w:triburst', 12: 'wrap:cheetah', 13: 'w:hornet', 14: 'wrap:jungle', 15: 'w:longshot', 16: 'fin:ghost',
-  17: 'w:axe', 18: 'wrap:carbon', 19: 'w:twinfang', 20: 'w:glasscannon', 21: 'w:trowel', 22: 'wrap:candy', 23: 'w:rpg',
-  24: 'fin:confetti', 25: 'w:quill', 26: 'wrap:chrome', 27: 'w:scythe', 28: 'fin:lightning', 29: 'w:signal', 30: 'wrap:galaxy',
-  31: 'fin:midas', 32: 'fin:ember', 33: 'w:buzzsaw', 34: 'wrap:lilac', 35: 'color:crimson', 36: 'fin:pixel', 37: 'hat:beanie',
-  38: 'color:violet', 39: 'hat:cap', 40: 'wrap:lava', 41: 'hat:headset', 42: 'fin:balloon', 43: 'hat:bucket', 44: 'color:sunset',
-  45: 'w:shard', 46: 'hat:crown', 47: 'color:ghost', 48: 'fin:spotlight', 49: 'hat:halo', 50: 'wrap:gold',
+  2: 'w:wasp', 3: 'w:knife', 4: 'w:flash', 5: 'w:judge', 6: 'w:breacher', 7: 'wrap:glacier', 8: 'w:smoke', 9: 'w:katana',
+  10: 'wrap:hologram', 11: 'w:triburst', 12: 'wrap:cheetah', 13: 'w:hornet', 14: 'wrap:chromatic', 15: 'w:longshot', 16: 'fin:ghost',
+  17: 'w:axe', 18: 'wrap:damascus', 19: 'w:twinfang', 20: 'w:glasscannon', 21: 'w:trowel', 22: 'wrap:arcane', 23: 'w:rpg',
+  24: 'fin:confetti', 25: 'w:quill', 26: 'wrap:darkmatter', 27: 'w:scythe', 28: 'fin:lightning', 29: 'w:signal', 30: 'wrap:accretion',
+  31: 'fin:midas', 32: 'fin:ember', 33: 'w:buzzsaw', 35: 'color:crimson', 36: 'fin:pixel', 37: 'hat:beanie',
+  38: 'color:violet', 39: 'hat:cap', 41: 'hat:headset', 42: 'fin:balloon', 43: 'hat:bucket', 44: 'color:sunset',
+  45: 'w:shard', 46: 'hat:crown', 47: 'color:ghost', 48: 'fin:spotlight', 49: 'hat:halo', 50: 'wrap:diamond',
 };
 // Second reward on some levels (newer items)
 // Bat, Karambit, Butterfly Knife, Rapier and the Sword (future Katana skin) are hidden skins now (kept in defs.js), so they no longer unlock as weapons.
-export const BONUS = { 4: 'w:molotov', 6: 'w:daggers', 10: 'w:medkit', 14: 'w:gunblade', 18: 'w:energy', 28: 'w:warhorn', 36: 'w:permafrost' };
+// Knife skins ride along as second rewards too (the Gilded Talon tops them off at 40).
+export const BONUS = { 4: 'w:molotov', 6: 'w:daggers', 8: 'skin:machete', 10: 'w:medkit', 12: 'skin:talon', 14: 'w:gunblade', 16: 'skin:peppermint', 18: 'w:energy', 20: 'skin:balisong',
+  24: 'skin:skeleton', 28: 'w:warhorn', 32: 'skin:prism', 36: 'w:permafrost', 40: 'skin:gilded' };
 export const LEVEL_OF = Object.fromEntries([...Object.entries(UNLOCKS), ...Object.entries(BONUS)].map(([l, id]) => [id, +l]));
 
 export class Progress {

@@ -127,7 +127,7 @@ export class Projectiles {
     if (hit) {
       const point = p.pos.clone().addScaledVector(dir, hit.t);
       this.cb.onHit(p, hit, point, dir);
-      if (p.cfg.splash) this.explosion(point, 0xff8a3d, p.cfg.splash.r, p.cfg.splash.core);
+      if (p.cfg.splash && !(hit.box && hit.box.barrier)) this.explosion(point, 0xff8a3d, p.cfg.splash.r, p.cfg.splash.core); // (barrier: it just vanishes)
       return true;
     }
     p.pos.addScaledVector(p.vel, dt);

@@ -1,7 +1,10 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { wrapMaterial } from '../progression/cosmetics.js';
+import { prepareWrapped } from '../progression/wraps.js';
 import { cloneModel, ROLE_BY_MATERIAL } from './glb.js';
+import { SKIN_BUILDERS } from './skinmodels.js';
+import { skinOf } from '../progression/skins.js';
 
 // Procedural toy-box models for every weapon + blocky arms. Origin = where the right hand
 // grips, x right, y up, barrel toward -z. Each builder returns anchors the viewmodel animates:
@@ -442,8 +445,10 @@ const BUILDERS = {
 export function buildGun(def, cos = null) {
   const g = new THREE.Group();
   const out = { group: g, mag: null, muzzle: new THREE.Vector3(), right: [V(0.005, -0.055, 0.03), V(0.12, -0.2, 0.3)], left: null };
-  const mid = def.model || def.id; // a weapon can show another weapon's model (the Gunblade's sword form uses the rifle)
-  (BUILDERS[mid] || BUILDERS.striker)(g, out);
+  const skin = cos && cos.skins ? skinOf(def.id, cos.skins) : null; // a skin swaps the model (and its inspect), nothing else
+  const mid = skin ? skin.model : def.model || def.id; // a weapon can show another weapon's model (the Gunblade's sword form uses the rifle)
+  (BUILDERS[mid] || SKIN_BUILDERS[mid] || BUILDERS.striker)(g, out);
+  if (skin) { out.inspect = skin.inspect || null; out.skin = skin; out.skinAnim = skin.anim || null; }
   out.rightBlade = out.rightBlade || null;
   // Blender model available? Swap the visuals, keep the procedural anchors as fallbacks.
   const glb = cloneModel(mid);
@@ -465,11 +470,12 @@ export function buildGun(def, cos = null) {
     // hold pose: blade up, tip leaning a little forward and in toward the screen center
     out.pose = { x: -0.28, y: 0.1, z: def.id === 'scythe' ? 0.18 : def.id === 'hammer' ? 0.25 : 0.38 };
   }
+  if (skin && out.melee) out.pose = { x: -0.28, y: 0.9, z: 0.3, ...(skin.pose || {}) }; // knife skins: turned so you see the flat of the blade, not its spine
   if (def.pose) out.pose = def.pose; // a fixed hold angle for the item (the Gunblade's sword form: the rifle held up to the right)
   if (def.leftHand && out.left) out.left = [V(...def.leftHand), out.left[1]]; // e.g. the Gunblade's sword form: both hands on the receiver
   if (def.id === 'fists') out.right = [V(0.17, 0.0, -0.05), V(0.46, -0.66, 0.5)];
   out.thickArms = !!(out.melee || out.util); // one-handed items and fists: Rivals-style thick, long sleeves
-  if (cos) applyCosmetics(out, cos);
+  if (cos && (!skin || skin.wrapable)) applyCosmetics(out, cos);
   return out;
 }
 
@@ -479,54 +485,45 @@ export function applyCosmetics(out, cos) {
   const bladeParts = new Set([P.steel, P.purple]);
   const wm = !out.melee && !out.util ? wrapMaterial(cos.wrap) : null;
   const sm = out.melee ? wrapMaterial(cos.wrap) : null;
+  const hit = [];
   out.group.traverse((o) => {
     if (!o.isMesh || o.userData.hex === undefined) return;
-    if (wm && gunParts.has(o.userData.hex)) o.material = wm;
-    if (sm && bladeParts.has(o.userData.hex)) o.material = sm;
+    if (wm && gunParts.has(o.userData.hex)) { o.material = wm; hit.push(o); }
+    if (sm && bladeParts.has(o.userData.hex)) { o.material = sm; hit.push(o); }
   });
+  // procedural wraps read the gun's shape (gun-space position, distance to edges) from vertex attributes
+  const m = wm || sm;
+  if (m && m.userData.wrap && m.userData.wrap.proc && hit.length) prepareWrapped(out.group, hit);
 }
 
-// First-person arm: a gloved hand (palm, knuckle pad, four curled fingers, thumb) at `hand` and a rounded, tapered
-// sleeve reaching toward `elbow` (parent-local coordinates). cuff = avatar color band at the wrist.
-// thick = one-handed items and fists: a bigger hand and a wider sleeve. left = mirror the thumb side.
+// First-person arm, blocky (Roblox / Rivals style): a long box sleeve with two cream stripes, an avatar-colour band at
+// the wrist and a square skin-tone hand block at `hand`, reaching toward `elbow` (parent-local coordinates).
+// thick = one-handed items and fists: a much wider sleeve and a bigger hand block.
 const ARM = {
-  glove: new THREE.MeshStandardMaterial({ color: 0x2a2d33, roughness: 0.78, metalness: 0.05 }),
-  pad: new THREE.MeshStandardMaterial({ color: 0x40444d, roughness: 0.7, metalness: 0.05 }),
-  sleeve: new THREE.MeshStandardMaterial({ color: 0x3a414b, roughness: 0.92, metalness: 0 }),
-  sleeveThick: new THREE.MeshStandardMaterial({ color: 0x23262c, roughness: 0.92, metalness: 0 }),
+  sleeve: new THREE.MeshStandardMaterial({ color: 0x24262d, roughness: 0.62, metalness: 0.05 }),
+  stripe: new THREE.MeshStandardMaterial({ color: 0xeee3cf, roughness: 0.7, metalness: 0 }),
+  skin: new THREE.MeshStandardMaterial({ color: 0xe2ae7e, roughness: 0.75, metalness: 0 }),
 };
 const ARM_GEO = {};
-function armGeo(key, make) { return ARM_GEO[key] || (ARM_GEO[key] = make()); }
-function fingerGeo(k) {
-  // a finger curled into the fist: arc from the knuckle top, forward, down and back under the palm
-  return armGeo('finger' + k, () => {
-    const g = new THREE.TorusGeometry(0.019 * k, 0.0098 * k, 8, 14, Math.PI * 1.25);
-    g.rotateZ(-Math.PI * 0.75); g.rotateY(Math.PI / 2); return g;
-  });
-}
-export function buildArm(hand, elbow, cuff = P.cuff, thick = false, left = false) {
+const boxGeo = (w, h, d) => { const k = [w, h, d].join(); return ARM_GEO[k] || (ARM_GEO[k] = new THREE.BoxGeometry(w, h, d)); };
+export function buildArm(hand, elbow, cuff = P.cuff, thick = false) {
   const arm = new THREE.Group();
-  const k = thick ? 1.6 : 1;
+  const w = thick ? 0.15 : 0.092;
   const dir = new THREE.Vector3().subVectors(elbow, hand);
-  const len = dir.length() + 0.12;
+  const len = dir.length() + 0.14;
   dir.normalize();
-  const fore = new THREE.Group(); // +z runs up the forearm toward the elbow; the fingers point to -z
+  const fore = new THREE.Group(); // +z runs up the forearm toward the elbow
   fore.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir);
   arm.add(fore);
-  const add = (geo, m, x, y, z, rx = 0, ry = 0, rz = 0, parent = fore) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.rotation.set(rx, ry, rz); o.castShadow = true; parent.add(o); return o; };
-  // glove
-  const h = new THREE.Group(); fore.add(h); if (left) h.scale.x = -1;
-  add(armGeo('palm' + k, () => new RoundedBoxGeometry(0.07 * k, 0.042 * k, 0.074 * k, 2, 0.015 * k)), ARM.glove, 0, 0, -0.03 * k, 0, 0, 0, h);
-  add(armGeo('knuckle' + k, () => new RoundedBoxGeometry(0.074 * k, 0.026 * k, 0.03 * k, 2, 0.011 * k)), ARM.pad, 0, 0.008 * k, -0.064 * k, 0, 0, 0, h);
-  for (const fx of [-0.026, -0.0088, 0.0088, 0.026]) add(fingerGeo(k), ARM.glove, fx * k, -0.012 * k, -0.07 * k + Math.abs(fx) * 0.12 * k, 0, 0, 0, h);
-  add(armGeo('thumb' + k, () => new THREE.CapsuleGeometry(0.0115 * k, 0.03 * k, 4, 10)), ARM.glove, -0.036 * k, -0.018 * k, -0.052 * k, -1.15, 0, 0.55, h);
-  add(armGeo('thumbBase' + k, () => new THREE.SphereGeometry(0.019 * k, 12, 10)), ARM.glove, -0.03 * k, -0.008 * k, -0.026 * k, 0, 0, 0, h);
-  // wrist, avatar-color cuff, sleeve (wider toward the elbow)
-  const r = thick ? 0.058 : 0.044;
-  add(armGeo('wrist' + k, () => new THREE.CylinderGeometry(0.03 * k, 0.03 * k, 0.04 * k, 16)), ARM.glove, 0, 0, 0.012 * k, Math.PI / 2);
-  add(armGeo('cuff' + thick, () => new THREE.CylinderGeometry(r * 1.1, r * 1.06, thick ? 0.07 : 0.03, 20)), mat(cuff), 0, 0, (thick ? 0.065 : 0.045), Math.PI / 2);
-  const sl = len + (thick ? 0.07 : 0.03);
-  add(new THREE.CylinderGeometry(r * 1.28, r, sl, 20, 1, true), thick ? ARM.sleeveThick : ARM.sleeve, 0, 0, (thick ? 0.07 : 0.04) + sl / 2, Math.PI / 2);
+  const add = (gw, gh, gd, m, z) => { const o = new THREE.Mesh(boxGeo(gw, gh, gd), m); o.position.z = z; o.castShadow = true; fore.add(o); return o; };
+  // hand: a square block, the same width as the sleeve (thick arms: a short block lined up with the arm)
+  const hl = thick ? 0.11 : 0.1, hw = w * 0.92;
+  const h = add(hw, hw, hl, ARM.skin, -hl / 2 + 0.02);
+  const s0 = 0.03; // sleeve starts just behind the wrist
+  add(w, w, len, ARM.sleeve, s0 + len / 2);
+  add(w + 0.008, w + 0.008, thick ? 0.05 : 0.022, mat(cuff), s0 + (thick ? 0.03 : 0.014)); // avatar-colour band at the wrist
+  add(w + 0.006, w + 0.006, thick ? 0.075 : 0.05, ARM.stripe, s0 + len * 0.3);      // two cream stripes up the sleeve
+  add(w + 0.006, w + 0.006, thick ? 0.04 : 0.026, ARM.stripe, s0 + len * 0.3 + (thick ? 0.12 : 0.08));
   arm.position.copy(hand);
   arm.userData.hand = h;
   return arm;

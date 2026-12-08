@@ -166,7 +166,7 @@ export class WeaponSystem {
     else if (this.state === 'inspect') { this.timer -= dt; if (this.timer <= 0 || c.firePressed || c.adsHeld) this.setState('ready'); }
     else if (this.state === 'reload') this.tickReload(dt, c);
 
-    if (c.inspectPressed && this.state === 'ready' && this.adsT < 0.05 && this.cookT === 0) { this.setState('inspect', d.inspect && d.inspect.dur ? d.inspect.dur : d.id === 'fists' ? 1.2 : 1.6); if (d.inspect && d.inspect.lead) this.timer *= 1 - d.inspect.lead; /* skip the still lead-in copied from the reference clips */ this.hooks.onInspect && this.hooks.onInspect(d); }
+    if (c.inspectPressed && this.state === 'ready' && this.adsT < 0.05 && this.cookT === 0) { const ins = (this.hooks.inspectFor && this.hooks.inspectFor(d)) || d.inspect; /* a skin can bring its own inspect */ this.setState('inspect', ins && ins.dur ? ins.dur : d.id === 'fists' ? 1.2 : 1.6); if (ins && ins.lead) this.timer *= 1 - ins.lead; /* skip the still lead-in copied from the reference clips */ this.hooks.onInspect && this.hooks.onInspect(d); }
 
     // weight: every weapon carries a move speed + jump multiplier (melee = full speed)
     mover.speedMul = (d.moveMul ?? 1) * (this.frozen ? 0 : this.slowMul) * (this.buffs.horn > 0 ? this.hornMul || 1.25 : 1);

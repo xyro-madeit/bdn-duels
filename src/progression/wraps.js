@@ -1,15 +1,11 @@
 import * as THREE from 'three';
 
-// Gun wraps. The artwork is one sheet (public/textures/wraps.webp, 4 x 3 tiles). At start-up each
-// tile is cut out, its rounded corners trimmed, and its edges cross-faded with the opposite edge so
-// it repeats without seams. The gun models have no UVs, so the shader projects the tile triplanar in
-// object space, then layers the wrap's effects on top: self-glow, twinkling sparkles, light sweeps,
-// colour pulses and scrolling. tickWraps(t) drives the animation (called every frame).
+// Gun wraps. Factory (none), the Leopard print (a tile cut from public/textures/wraps.webp, projected triplanar)
+// and the procedural wraps further down, which are pure shaders.
 
-const ORDER = ['neon', 'arctic', 'jungle', 'carbon', 'candy', 'chrome', 'galaxy', 'lava', 'lilac', 'cheetah', 'gold'];
-const COLS = [15, 356, 695, 1034], ROWS = [15, 391, 763], TW = 327, TH = 324, INSET = 15;
 const OUT = 512, BLEND = 128; // output tile size, cross-fade band
 const SHEET = (typeof window !== 'undefined' && window.__BDN_WRAPS) || import.meta.env.BASE_URL + 'textures/wraps.webp';
+const COLS = [15, 356, 695, 1034], ROWS = [15, 391, 763], TW = 327, TH = 324, INSET = 15;
 
 const tiles = {};
 function blankTex() {
@@ -19,7 +15,7 @@ function blankTex() {
   t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8;
   return t;
 }
-for (const id of ORDER) tiles[id] = blankTex();
+tiles.cheetah = blankTex();
 
 // cut one tile and make it seamless: scale the crop to OUT + BLEND, then fade the first BLEND
 // pixels of each axis into the pixels one tile further on, so the last column meets the first.
@@ -48,7 +44,7 @@ function seamlessTile(img, i, dst) {
 }
 if (typeof document !== 'undefined') {
   const img = new Image();
-  img.onload = () => ORDER.forEach((id, i) => seamlessTile(img, i, tiles[id]));
+  img.onload = () => seamlessTile(img, 9, tiles.cheetah); // the Leopard print is tile 9 of the sheet
   img.src = SHEET;
 }
 
@@ -123,84 +119,216 @@ totalEmissiveRadiance += uSweepCol * smoothstep(uSweepWidth, 0.0, abs(sweepPh - 
   return m;
 }
 
-const hue = new THREE.Color();
-export function tickWraps(t) {
-  for (const m of LIVE) {
-    const { u, cfg } = m.userData.wrap;
-    u.uTime.value = t;
-    if (cfg.sweep?.hue) u.uSweepCol.value.copy(hue.setHSL((t * 0.12) % 1, 0.8, 0.55)); // oil-slick: the sheen cycles through colours
+
+// ---- procedural wraps. Every one is a shader over the gun's own shape: no textures, no UVs needed.
+// Each wrapped mesh gets two vertex attributes, worked out once per geometry:
+//   aGun  - the vertex in the gun's own space (metres, centred on the gun), so patterns run across the whole gun
+//           instead of repeating on every part
+//   aEdge - distance to the three sides of its triangle, with sides that aren't real edges (the diagonal of a flat
+//           face, the seams of a smooth curve) pushed far away; the smallest of the three is the distance to the
+//           nearest real edge, which is what draws the neon outlines.
+const SHARP = Math.cos(35 * Math.PI / 180), FAR = 10;
+const PREP = new WeakMap();
+function prepGeometry(src, toGun, center, openEdges) {
+  if (PREP.has(src)) return PREP.get(src);
+  const g = src.index ? src.toNonIndexed() : src.clone();
+  const P = g.attributes.position, n = P.count / 3;
+  const v = (i) => new THREE.Vector3(P.getX(i), P.getY(i), P.getZ(i));
+  const q = (i) => `${Math.round(P.getX(i) * 1e4)},${Math.round(P.getY(i) * 1e4)},${Math.round(P.getZ(i) * 1e4)}`;
+  const fn = [], edges = new Map(), keys = new Array(P.count);
+  for (let i = 0; i < P.count; i++) keys[i] = q(i);
+  const ek = (a, b) => (keys[a] < keys[b] ? keys[a] + '|' + keys[b] : keys[b] + '|' + keys[a]);
+  const A = new THREE.Vector3(), B = new THREE.Vector3(), C = new THREE.Vector3();
+  for (let t = 0; t < n; t++) {
+    A.copy(v(t * 3)); B.copy(v(t * 3 + 1)); C.copy(v(t * 3 + 2));
+    fn.push(new THREE.Vector3().subVectors(B, A).cross(new THREE.Vector3().subVectors(C, A)).normalize());
+    for (let k = 0; k < 3; k++) { const key = ek(t * 3 + (k + 1) % 3, t * 3 + (k + 2) % 3); (edges.get(key) || edges.set(key, []).get(key)).push(t); }
   }
+  const edge = new Float32Array(P.count * 3), gun = new Float32Array(P.count * 3);
+  for (let t = 0; t < n; t++) {
+    const p = [v(t * 3), v(t * 3 + 1), v(t * 3 + 2)];
+    const area2 = new THREE.Vector3().subVectors(p[1], p[0]).cross(new THREE.Vector3().subVectors(p[2], p[0])).length();
+    for (let k = 0; k < 3; k++) {
+      const a = (k + 1) % 3, b = (k + 2) % 3, len = p[a].distanceTo(p[b]);
+      const h = area2 > 1e-12 && len > 1e-9 ? area2 / len : FAR; // distance from vertex k to the side opposite it
+      // a real edge is a crease between two faces; an unshared side is usually a modelling seam (a T-junction where
+      // a long side meets two short ones), so it only counts on open sheets (openEdges)
+      const others = edges.get(ek(t * 3 + a, t * 3 + b)).filter((o) => o !== t);
+      const sharp = others.length ? others.some((o) => fn[t].dot(fn[o]) < SHARP) : openEdges;
+      for (let j = 0; j < 3; j++) edge[(t * 3 + j) * 3 + k] = (j === k ? h : 0) + (sharp ? 0 : FAR);
+    }
+  }
+  const w = new THREE.Vector3();
+  for (let i = 0; i < P.count; i++) { w.set(P.getX(i), P.getY(i), P.getZ(i)).applyMatrix4(toGun).sub(center); gun[i * 3] = w.x; gun[i * 3 + 1] = w.y; gun[i * 3 + 2] = w.z; }
+  g.setAttribute('aEdge', new THREE.BufferAttribute(edge, 3));
+  g.setAttribute('aGun', new THREE.BufferAttribute(gun, 3));
+  PREP.set(src, g);
+  return g;
+}
+// swap the geometry of every mesh wearing a procedural wrap for its prepared copy
+export function prepareWrapped(root, meshes, openEdges = false) {
+  root.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(root.matrixWorld).invert();
+  const box = new THREE.Box3(), tmp = new THREE.Box3();
+  for (const o of meshes) { if (!o.geometry.boundingBox) o.geometry.computeBoundingBox(); tmp.copy(o.geometry.boundingBox).applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld)); box.union(tmp); }
+  const center = box.isEmpty() ? new THREE.Vector3() : box.getCenter(new THREE.Vector3());
+  for (const o of meshes) o.geometry = prepGeometry(o.geometry, new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld), center, openEdges);
+}
+
+const GLSL = `
+uniform float uTime;
+varying vec3 vEdge; varying vec3 vGun;
+float wH(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+float wN(vec3 x) { vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(wH(i), wH(i + vec3(1,0,0)), f.x), mix(wH(i + vec3(0,1,0)), wH(i + vec3(1,1,0)), f.x), f.y),
+             mix(mix(wH(i + vec3(0,0,1)), wH(i + vec3(1,0,1)), f.x), mix(wH(i + vec3(0,1,1)), wH(i + vec3(1,1,1)), f.x), f.y), f.z); }
+float wFbm(vec3 p) { float a = 0.5, s = 0.0; for (int i = 0; i < 5; i++) { s += a * wN(p); p = p * 2.03 + vec3(1.7, 9.2, 3.1); a *= 0.5; } return s; }
+vec2 wVor(vec3 p) { vec3 i = floor(p), f = fract(p); float d1 = 8.0, d2 = 8.0;
+  for (int z = -1; z <= 1; z++) for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+    vec3 o = vec3(x, y, z), r = o + vec3(wH(i + o), wH(i + o + 17.0), wH(i + o + 31.0)) - f; float d = dot(r, r);
+    if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) d2 = d; }
+  return vec2(sqrt(d1), sqrt(d2)); }
+vec3 wHsv(float h, float s, float v) { vec3 k = clamp(abs(mod(h * 6.0 + vec3(0.0, 4.0, 2.0), 6.0) - 3.0) - 1.0, 0.0, 1.0); return v * mix(vec3(1.0), k, s); }
+float wTw(vec3 p, float T) { // twinkling glints: a few cells light up at a time
+  vec3 c = floor(p); float h = wH(c); vec3 f = fract(p) - 0.5;
+  return step(0.93, h) * smoothstep(0.22, 0.0, length(f)) * max(0.0, sin(T * (2.0 + h * 4.0) + h * 40.0)); }
+`;
+const U = { uTime: { value: 0 } };
+const LIVE_P = [];
+function procMat(id, recipe, opts = {}) {
+  const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.5, metalness: 0.2, transparent: !!opts.see, depthWrite: !opts.see, side: opts.see ? THREE.DoubleSide : THREE.FrontSide });
+  m.envMapIntensity = opts.env ?? 1; // dark and glowing wraps reflect the room less, or it washes them out
+  m.userData.wrap = { id, proc: true };
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uTime = U.uTime;
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec3 aEdge; attribute vec3 aGun; varying vec3 vEdge; varying vec3 vGun;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvEdge = aEdge; vGun = aGun;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\n' + GLSL)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+vec3 P = vGun; float E = min(min(vEdge.x, vEdge.y), vEdge.z); float T = uTime;
+vec3 GN = normalize(cross(dFdx(vGun), dFdy(vGun)));
+vec3 wBase = vec3(0.5); float wRough = 0.5; float wMetal = 0.2; vec3 wEmit = vec3(0.0); float wAlpha = 1.0; vec3 wRim = vec3(0.0); float wRimPow = 3.0;
+${recipe}
+diffuseColor.rgb = pow(max(wBase, vec3(0.0)), vec3(2.2)); diffuseColor.a *= wAlpha; // (recipes pick colours as on screen; lighting works in linear)`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = wRough;')
+      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = wMetal;')
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+float wF = pow(1.0 - clamp(abs(dot(normalize(normal), normalize(vViewPosition))), 0.0, 1.0), wRimPow);
+totalEmissiveRadiance += wEmit + wRim * wF;
+${opts.see ? 'diffuseColor.a = clamp(diffuseColor.a + wF * 0.5, 0.0, 1.0);' : ''}`);
+  };
+  m.customProgramCacheKey = () => 'bdn-wrap3-' + id;
+  LIVE_P.push(m);
+  return m;
+}
+// neon edge: a bright core line plus a soft glow running in from it (no bloom pass, so the glow is drawn in)
+const NEON = (col, k0, w = '0.0045') => { const k = Number(k0).toFixed(2); return `{ float ec = smoothstep(${w}, ${w} * 0.35, E), eg = exp(-E / (${w} * 1.1)); wEmit += ${col} * (ec * ${k} + eg * ${k} * 0.22); wBase = mix(wBase, ${col}, ec * 0.6); }`; };
+
+// The wraps (our own takes on the references). Recipes write wBase / wRough / wMetal / wEmit / wRim / wAlpha.
+const RECIPES = {
+  // a black body with a white-hot disc of light swirling round the middle of the gun, lavender at its edges
+  accretion: [`
+float r = length(P.yz * vec2(1.6, 1.0)), th = atan(P.y, P.z);
+float arms = pow(0.5 + 0.5 * sin(th * 2.0 + log(r + 0.02) * 9.0 - T * 2.6), 3.0);
+float disc = smoothstep(0.34, 0.0, r) * (0.35 + 0.65 * arms) + exp(-r * 18.0) * 1.4;
+float dust = wFbm(vec3(P.z * 9.0 - T * 0.4, P.y * 9.0, P.x * 9.0));
+wBase = mix(vec3(0.015, 0.01, 0.03), vec3(0.09, 0.06, 0.16), dust * 0.8); wRough = 0.3; wMetal = 0.55;
+vec3 hot = mix(vec3(0.62, 0.48, 1.0), vec3(1.0, 0.97, 1.0), clamp(disc - 0.35, 0.0, 1.0));
+wEmit += hot * disc * 2.2 + vec3(0.35, 0.22, 0.7) * dust * dust * 0.35;
+${NEON('vec3(0.92, 0.86, 1.0)', 1.6)}
+wRim = vec3(0.7, 0.55, 1.0) * 0.41; wRimPow = 3.5;`, { env: 0.15 }],
+  // black with violet-blue ink drifting across it and glowing blue edges
+  arcane: [`
+vec3 q = P * 7.0 + vec3(0.0, T * 0.12, T * 0.2);
+q += vec3(wFbm(q * 0.7 + T * 0.05), wFbm(q * 0.7 + 4.0), wFbm(q * 0.7 + 9.0)) * 1.6;
+float ink = smoothstep(0.52, 0.6, wFbm(q)), core = smoothstep(0.62, 0.75, wFbm(q));
+wBase = mix(vec3(0.008, 0.008, 0.02), vec3(0.42, 0.38, 0.95), ink); wRough = 0.55; wMetal = 0.15;
+wEmit += vec3(0.32, 0.26, 1.0) * ink * (0.7 + 0.3 * sin(T * 2.0 + P.z * 8.0)) + vec3(0.6, 0.6, 1.0) * core * 0.8;
+${NEON('vec3(0.2, 0.45, 1.0)', 1.4)}
+wRim = vec3(0.3, 0.45, 1.0) * 0.45; wRimPow = 3.5;`, { env: 0.1 }],
+  // every colour at once, the rainbow sliding down the gun
+  chromatic: [`
+float h = fract(P.z * 1.1 + P.y * 0.7 - T * 0.22 + wFbm(P * 3.0) * 0.25);
+float spk = step(0.82, wN(P * 70.0));
+vec3 c = wHsv(h, 0.88, 1.0);
+wBase = mix(c, wHsv(fract(h + 0.12), 0.9, 0.75), spk * 0.7); wRough = 0.22; wMetal = 0.15;
+wEmit += c * 0.22;
+${NEON('wHsv(fract(h + 0.5), 0.6, 1.0)', 0.9, '0.0035')}
+wRim = vec3(1.0) * 0.14; wRimPow = 3.5;`, { env: 0.5 }],
+  // frosted ice: pale and glassy, hairline cracks, glints, and a cold blue glow round every edge
+  glacier: [`
+vec2 v = wVor(P * 28.0); float crack = smoothstep(0.06, 0.0, v.y - v.x);
+float fr = wFbm(P * 16.0);
+wBase = mix(vec3(0.52, 0.7, 0.86), vec3(0.8, 0.9, 0.98), fr); wBase = mix(wBase, vec3(0.35, 0.65, 0.95), crack * 0.7);
+wRough = 0.14 + fr * 0.2; wMetal = 0.08;
+wEmit += vec3(0.1, 0.25, 0.4) * 0.3 + vec3(0.5, 0.85, 1.0) * crack * 0.4 + vec3(1.0) * wTw(P * 90.0, T) * 2.5;
+${NEON('vec3(0.35, 0.8, 1.0)', 1.2, '0.006')}
+wRim = vec3(0.5, 0.85, 1.0) * 0.59; wRimPow = 3.5;`, { env: 0.6 }],
+  // a slowly turning purple nebula with tiny stars, edged in hot magenta light that breathes
+  darkmatter: [`
+vec3 q = P * 5.0 + vec3(T * 0.06, -T * 0.04, T * 0.05);
+float n = wFbm(q + wFbm(q * 1.3) * 1.5);
+wBase = mix(vec3(0.01, 0.0, 0.02), vec3(0.22, 0.04, 0.34), n * n * 1.2); wRough = 0.6; wMetal = 0.15;
+wEmit += vec3(0.4, 0.05, 0.6) * pow(n, 3.0) * 0.45 + vec3(1.0, 0.85, 1.0) * wTw(P * 120.0, T * 0.6) * 1.6;
+float pulse = 0.8 + 0.2 * sin(T * 2.2);
+${NEON('vec3(0.85, 0.2, 1.0) * pulse', 1.5)}
+wRim = vec3(0.75, 0.2, 1.0) * 0.41; wRimPow = 3.5;`, { env: 0.1 }],
+  // pattern-welded steel: dark folded layers rippling along the metal, with a light sweep
+  damascus: [`
+float f = wFbm(P * 6.0) * 7.0 + P.y * 26.0 + sin(P.z * 22.0) * 0.8;
+float band = abs(fract(f) - 0.5) * 2.0;
+float layer = smoothstep(0.25, 0.75, band);
+wBase = mix(vec3(0.02, 0.02, 0.025), vec3(0.3, 0.3, 0.32), layer); wRough = mix(0.42, 0.22, layer); wMetal = 0.9;
+float sw = fract(dot(P, normalize(vec3(0.3, 0.7, -1.0))) * 1.3 - T * 0.25);
+wEmit += vec3(0.55, 0.57, 0.62) * smoothstep(0.06, 0.0, abs(sw - 0.5)) * 0.25 * layer;`],
+  // see-through blue light: scanlines rolling up, a flicker, bright edges
+  hologram: [`
+float scan = 0.55 + 0.45 * sin(P.y * 260.0 - T * 7.0);
+float band = smoothstep(0.0, 0.03, abs(fract(P.y * 2.0 - T * 0.35) - 0.5) - 0.42);
+float flick = 0.9 + 0.1 * sin(T * 37.0) * sin(T * 13.0);
+wBase = vec3(0.02, 0.08, 0.16); wRough = 0.4; wMetal = 0.0;
+wEmit += vec3(0.22, 0.62, 1.0) * (0.55 * scan + 0.6 * band) * flick;
+wAlpha = 0.32 + 0.18 * scan;
+{ float ec = smoothstep(0.005, 0.0015, E); wEmit += vec3(0.6, 0.9, 1.0) * ec * 2.2; wAlpha = max(wAlpha, ec); }
+wRim = vec3(0.35, 0.75, 1.0) * 0.63; wRimPow = 3.5;`, { see: true, env: 0 }],
+  // white diamond-plate scales that catch the light one by one, framed in glowing gold
+  diamond: [`
+vec3 an = abs(GN); vec2 uv = an.x > an.y && an.x > an.z ? P.zy : an.y > an.z ? P.xz : P.xy;
+uv = mat2(0.7071, -0.7071, 0.7071, 0.7071) * uv * 55.0;
+vec2 c = floor(uv), f = fract(uv) - 0.5;
+float face = step(abs(f.x), abs(f.y)) * sign(f.y) + step(abs(f.y), abs(f.x)) * sign(f.x) * 2.0; // which of the 4 facets
+float shade = 0.74 + 0.1 * face + 0.08 * wH(vec3(c, 3.0));
+float seam = smoothstep(0.44, 0.5, max(abs(f.x), abs(f.y)));
+wBase = vec3(0.86, 0.87, 0.92) * shade * (1.0 - seam * 0.4); wRough = 0.12; wMetal = 0.2;
+float gl = wTw(vec3(c, 0.0) + 0.5, T * 1.5);
+wEmit += vec3(1.0, 0.98, 0.92) * gl * 1.5;
+${NEON('vec3(1.0, 0.58, 0.08)', 1.0, '0.0055')}
+wRim = vec3(1.0, 0.75, 0.3) * 0.50; wRimPow = 3.5;`, { env: 0.6 }],
+};
+
+export function tickWraps(t) {
+  U.uTime.value = t;
+  for (const m of LIVE) m.userData.wrap.u.uTime.value = t;
 }
 
 export const WRAPS = {
   none: { name: 'Factory', desc: 'Plain finish.', mat: null },
-  neon: { name: 'Neon Runner', desc: 'Teal and pink light trails race along the gun.', mat: () => wrapMat('neon', {
-    scale: 5, scroll: [0.22, 0.22], rough: 0.35, metal: 0.25,
-    glow: { col: 0xffffff, k: 1.2, pow: 2.6 }, rim: { col: 0x40f0ff, k: 0.18, pow: 3 }, pulse: { speed: 6, amt: 0.25 }, sweep: { col: 0x7ff6ff, k: 0.35, speed: 0.6, width: 0.05 } }) },
-  arctic: { name: 'Arctic Camo', desc: 'Snow-field camo with drifting frost glints.', mat: () => wrapMat('arctic', {
-    scale: 4.5, scroll: [0.01, 0.015], rough: 0.6,
-    spark: { col: 0xd7efff, k: 2.2, scale: 5, drift: [0.03, 0.05] }, sweep: { col: 0xbfe6ff, k: 0.18, speed: 0.15, width: 0.12 } }) },
-  jungle: { name: 'Jungle Camo', desc: 'Woodland camo under drifting leaf light.', mat: () => wrapMat('jungle', {
-    scale: 4.5, scroll: [0.012, 0.006], rough: 0.7,
-    sweep: { col: 0x9adf6a, k: 0.16, speed: 0.08, width: 0.2 } }) },
-  carbon: { name: 'Carbon Weave', desc: 'Woven carbon fiber with a light sweep.', mat: () => wrapMat('carbon', {
-    scale: 6, rough: 0.28, metal: 0.45,
-    sweep: { col: 0xa9c4ff, k: 0.7, speed: 0.35, width: 0.05 } }) },
-  candy: { name: 'Candy Cane', desc: 'Glossy candy stripes, always turning.', mat: () => wrapMat('candy', {
-    scale: 5, scroll: [0.14, 0], rough: 0.18, metal: 0.05,
-    sweep: { col: 0xffffff, k: 0.35, speed: 0.4, width: 0.06 }, spark: { col: 0xffd6e4, k: 0.6, scale: 7 } }) },
-  chrome: { name: 'Chrome', desc: 'Liquid mirror chrome with an oil-slick sheen.', mat: () => wrapMat('chrome', {
-    scale: 3, scroll: [0.05, 0.02], rough: 0.06, metal: 1, env: 1.6,
-    sweep: { col: 0xffffff, k: 0.55, speed: 0.25, width: 0.14, hue: true } }) },
-  galaxy: { name: 'Galaxy', desc: 'Drifting nebula with twinkling stars.', mat: () => wrapMat('galaxy', {
-    scale: 3.5, scroll: [0.02, 0.008], rough: 0.3, metal: 0.25,
-    glow: { col: 0xd9a6ff, k: 1.1, pow: 2.4 }, rim: { col: 0x9a6bff, k: 0.4, pow: 3 }, pulse: { speed: 2.5, amt: 0.2 }, spark: { col: 0xffffff, k: 3, scale: 6, drift: [-0.01, 0.015] } }) },
-  lava: { name: 'Molten', desc: 'Cooling rock; the cracks pulse and flow.', mat: () => wrapMat('lava', {
-    scale: 4.5, scroll: [0, 0.03], rough: 0.8,
-    glow: { col: 0xffb060, k: 3.2, pow: 3.2 }, rim: { col: 0xff6a1a, k: 0.35, pow: 3 }, pulse: { speed: 2.2, amt: 0.4 }, spark: { col: 0xff7a20, k: 1.2, scale: 5, drift: [0, 0.12] } }) },
-  lilac: { name: 'Neon Lilac', desc: 'Light-purple glow with a pulsing circuit grid.', mat: () => wrapMat('lilac', {
-    scale: 5, scroll: [0, 0.03], rough: 0.3, metal: 0.2,
-    glow: { col: 0xf0d0ff, k: 2.2, pow: 3.2 }, rim: { col: 0xb97dff, k: 1.1, pow: 2.2 }, pulse: { speed: 3.2, amt: 0.3 }, sweep: { col: 0xd9a8ff, k: 0.35, speed: 0.55, width: 0.04 } }) },
-  cheetah: { name: 'Cheetah', desc: 'Golden cheetah print with a satin sheen.', mat: () => wrapMat('cheetah', {
+  cheetah: { name: 'Leopard', desc: 'Golden leopard print with a satin sheen.', mat: () => wrapMat('cheetah', {
     scale: 8, rough: 0.45, metal: 0.1,
     sweep: { col: 0xffdca0, k: 0.3, speed: 0.2, width: 0.1 } }) },
-  gold: { name: 'Solid Gold', desc: 'Max level. Mirror gold that sparkles.', mat: () => wrapMat('gold', {
-    scale: 4, scroll: [0.03, 0.01], rough: 0.12, metal: 1, env: 1.6,
-    spark: { col: 0xfff0b0, k: 3.2, scale: 7, drift: [0.05, -0.035] }, sweep: { col: 0xfff6d8, k: 0.6, speed: 0.3, width: 0.06 } }) },
+  glacier: { name: 'Glacier', desc: 'Frosted ice with a cold blue glow on every edge.' },
+  hologram: { name: 'Hologram', desc: 'See-through blue light with rolling scanlines.' },
+  chromatic: { name: 'Chromatic', desc: 'Every colour at once, always shifting.' },
+  damascus: { name: 'Black Damascus', desc: 'Folded black steel, rippling with layers.' },
+  arcane: { name: 'Arcane', desc: 'Black, with violet ink drifting over it and blue-lit edges.' },
+  darkmatter: { name: 'Dark Matter', desc: 'A purple nebula edged in hot magenta light.' },
+  accretion: { name: 'Accretion', desc: 'A white-hot disc of light swirls round a black body.' },
+  diamond: { name: 'Diamond', desc: 'White diamond scales framed in glowing gold.' },
 };
+for (const [id, r] of Object.entries(RECIPES)) WRAPS[id].mat = () => procMat(id, r[0], r[1]);
 
-// ---- 2D swatch: the wrap's texture drawn flat at 1:1, animated the way it moves on the gun
-// (scroll, glow pulse, twinkling sparkles, light sweep). Used by the locker cards.
 const MATS = {};
 export const wrapMaterialFor = (id) => (WRAPS[id] && WRAPS[id].mat ? (MATS[id] || (MATS[id] = WRAPS[id].mat())) : null);
-export function drawSwatch(ctx, id, t, size) {
-  const cfg = wrapMaterialFor(id)?.userData.wrap.cfg; const tile = tiles[id];
-  ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
-  if (!cfg || !tile) { // Factory: plain gun-metal
-    const g = ctx.createLinearGradient(0, 0, size, size); g.addColorStop(0, '#4a4f59'); g.addColorStop(1, '#23262c'); ctx.fillStyle = g; ctx.fillRect(0, 0, size, size); return;
-  }
-  const scroll = cfg.scroll || [0, 0], rep = 2, cell = size / rep;
-  const ox = (((scroll[0] * t) % 1) + 1) % 1 * cell, oy = (((scroll[1] * t) % 1) + 1) % 1 * cell;
-  const paint = () => { for (let y = -1; y <= rep; y++) for (let x = -1; x <= rep; x++) ctx.drawImage(tile.image, x * cell + ox, y * cell - oy, cell + 1, cell + 1); };
-  paint();
-  if (cfg.glow) { ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = Math.min(0.55, cfg.glow.k * 0.16 * (1 + Math.sin(t * (cfg.pulse?.speed || 0)) * (cfg.pulse?.amt || 0))); paint(); }
-  ctx.globalAlpha = 1;
-  if (cfg.spark) { // sparkles: a deterministic field of dots that twinkle and drift
-    ctx.globalCompositeOperation = 'lighter';
-    const r = rnd(7), n = Math.round(30 * cfg.spark.k);
-    for (let i = 0; i < n; i++) {
-      const x = (((r() + (cfg.spark.drift?.[0] || 0) * t * 2) % 1) + 1) % 1 * size, y = (((r() + (cfg.spark.drift?.[1] || 0) * t * 2) % 1) + 1) % 1 * size, ph = r() * 9;
-      const a = Math.max(0, Math.sin(t * 4 + ph)) * 0.9, z = 1.5 + r() * 2.2;
-      ctx.fillStyle = `rgba(255,255,255,${a})`; ctx.fillRect(x - z / 2, y - z / 2, z, z);
-      if (r() > 0.7) { ctx.fillRect(x - z * 3, y - 0.5, z * 6, 1); ctx.fillRect(x - 0.5, y - z * 3, 1, z * 6); }
-    }
-  }
-  if (cfg.sweep) { // diagonal band of light moving across
-    const ph = (t * cfg.sweep.speed * 1.4) % 1.4 - 0.2, w = size * Math.max(0.08, cfg.sweep.width * 2);
-    const x = ph * size * 1.6 - size * 0.3, c = '#' + new THREE.Color(cfg.sweep.hue ? hue.setHSL((t * 0.12) % 1, 0.8, 0.6) : (cfg.sweep.col ?? 0xffffff)).getHexString();
-    const g = ctx.createLinearGradient(x - w, 0, x + w, size * 0.6);
-    g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(0.5, c + 'cc'); g.addColorStop(1, 'rgba(255,255,255,0)');
-    ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = Math.min(1, cfg.sweep.k * 1.3); ctx.fillStyle = g; ctx.fillRect(0, 0, size, size); ctx.globalAlpha = 1;
-  }
-  ctx.globalCompositeOperation = 'source-over';
-}
+export const isProcWrap = (id) => !!RECIPES[id];
