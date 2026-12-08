@@ -12,7 +12,8 @@ import { addDetail } from '../fx/detail.js';
 export const MODEL_IDS = ['striker', 'triburst', 'wasp', 'breacher', 'twinfang', 'longshot', 'quill', 'buzzsaw', 'glasscannon',
   'sidekick', 'judge', 'hornet', 'signal', 'rpg',
   'knife', 'butterfly', 'karambit', 'rapier', 'bat', 'shard', 'katana', 'doubleedge', 'scythe', 'hammer', 'axe', 'permafrost', 'gunblade', 'gunblade_blade',
-  'energy', 'trowel', 'medkit', 'warhorn', 'flash', 'frag', 'molotov'];
+  'energy', 'trowel', 'medkit', 'warhorn', 'flash', 'frag', 'molotov',
+  'sk_butterfly', 'sk_talon']; // knife skins with a made model (sk_<id> = the skin's model id in skins.js)
 const cache = {};
 // red-dot optics: clear, faintly blue glass you look straight through, and an unlit red dot on it
 const SIGHT_GLASS = new THREE.MeshBasicMaterial({ name: 'M_SightGlass', color: 0xa8dcff, transparent: true, opacity: 0.16, depthWrite: false });
@@ -71,7 +72,7 @@ function mergeStatic(root) {
       const k = o.material; if (!byMat.has(k)) byMat.set(k, []); byMat.get(k).push(o);
     });
     for (const [mat, list] of byMat) {
-      if (list.length < 2) continue;
+      if (list.length < 2 || mat.map) continue; // textured parts keep their own UVs
       const geos = list.map((o) => {
         const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
         for (const n of Object.keys(g.attributes)) if (n !== 'position' && n !== 'normal') g.deleteAttribute(n);
