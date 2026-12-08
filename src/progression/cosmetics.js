@@ -3,11 +3,12 @@ import * as THREE from 'three';
 // Cosmetics: wraps (painted over guns and melee blades),
 // avatar colors (glove cuffs in first person, visor/armband in third person) and hats.
 import { WRAPS, tickWraps, wrapMaterialFor } from './wraps.js';
+import { tickGlow } from '../weapons/glb.js';
 import { SKIN_LIST } from './skins.js';
 export { WRAPS };
 
 // Animated cosmetics: tickCosmetics(t) is called once per frame by the game and the locker preview.
-export function tickCosmetics(t) { tickWraps(t); }
+export function tickCosmetics(t) { tickWraps(t); tickGlow(t); }
 
 
 export const COLORS = {

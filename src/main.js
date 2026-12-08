@@ -41,6 +41,7 @@ import { finImg } from './ui/finIcons.js';
 import { tickCosmetics } from './progression/cosmetics.js';
 import { prepareGlass, releaseGlass } from './fx/glass.js';
 import { preloadModels } from './weapons/glb.js';
+import { renderGlow, GLOW } from './fx/glow.js';
 import { buildGun } from './weapons/models.js';
 import { Progress, XP_RULES, xpToNext, MAX_LEVEL, UNLOCKS, BONUS } from './progression/xp.js';
 import { WRAPS, COLORS, HATS, rewardInfo } from './progression/cosmetics.js';
@@ -2036,6 +2037,7 @@ const LOOP = {
     if (vm.def && vm.def.glass && !vm.hidden) prepareGlass(renderer, performance.now() / 1000);
     vm.render(renderer);
     releaseGlass();
+    if (!settings.perf && vm.hasGlow()) renderGlow(renderer, vm.scene, vm.cam); // real glow for glowing parts in hand (off in Performance mode)
     capCheck(dt, performance.now() - workT0);
   },
 };
@@ -2054,7 +2056,7 @@ function skyTexture(cols = ['#4f86b8', '#93b6d2', '#d7e1e8']) {
 // BDN.sim(fn, seconds): runs the mover headless at 120 Hz with fn(t, mover) -> partial command,
 // returns a trace. Used to verify the movement numbers.
 window.BDN = { THREE, sfx, renderer, scene, sun, PR,
-  me, input, MOVE, respawn, ws, dummies, dealDamage, hud, chat, WEAPONS, hitscan, debug, proj, vm, camera,
+  me, input, MOVE, respawn, ws, dummies, GLOW, dealDamage, hud, chat, WEAPONS, hitscan, debug, proj, vm, camera,
   get loadout() { return loadout; }, offlineFlow, startSearch, pickScreen, loading,
   get match() { return match; }, get net() { return net; }, fcam, progress, renderLevel, get bots() { return bots; }, player, startMatch, get nav() { return nav; }, killcam, settings, loadMap, get map() { return map; }, world,
   set god(v) { godMode = v; }, botCtx,

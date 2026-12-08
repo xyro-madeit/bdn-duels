@@ -32,6 +32,7 @@ export function preloadModels(onEach) {
         if (o.material && o.material.name === 'M_GlassWeapon') { o.material = glassMaterial(); o.castShadow = false; o.renderOrder = 2; }
         else if (o.material && o.material.name === 'M_SightGlass') { o.material = SIGHT_GLASS; o.castShadow = false; o.renderOrder = 2; }
         else if (o.material && o.material.name === 'M_Dot') { o.material = SIGHT_DOT; o.castShadow = false; o.renderOrder = 3; }
+        else if (o.material && o.material.name.startsWith('M_Glow')) markGlow(o.material);
         else addDetail(o.material);
       });
       cache[id] = mergeStatic(g.scene);
@@ -41,6 +42,24 @@ export function preloadModels(onEach) {
 }
 
 export const hasModel = (id) => !!cache[id];
+
+// Glowing parts: any material named M_Glow (or M_Glow_<anything>) gives off its emission colour, pulses gently and
+// gets real glow from fx/glow.js while it's in your hand. If the model forgot an emission colour, its own colour is used.
+const GLOW_MATS = new Set();
+function markGlow(m) {
+  if (!m.emissive) return;
+  if (m.emissive.getHex() === 0) m.emissive.copy(m.color || new THREE.Color(1, 1, 1));
+  // brightness is set here, not by the model: too bright and the part washes out to white on screen, too dim and it
+  // doesn't pass the glow cut-off. Its brightest channel ends up at 1.0-1.4 whatever emission strength was exported.
+  const peak = Math.max(m.emissive.r, m.emissive.g, m.emissive.b) * m.emissiveIntensity;
+  if (peak > 0) m.emissiveIntensity *= Math.min(Math.max(peak, 1.0), 1.4) / peak;
+  m.userData.glow = true; m.userData.glowBase = m.emissiveIntensity; m.toneMapped = true;
+  GLOW_MATS.add(m);
+}
+export function tickGlow(t) {
+  const k = 0.84 + 0.16 * Math.sin(t * 2.4);
+  for (const m of GLOW_MATS) m.emissiveIntensity = m.userData.glowBase * k;
+}
 
 // A fresh copy of the model plus its anchors, or null if it isn't loaded.
 export function cloneModel(id) {

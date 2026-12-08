@@ -533,7 +533,8 @@ export class Viewmodel {
         gun.string.traverse((o) => { if (o.geometry) { o.geometry.computeBoundingBox(); b.union(o.geometry.boundingBox.clone().applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld))); } });
         gun.stringZ = [b.min.z, b.max.z, (b.min.y + b.max.y) / 2];
       }
-      this.rigs[def.id] = { rig, gun, holder };
+      let glow = false; gun.group.traverse((o) => { if (o.isMesh && [].concat(o.material).some((m) => m && m.userData.glow)) glow = true; });
+      this.rigs[def.id] = { rig, gun, holder, glow };
       this.root.add(rig);
     }
     for (const k in this.rigs) this.rigs[k].rig.visible = k === def.id;
@@ -1190,6 +1191,8 @@ export class Viewmodel {
   }
 
   render(renderer) { renderer.render(this.scene, this.cam); }
+  // true while the item in hand has a glowing part (fx/glow.js then adds real glow)
+  hasGlow() { const r = this.def && this.rigs[this.def.id]; return !!(r && r.glow && !this.hidden && this.root.visible); }
 }
 
 function makeFlash() {

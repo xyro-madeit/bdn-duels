@@ -82,9 +82,9 @@ function wrapMat(id, cfg) {
     uSparkDrift: { value: new THREE.Vector2(...(cfg.spark?.drift || [0.02, 0.03])) },
     uSweepCol: { value: v3(cfg.sweep?.col ?? 0xffffff) }, uSweep: { value: cfg.sweep?.k ?? 0 }, uSweepSpeed: { value: cfg.sweep?.speed ?? 0.3 }, uSweepWidth: { value: cfg.sweep?.width ?? 0.08 },
     uPulseSpeed: { value: cfg.pulse?.speed ?? 0 }, uPulseAmt: { value: cfg.pulse?.amt ?? 0 },
-    uRimCol: { value: v3(cfg.rim?.col ?? 0xffffff) }, uRim: { value: cfg.rim?.k ?? 0 }, uRimPow: { value: cfg.rim?.pow ?? 2.5 },
+    uRimCol: { value: v3(cfg.rim?.col ?? 0xffffff) }, uRim: { value: cfg.rim?.k ?? 0 }, uRimPow: { value: cfg.rim?.pow ?? 2.5 }, uGain: U.uGain,
   };
-  m.userData.wrap = { id, cfg, u };
+  m.userData.wrap = { id, cfg, u }; m.userData.glow = Math.max(cfg.glow?.k ?? 0, cfg.rim?.k ?? 0, cfg.spark?.k ?? 0, cfg.sweep?.k ?? 0) >= 0.5;
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, u);
     sh.vertexShader = sh.vertexShader
@@ -92,7 +92,7 @@ function wrapMat(id, cfg) {
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWrapP = position; vWrapN = normal;');
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
-uniform sampler2D tWrap; uniform sampler2D tSpark; uniform float uRim, uRimPow; uniform vec3 uRimCol;
+uniform sampler2D tWrap; uniform sampler2D tSpark; uniform float uRim, uRimPow, uGain; uniform vec3 uRimCol;
 uniform float uTime, uScale, uGlow, uGlowPow, uSpark, uSparkScale, uSweep, uSweepSpeed, uSweepWidth, uPulseSpeed, uPulseAmt;
 uniform vec2 uScroll, uSparkDrift; uniform vec3 uGlowCol, uSparkCol, uSweepCol;
 varying vec3 vWrapP; varying vec3 vWrapN;
@@ -112,7 +112,8 @@ vec3 sp = wrapTri(tSpark, vWrapP * uSparkScale, uSparkDrift * uTime);
 float tw = 0.35 + 0.65 * (0.5 + 0.5 * sin(uTime * 5.0 + dot(floor(vWrapP * uSparkScale * 6.0), vec3(12.9, 78.2, 37.7))));
 totalEmissiveRadiance += uSparkCol * sp.r * uSpark * tw;
 float sweepPh = fract(dot(vWrapP, normalize(vec3(1.0, 0.7, -0.6))) * 1.6 - uTime * uSweepSpeed);
-totalEmissiveRadiance += uSweepCol * smoothstep(uSweepWidth, 0.0, abs(sweepPh - 0.5)) * uSweep;`);
+totalEmissiveRadiance += uSweepCol * smoothstep(uSweepWidth, 0.0, abs(sweepPh - 0.5)) * uSweep;
+totalEmissiveRadiance *= uGain;`);
   };
   m.customProgramCacheKey = () => SHADER_KEY;
   LIVE.push(m);
@@ -176,7 +177,7 @@ export function prepareWrapped(root, meshes, openEdges = false) {
 }
 
 const GLSL = `
-uniform float uTime;
+uniform float uTime; uniform float uGain;
 varying vec3 vEdge; varying vec3 vGun;
 float wH(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
 float wN(vec3 x) { vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
@@ -193,14 +194,15 @@ float wTw(vec3 p, float T) { // twinkling glints: a few cells light up at a time
   vec3 c = floor(p); float h = wH(c); vec3 f = fract(p) - 0.5;
   return step(0.93, h) * smoothstep(0.22, 0.0, length(f)) * max(0.0, sin(T * (2.0 + h * 4.0) + h * 40.0)); }
 `;
-const U = { uTime: { value: 0 } };
+const U = { uTime: { value: 0 }, uGain: { value: 1 } }; // uGain: how much of a wrap's light feeds the glow pass (1 on screen)
+export function setWrapGlowGain(g) { U.uGain.value = g; }
 const LIVE_P = [];
 function procMat(id, recipe, opts = {}) {
   const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.5, metalness: 0.2, transparent: !!opts.see, depthWrite: !opts.see, side: opts.see ? THREE.DoubleSide : THREE.FrontSide });
   m.envMapIntensity = opts.env ?? 1; // dark and glowing wraps reflect the room less, or it washes them out
-  m.userData.wrap = { id, proc: true };
+  m.userData.wrap = { id, proc: true }; m.userData.glow = /wEmit/.test(recipe); // anything that gives off light gets real glow
   m.onBeforeCompile = (sh) => {
-    sh.uniforms.uTime = U.uTime;
+    sh.uniforms.uTime = U.uTime; sh.uniforms.uGain = U.uGain;
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec3 aEdge; attribute vec3 aGun; varying vec3 vEdge; varying vec3 vGun;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvEdge = aEdge; vGun = aGun;');
@@ -217,13 +219,14 @@ diffuseColor.rgb = pow(max(wBase, vec3(0.0)), vec3(2.2)); diffuseColor.a *= wAlp
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
 float wF = pow(1.0 - clamp(abs(dot(normalize(normal), normalize(vViewPosition))), 0.0, 1.0), wRimPow);
 totalEmissiveRadiance += wEmit + wRim * wF;
+totalEmissiveRadiance *= uGain;
 ${opts.see ? 'diffuseColor.a = clamp(diffuseColor.a + wF * 0.5, 0.0, 1.0);' : ''}`);
   };
   m.customProgramCacheKey = () => 'bdn-wrap3-' + id;
   LIVE_P.push(m);
   return m;
 }
-// neon edge: a bright core line plus a soft glow running in from it (no bloom pass, so the glow is drawn in)
+// neon edge: a bright core line plus a soft glow running in from it (fx/glow.js adds the real halo on top)
 const NEON = (col, k0, w = '0.0045') => { const k = Number(k0).toFixed(2); return `{ float ec = smoothstep(${w}, ${w} * 0.35, E), eg = exp(-E / (${w} * 1.1)); wEmit += ${col} * (ec * ${k} + eg * ${k} * 0.22); wBase = mix(wBase, ${col}, ec * 0.6); }`; };
 
 // The wraps (our own takes on the references). Recipes write wBase / wRough / wMetal / wEmit / wRim / wAlpha.
