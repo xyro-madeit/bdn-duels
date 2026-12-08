@@ -13,7 +13,8 @@ export const MODEL_IDS = ['striker', 'triburst', 'wasp', 'breacher', 'twinfang',
   'sidekick', 'judge', 'hornet', 'signal', 'rpg',
   'knife', 'butterfly', 'karambit', 'rapier', 'bat', 'shard', 'katana', 'doubleedge', 'scythe', 'hammer', 'axe', 'permafrost', 'gunblade', 'gunblade_blade',
   'energy', 'trowel', 'medkit', 'warhorn', 'flash', 'frag', 'molotov',
-  'sk_butterfly', 'sk_talon', 'sk_gilded', 'sk_skeleton', 'sk_machete', 'sk_peppermint', 'sk_prism']; // knife skins with a made model (sk_<id> = the skin's model id in skins.js)
+  'sk_butterfly', 'sk_talon', 'sk_gilded', 'sk_skeleton', 'sk_machete', 'sk_peppermint', 'sk_prism',
+  'sc_sakura', 'sc_glorious', 'sc_cryo', 'sc_crystal', 'sc_batwing', 'sc_bugnet', 'sc_anchor', 'sc_gothic', 'sc_palm', 'sc_keythe']; // knife skins (sk_<id>) and scythe skins (sc_<id>) with a made model (the skin's model id in skins.js)
 const cache = {};
 // red-dot optics: clear, faintly blue glass you look straight through, and an unlit red dot on it
 const SIGHT_GLASS = new THREE.MeshBasicMaterial({ name: 'M_SightGlass', color: 0xa8dcff, transparent: true, opacity: 0.16, depthWrite: false });

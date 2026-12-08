@@ -447,7 +447,7 @@ export function buildGun(def, cos = null) {
   const out = { group: g, mag: null, muzzle: new THREE.Vector3(), right: [V(0.005, -0.055, 0.03), V(0.12, -0.2, 0.3)], left: null };
   const skin = cos && cos.skins ? skinOf(def.id, cos.skins) : null; // a skin swaps the model (and its inspect), nothing else
   const mid = skin ? skin.model : def.model || def.id; // a weapon can show another weapon's model (the Gunblade's sword form uses the rifle)
-  (BUILDERS[mid] || SKIN_BUILDERS[mid] || BUILDERS.striker)(g, out);
+  (BUILDERS[mid] || SKIN_BUILDERS[mid] || BUILDERS[def.id] || BUILDERS.striker)(g, out); // (a skin with only a made model starts from its weapon's anchors)
   if (skin) { out.inspect = skin.inspect || null; out.skin = skin; out.skinAnim = skin.anim || null; }
   out.rightBlade = out.rightBlade || null;
   // Blender model available? Swap the visuals, keep the procedural anchors as fallbacks.
@@ -470,7 +470,8 @@ export function buildGun(def, cos = null) {
     // hold pose: blade up, tip leaning a little forward and in toward the screen center
     out.pose = { x: -0.28, y: 0.1, z: def.id === 'scythe' ? 0.18 : def.id === 'hammer' ? 0.25 : 0.38 };
   }
-  if (skin && out.melee) out.pose = { x: -0.28, y: 0.9, z: 0.3, ...(skin.pose || {}) }; // knife skins: turned so you see the flat of the blade, not its spine
+  if (skin && out.melee && def.id === 'knife') out.pose = { x: -0.28, y: 0.9, z: 0.3, ...(skin.pose || {}) }; // knife skins: turned so you see the flat of the blade, not its spine
+  else if (skin && skin.pose) out.pose = { ...out.pose, ...skin.pose };
   if (def.pose) out.pose = def.pose; // a fixed hold angle for the item (the Gunblade's sword form: the rifle held up to the right)
   if (def.leftHand && out.left) out.left = [V(...def.leftHand), out.left[1]]; // e.g. the Gunblade's sword form: both hands on the receiver
   if (def.id === 'fists') out.right = [V(0.17, 0.0, -0.05), V(0.46, -0.66, 0.5)];

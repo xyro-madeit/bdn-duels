@@ -1,4 +1,4 @@
-// Weapon skins: a different model for a weapon (same stats, same swings). Only the Knife has skins so far.
+// Weapon skins: a different model for a weapon (same stats, same swings). The Knife and the Scythe have skins.
 // model: a builder id in models.js (or a Blender model id). inspect: the skin's own inspect (overrides the weapon's).
 // wrapable: the skin's blade is plain steel, so an equipped wrap still paints it.
 // anim: a move set in viewmodel.js (SKIN_ANIM): 'karambit' (finger spins round the ring) or 'balisong' (handle flips);
@@ -14,10 +14,26 @@ export const SKINS = {
     prism: { name: 'Prism', desc: 'A pale crystal blade with cyan shards round the guard.', model: 'sk_prism', inspect: { axis: 'y', turns: 2, height: 0.4, dur: 1.9 } },
     gilded: { name: 'Keyrambit', desc: 'Solid gold karambit with key teeth on its back and a ruby in the ring.', model: 'sk_gilded', anim: 'karambit', pose: { x: -0.28, y: -0.9, z: 0.3 }, inspect: { dur: 5.0, lead: 0.04 } },
   },
+  // scythe skins: the user's own models (public/models/sc_<id>.glb); they keep the Scythe's hold, swings and inspect
+  scythe: {
+    none: { name: 'Scythe', desc: 'Standard issue.' },
+    glorious: { name: 'Glorious Scythe', desc: 'Purple and gold, with gilded scrolls up the shaft.', model: 'sc_glorious', wrapable: true },
+    anchor: { name: 'Anchor', desc: 'A blackened ship\'s anchor with an ivory-bound grip.', model: 'sc_anchor', wrapable: true },
+    sakura: { name: 'Sakura Scythe', desc: 'A cherry branch with a pink blade.', model: 'sc_sakura' },
+    batwing: { name: 'Batwing', desc: 'A bat\'s wing for a blade.', model: 'sc_batwing' },
+    palm: { name: 'Palm Scythe', desc: 'A palm tree, coconuts and all.', model: 'sc_palm' },
+    cryo: { name: 'Cryo Scythe', desc: 'Frozen blue, with spikes of ice.', model: 'sc_cryo' },
+    crystal: { name: 'Crystal Scythe', desc: 'Carved from one piece of ice.', model: 'sc_crystal' },
+    gothic: { name: 'Gothic Pickaxe', desc: 'A double-bladed pick in blackened tracery.', model: 'sc_gothic', wrapable: true },
+    bugnet: { name: 'Bug Net', desc: 'For catching bugs, and players.', model: 'sc_bugnet' },
+    keythe: { name: 'Keythe', desc: 'A giant gold key bent into a scythe.', model: 'sc_keythe' },
+  },
 };
 
 // every skin id is unique across weapons, so unlock ids are just 'skin:<id>'
 export const SKIN_LIST = Object.fromEntries(Object.values(SKINS).flatMap((s) => Object.entries(s)).filter(([k]) => k !== 'none'));
+// skin id -> the weapon it belongs to ('talon' -> 'knife')
+export const SKIN_WEAPON = Object.fromEntries(Object.entries(SKINS).flatMap(([w, s]) => Object.keys(s).filter((k) => k !== 'none').map((k) => [k, w])));
 
 // The skin a weapon wears for the given choices ({ knife: 'talon' }), or null for its own model.
 export function skinOf(weaponId, skins) {

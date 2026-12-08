@@ -82,8 +82,8 @@ export class HoverPreview {
       for (const c of this.cards) {
         if (!c.canvas.isConnected) continue;
         const w = c.canvas.width;
-        if (c.kind === 'skin') { // knife skin cards: the knife itself, always turning (faster while hovered)
-          const m = this.model('knife', { skins: { knife: c.key } });
+        if (c.kind === 'skin') { // skin cards: the weapon wearing it, always turning (faster while hovered)
+          const wid = c.weapon || 'knife', m = this.model(wid, { skins: { [wid]: c.key } });
           m.holder.visible = true;
           const sp = c === this.hover ? 1.6 : 0.5;
           m.holder.rotation.set(0.15, t * sp + 0.9, 0);

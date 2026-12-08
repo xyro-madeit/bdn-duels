@@ -4,7 +4,7 @@ import * as THREE from 'three';
 // avatar colors (glove cuffs in first person, visor/armband in third person) and hats.
 import { WRAPS, tickWraps, wrapMaterialFor } from './wraps.js';
 import { tickGlow } from '../weapons/glb.js';
-import { SKIN_LIST } from './skins.js';
+import { SKIN_LIST, SKIN_WEAPON } from './skins.js';
 export { WRAPS };
 
 // Animated cosmetics: tickCosmetics(t) is called once per frame by the game and the locker preview.
@@ -50,5 +50,5 @@ export function buildHat(id, color = 0x36d6b0) {
 export function rewardInfo(id) {
   const [kind, key] = id.split(':');
   const map = { wrap: WRAPS, color: COLORS, hat: HATS, skin: SKIN_LIST }[kind];
-  return { kind, key, name: map && map[key] ? map[key].name + (kind === 'skin' ? ' (Knife skin)' : '') : key };
+  return { kind, key, name: map && map[key] ? map[key].name + (kind === 'skin' ? ` (${SKIN_WEAPON[key] === 'scythe' ? 'Scythe' : 'Knife'} skin)` : '') : key };
 }

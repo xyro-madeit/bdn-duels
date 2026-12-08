@@ -45,7 +45,7 @@ import { renderGlow, GLOW } from './fx/glow.js';
 import { buildGun } from './weapons/models.js';
 import { Progress, XP_RULES, xpToNext, MAX_LEVEL, UNLOCKS, BONUS } from './progression/xp.js';
 import { WRAPS, COLORS, HATS, rewardInfo } from './progression/cosmetics.js';
-import { SKINS, skinOf } from './progression/skins.js';
+import { SKINS, SKIN_WEAPON, skinOf } from './progression/skins.js';
 import { findMatch, newCode } from './net/lobby.js';
 import { RemotePlayer, SNAP_HZ } from './net/remote.js';
 import { backend } from './net/net.js';
@@ -1182,24 +1182,25 @@ function renderLevel() {
 }
 const turntable = new HoverPreview();
 function renderLocker() {
-  const sec = (title, kind, items, cur, img) => `<div class="lsec"><div class="lph">${title}</div><div class="lgrid small">${Object.entries(items).map(([k, it]) => {
+  const sec = (title, kind, items, cur, img, wpn = '') => `<div class="lsec"><div class="lph">${title}</div><div class="lgrid small">${Object.entries(items).map(([k, it]) => {
     const id = kind + ':' + k, ok = progress.has(id);
-    const vis = img ? `<canvas class="sw" width="256" height="256" data-tt="${id}"></canvas>` : kind === 'color' ? `<div class="swatch" style="background:#${it.hex.toString(16).padStart(6, '0')}"></div>` : `<div class="ficon">${icon({ none: 'ban', beanie: 'snowflake', cap: 'hard-hat', headset: 'headphones', bucket: 'sun', crown: 'crown', halo: 'circle-dashed' }[k], { size: 34, stroke: 1.8 })}</div>`;
-    return `<button class="wcard ${cur === k ? 'on' : ''} ${ok ? '' : 'locked'}" data-kind="${kind}" data-k="${k}">${vis}<b>${it.name}</b>${it.desc && kind !== 'skin' ? `<small>${it.desc}</small>` : ''}${lockTag(id)}</button>`; // knife skin cards: model + name only
+    const vis = img ? `<canvas class="sw" width="256" height="256" data-tt="${id}"${wpn ? ` data-w="${wpn}"` : ''}></canvas>` : kind === 'color' ? `<div class="swatch" style="background:#${it.hex.toString(16).padStart(6, '0')}"></div>` : `<div class="ficon">${icon({ none: 'ban', beanie: 'snowflake', cap: 'hard-hat', headset: 'headphones', bucket: 'sun', crown: 'crown', halo: 'circle-dashed' }[k], { size: 34, stroke: 1.8 })}</div>`;
+    return `<button class="wcard ${cur === k ? 'on' : ''} ${ok ? '' : 'locked'}" data-kind="${kind}" data-k="${k}"${wpn ? ` data-w="${wpn}"` : ''}>${vis}<b>${it.name}</b>${it.desc && kind !== 'skin' ? `<small>${it.desc}</small>` : ''}${lockTag(id)}</button>`; // skin cards: model + name only
   }).join('')}</div></div>`;
-  $('tab-locker').innerHTML = sec('Wrap', 'wrap', WRAPS, settings.wrap, true) + sec('Knife skin', 'skin', SKINS.knife, settings.skins.knife || 'none', true)
+  $('tab-locker').innerHTML = sec('Wrap', 'wrap', WRAPS, settings.wrap, true) + sec('Knife skin', 'skin', SKINS.knife, settings.skins.knife || 'none', true, 'knife')
+    + sec('Scythe skin', 'skin', SKINS.scythe, settings.skins.scythe || 'none', true, 'scythe')
     + sec('Avatar color', 'color', COLORS, settings.color, false) + sec('Headwear', 'hat', HATS, settings.hat, false)
     + `<div class="lsec"><div class="lph">Level track</div><div class="track">${Object.entries(UNLOCKS).map(([l, id]) => { const nm = (x) => { const r = rewardInfo(x); return r.kind === 'w' ? WEAPONS[r.key].name : r.kind === 'fin' ? FINISHERS[r.key].name : r.name; }; return `<div class="ti ${progress.level >= +l ? 'got' : ''}"><b>${l}</b><span>${nm(id)}${BONUS[l] ? ' + ' + nm(BONUS[l]) : ''}</span></div>`; }).join('')}</div></div>`;
   // every wrap card shows a live swatch sheet; hovering spins weapons wearing it
   turntable.set([...$('tab-locker').querySelectorAll('canvas.sw')].map((cv) => {
     const [kind, k] = cv.dataset.tt.split(':');
-    return { canvas: cv, kind, key: k };
+    return { canvas: cv, kind, key: k, weapon: cv.dataset.w };
   }));
   turntable.start();
   $('tab-locker').querySelectorAll('.wcard').forEach((b) => b.onclick = () => {
     const kind = b.dataset.kind, k = b.dataset.k;
     if (!progress.has(kind + ':' + k)) { sfx.dry(); return; }
-    if (kind === 'skin') settings.skins = { ...settings.skins, knife: k };
+    if (kind === 'skin') settings.skins = { ...settings.skins, [b.dataset.w]: k };
     else settings[{ wrap: 'wrap', color: 'color', hat: 'hat' }[kind]] = k;
     applyCosmetics(); sfx.ui(); renderLocker();
   });
