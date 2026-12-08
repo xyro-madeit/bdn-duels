@@ -11,7 +11,9 @@
               (the game's origin is where the hand grips; y up, flat of a blade facing +-x)
 --rotate      axis:degrees, repeatable, applied in the order given (e.g. --rotate x:34.7 --rotate y:180)
 --anchor      node=x,y,z: after rotating, move the model so this node lands at x,y,z (instead of --offset),
-              e.g. --anchor ring=0,-0.122,-0.016 puts a karambit's finger ring where the spins pivot
+              e.g. --anchor ring=0,-0.122,-0.016 puts a karambit's finger ring where the spins pivot;
+              the left side can also be a point in the source model's coordinates: --anchor 0,-0.05,0.051=0,0,0
+--empty       name=x,y,z: add a marker node (e.g. tip) at x,y,z in the fitted model's coordinates
 --root-name   name of that root node (default: the output file's name)
 Mesh data, textures and every other node are copied untouched.
 """
@@ -82,7 +84,7 @@ def main():
     ap.add_argument('src'); ap.add_argument('dst')
     ap.add_argument('--rename', action='append'); ap.add_argument('--material', action='append')
     ap.add_argument('--offset'); ap.add_argument('--root-name')
-    ap.add_argument('--rotate', action='append'); ap.add_argument('--anchor')
+    ap.add_argument('--rotate', action='append'); ap.add_argument('--anchor'); ap.add_argument('--empty', action='append')
     a = ap.parse_args()
     js, bin_ = read_glb(a.src)
 
@@ -103,9 +105,13 @@ def main():
     t = [float(x) for x in a.offset.split(',')] if a.offset else [0.0, 0.0, 0.0]
     if a.anchor:
         name, _, xyz = a.anchor.partition('=')
-        idx = next((i for i, n in enumerate(js['nodes']) if n.get('name') == name), None)
-        if idx is None: raise SystemExit(f'no node named {name!r} for --anchor')
-        target, p = [float(x) for x in xyz.split(',')], qrot(q, world_pos(js, idx))
+        try: src = [float(x) for x in name.split(',')]; assert len(src) == 3
+        except (ValueError, AssertionError): src = None
+        if src is None:
+            idx = next((i for i, n in enumerate(js['nodes']) if n.get('name') == name), None)
+            if idx is None: raise SystemExit(f'no node named {name!r} for --anchor')
+            src = world_pos(js, idx)
+        target, p = [float(x) for x in xyz.split(',')], qrot(q, src)
         t = [target[k] - p[k] for k in range(3)]
     if a.offset or a.rotate or a.anchor:
         sc = js['scenes'][js.get('scene', 0)]
@@ -114,6 +120,11 @@ def main():
         js['nodes'].append(root)
         sc['nodes'] = [len(js['nodes']) - 1]
         print('root translation', [round(x, 4) for x in t], 'rotation', [round(x, 4) for x in q])
+
+    for e in a.empty or []:
+        name, _, xyz = e.partition('=')
+        js['nodes'].append({'name': name, 'translation': [float(x) for x in xyz.split(',')]})
+        js['scenes'][js.get('scene', 0)]['nodes'].append(len(js['nodes']) - 1)
 
     write_glb(a.dst, js, bin_)
     print('wrote', a.dst, os.path.getsize(a.dst), 'bytes')
