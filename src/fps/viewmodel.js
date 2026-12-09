@@ -343,6 +343,11 @@ const KEYED = {
     swing: { mirror: true, rig: [[0, Z6], [0.3, [0.08, 0.08, 0.03, 0.4, -0.7, -0.9]], [0.42, [-0.02, 0, -0.06, -0.9, 0.3, 1.2]], [0.55, [-0.16, -0.04, -0.02, -1.0, 1.1, 1.3]], [0.8, [-0.06, -0.02, 0, -0.4, 0.4, 0.5]], [1, Z6]] },
     inspect: { rig: [[0, Z6], [0.12, Z6], [0.22, [0.03, 0.03, 0, 0.1, -0.4, -0.5]], [0.42, [0.04, 0.04, 0, 0.15, -0.5, -0.6]], [0.55, [0, 0, 0, -0.9, 0.2, 0]],
       [0.66, [-0.02, 0.03, 0, 0.2, 0.3, 0.4]], [0.77, [-0.04, 0.02, 0, 0.1, 0.2, 1.3]], [0.86, Z6], [1, Z6]] },
+    // Deflect (the user's clip): a glint on the guard, the blade snapped out flat to the left across the view (a white
+    // star flash on it, see deflectFx), held while the deflect lasts, then swung back up
+    ability: { rig: [[0, Z6], [1, Z6]],
+      rot: [[0.025, Z3], [0.065, [0, 0, 1.35]], [0.76, [0, -0.25, 1.35]], [0.88, [0.1, 0, 0.6]], [1, Z3]],
+      pos: [[0.025, Z3], [0.065, [0.03, 0.55, 0.05]], [0.76, [0.03, 0.5, 0.05]], [0.88, [0.01, 0.2, 0.02]], [1, Z3]] },
   },
   // Knife: flipped up out of the hand and caught on equip; diagonal down slash; inspect spins it in the fingers
   knife: {
@@ -727,6 +732,7 @@ export class Viewmodel {
     if (d.anim === 'akimbo' && g.leftGun) this.animAkimbo(ws, dt, g, item);
 
     if (g.frost) g.frost.update(dt, ws.state === 'swing' || ws.state === 'ability', this.rig.rig);
+    if (d.ability && d.ability.key === 'deflect') this.deflectFx(g, ws);
     // weapon-specific moving parts
     this.pumpT = Math.min(1, this.pumpT + dt / Math.max(0.2, (d.rate || 0.5) * 0.7));
     if (g.pump) { const k = Math.sin(clamp01((this.pumpT - 0.25) / 0.6) * Math.PI); g.pump.position.z = g.pumpHome.z + k * 0.09; if (d.anim === 'shotgun') { rz += k * 0.22; x -= k * 0.01; } if (g.leftArm) g.leftArm.position.z += k * 0.09; }
@@ -1263,9 +1269,43 @@ export class Viewmodel {
     return [0.02, -0.15 * (1 - k), -0.25 * (1 - k), -0.6 * (1 - k)];
   }
 
+  // Katana deflect flash (the user's clip): a small glint on the guard, then a white ring with a four-point star that
+  // sits on the blade as it snaps out and drifts along it toward the tip, turning slightly and fading
+  deflectFx(g, ws) {
+    const on = ws.state === 'ability';
+    if (!g.spark) { if (!on) return; g.spark = new THREE.Sprite(new THREE.SpriteMaterial({ map: sparkTex(), blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false, transparent: true, toneMapped: false, color: 0xb8b8b8 })); g.spark.renderOrder = 9; g.group.add(g.spark); } // (dimmed a little: the glow pass adds the halo)
+    const s = g.spark, t = on ? ws.progress * ws.stateDur : 9, tip = g.tip || new THREE.Vector3(0, 1, 0);
+    s.visible = t < 0.55;
+    if (!s.visible) return;
+    if (t < 0.05) { s.position.copy(tip).multiplyScalar(0.17); s.scale.setScalar(0.12 + 1.2 * t); s.material.opacity = 1; s.material.rotation = 0; return; }
+    const k = (t - 0.05) / 0.5; // 0..1 over the flash
+    s.position.copy(tip).multiplyScalar(0.3 + 0.3 * k);
+    s.scale.setScalar(0.6 + 0.08 * k);
+    s.material.opacity = k < 0.3 ? 1 : 1 - (k - 0.3) / 0.7;
+    s.material.rotation = 0.6 * k;
+  }
+
   render(renderer) { renderer.render(this.scene, this.cam); }
   // true while the item in hand has a glowing part (fx/glow.js then adds real glow)
-  hasGlow() { const r = this.def && this.rigs[this.def.id]; return !!(r && r.glow && !this.hidden && this.root.visible); }
+  hasGlow() { const r = this.def && this.rigs[this.def.id]; return !!(r && (r.glow || (r.gun.spark && r.gun.spark.visible)) && !this.hidden && this.root.visible); }
+}
+
+// the deflect flash: a glowing white ring with a four-point star in it (a long upright point pair, a shorter
+// sideways pair, and faint diagonal rays)
+let _spark = null;
+function sparkTex() {
+  if (_spark) return _spark;
+  const N = 256, c = document.createElement('canvas'); c.width = c.height = N;
+  const x = c.getContext('2d'), m = N / 2;
+  const gr = x.createRadialGradient(m, m, 0, m, m, m * 0.5); gr.addColorStop(0, 'rgba(255,255,255,0.18)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+  x.fillStyle = gr; x.fillRect(0, 0, N, N);
+  x.shadowColor = 'rgba(255,255,255,1)'; x.shadowBlur = 14; x.strokeStyle = 'rgba(255,255,255,1)'; x.lineWidth = 6;
+  x.beginPath(); x.arc(m, m, m * 0.74, 0, Math.PI * 2); x.stroke();
+  const ray = (a, len, w) => { x.save(); x.translate(m, m); x.rotate(a); x.beginPath(); x.moveTo(0, -len); x.lineTo(w, 0); x.lineTo(0, len); x.lineTo(-w, 0); x.closePath(); x.fill(); x.restore(); };
+  x.fillStyle = 'rgba(255,255,255,1)'; ray(0.12, m * 0.92, 7); ray(0.12 + Math.PI / 2, m * 0.62, 6);
+  x.fillStyle = 'rgba(255,255,255,0.55)'; ray(0.12 + Math.PI / 4, m * 0.4, 4); ray(0.12 - Math.PI / 4, m * 0.4, 4);
+  _spark = new THREE.CanvasTexture(c); _spark.colorSpace = THREE.SRGBColorSpace;
+  return _spark;
 }
 
 function makeFlash() {

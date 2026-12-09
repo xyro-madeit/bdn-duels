@@ -82,7 +82,7 @@ export class WeaponSystem {
       case 'blastjump': s.mag = Math.max(0, s.mag - 2); this.hooks.onFireFx && this.hooks.onFireFx(d); break;
     }
     if (d.kind === 'melee') {
-      const dur = { lunge: 0.22, reaper: 0.5, uppercut: 0.42, whirl: 0.5, slam: 0.45, axethrow: 0.22, bladedash: 0.2, deflect: 0.8, homerun: 0.55 }[a.key] || 0.4;
+      const dur = { lunge: 0.22, reaper: 0.5, uppercut: 0.42, whirl: 0.5, slam: 0.45, axethrow: 0.22, bladedash: 0.2, deflect: 1.05, homerun: 0.55 }[a.key] || 0.4;
       this.setState('ability', dur);
     }
     this.hooks.onAbility && this.hooks.onAbility({ def: d, a });
