@@ -1190,6 +1190,7 @@ function renderLocker() {
     return `<button class="wcard ${cur === k ? 'on' : ''} ${ok ? '' : 'locked'}" data-kind="${kind}" data-k="${k}"${wpn ? ` data-w="${wpn}"` : ''}>${vis}<b>${it.name}</b>${it.desc && kind !== 'skin' ? `<small>${it.desc}</small>` : ''}${lockTag(id)}</button>`; // skin cards: model + name only
   }).join('')}</div></div>`;
   $('tab-locker').innerHTML = sec('Wrap', 'wrap', WRAPS, settings.wrap, true) + sec('Knife skin', 'skin', SKINS.knife, settings.skins.knife || 'none', true, 'knife')
+    + sec('Katana skin', 'skin', SKINS.katana, settings.skins.katana || 'none', true, 'katana')
     + sec('Scythe skin', 'skin', SKINS.scythe, settings.skins.scythe || 'none', true, 'scythe')
     + sec('Avatar color', 'color', COLORS, settings.color, false) + sec('Headwear', 'hat', HATS, settings.hat, false)
     + `<div class="lsec"><div class="lph">Level track</div><div class="track">${Object.entries(UNLOCKS).map(([l, id]) => { const nm = (x) => { const r = rewardInfo(x); return r.kind === 'w' ? WEAPONS[r.key].name : r.kind === 'fin' ? FINISHERS[r.key].name : r.name; }; return `<div class="ti ${progress.level >= +l ? 'got' : ''}"><b>${l}</b><span>${nm(id)}${BONUS[l] ? ' + ' + nm(BONUS[l]) : ''}</span></div>`; }).join('')}</div></div>`;

@@ -579,9 +579,9 @@ export class Viewmodel {
         gun.string.traverse((o) => { if (o.geometry) { o.geometry.computeBoundingBox(); b.union(o.geometry.boundingBox.clone().applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld))); } });
         gun.stringZ = [b.min.z, b.max.z, (b.min.y + b.max.y) / 2];
       }
-      if (gun.skin && gun.skin.fx === 'frost') { // icy energy over the model, sparkles, and a trail behind the blade (fx/frost.js)
+      if (gun.skin && gun.skin.fx) { // an aura: energy over the model, sparkles (and smoke), a trail behind the blade (fx/frost.js)
         const tip = gun.tip || new THREE.Vector3(0, 1, 0), base = gun.left ? gun.left[0].clone().lerp(tip, 0.55) : tip.clone().multiplyScalar(0.5);
-        gun.frost = new Frost(gun.group, { tip, base }); rig.add(gun.frost.trail);
+        gun.frost = new Frost(gun.group, { tip, base, style: gun.skin.fx }); rig.add(gun.frost.trail);
       }
       let glow = !!gun.frost; gun.group.traverse((o) => { if (o.isMesh && [].concat(o.material).some((m) => m && m.userData.glow)) glow = true; });
       this.rigs[def.id] = { rig, gun, holder, glow };

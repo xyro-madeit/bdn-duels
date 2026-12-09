@@ -14,7 +14,8 @@ export const MODEL_IDS = ['striker', 'triburst', 'wasp', 'breacher', 'twinfang',
   'knife', 'butterfly', 'karambit', 'rapier', 'bat', 'shard', 'katana', 'doubleedge', 'scythe', 'hammer', 'axe', 'permafrost', 'gunblade', 'gunblade_blade',
   'energy', 'trowel', 'medkit', 'warhorn', 'flash', 'frag', 'molotov',
   'sk_butterfly', 'sk_talon', 'sk_gilded', 'sk_skeleton', 'sk_machete', 'sk_peppermint', 'sk_prism',
-  'sc_sakura', 'sc_glorious', 'sc_cryo', 'sc_crystal', 'sc_batwing', 'sc_bugnet', 'sc_anchor', 'sc_gothic', 'sc_palm', 'sc_keythe']; // knife skins (sk_<id>) and scythe skins (sc_<id>) with a made model (the skin's model id in skins.js)
+  'sc_sakura', 'sc_glorious', 'sc_cryo', 'sc_crystal', 'sc_batwing', 'sc_bugnet', 'sc_anchor', 'sc_gothic', 'sc_palm', 'sc_keythe',
+  'kt_cutlass', 'kt_linked', 'kt_pixel', 'kt_swordfish', 'kt_keytana', 'kt_saber', 'kt_riptide', 'kt_crystalk', 'kt_stellar', 'kt_arch']; // knife skins (sk_<id>), scythe skins (sc_<id>) and katana skins (kt_<id>) with a made model (the skin's model id in skins.js)
 const cache = {};
 // red-dot optics: clear, faintly blue glass you look straight through, and an unlit red dot on it
 const SIGHT_GLASS = new THREE.MeshBasicMaterial({ name: 'M_SightGlass', color: 0xa8dcff, transparent: true, opacity: 0.16, depthWrite: false });
@@ -93,9 +94,19 @@ function mergeStatic(root) {
     });
     for (const [mat, list] of byMat) {
       if (list.length < 2 || mat.map) continue; // textured parts keep their own UVs
+      // vertex colours survive the merge when every part has them; otherwise the material stops reading them (a missing
+      // colour attribute reads as black, which turned shared gold and brass parts black)
+      const keepCol = !!mat.vertexColors && list.every((o) => o.geometry.attributes.color && o.geometry.attributes.color.itemSize === list[0].geometry.attributes.color.itemSize);
+      if (mat.vertexColors && !keepCol) { mat.vertexColors = false; mat.needsUpdate = true; }
       const geos = list.map((o) => {
         const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
-        for (const n of Object.keys(g.attributes)) if (n !== 'position' && n !== 'normal') g.deleteAttribute(n);
+        for (const n of Object.keys(g.attributes)) if (n !== 'position' && n !== 'normal' && !(keepCol && n === 'color')) g.deleteAttribute(n);
+        if (keepCol && !(g.attributes.color.array instanceof Float32Array)) { // one array type for the merge
+          const c = g.attributes.color, f = new Float32Array(c.count * c.itemSize);
+          const get = [c.getX, c.getY, c.getZ, c.getW]; // (these undo the normalised integer storage)
+          for (let i = 0; i < c.count; i++) for (let j = 0; j < c.itemSize; j++) f[i * c.itemSize + j] = get[j].call(c, i);
+          g.setAttribute('color', new THREE.BufferAttribute(f, c.itemSize));
+        }
         return g.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld));
       });
       const merged = mergeGeometries(geos, false); if (!merged) continue;

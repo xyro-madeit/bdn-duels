@@ -22,12 +22,15 @@ export const UNLOCKS = {
 };
 // Second reward on some levels (newer items)
 // Bat, Karambit, Butterfly Knife, Rapier and the Sword (future Katana skin) are hidden skins now (kept in defs.js), so they no longer unlock as weapons.
-// Knife skins ride along as second rewards too (the Keyrambit tops them off at 40), and so do the scythe skins (29-48).
+// Knife skins ride along as second rewards too (the Keyrambit tops them off at 40), and so do the katana skins (11-50) and scythe skins (29-48).
 export const BONUS = { 4: 'w:molotov', 6: 'w:daggers', 8: 'skin:machete', 10: 'w:medkit', 12: 'skin:talon', 14: 'w:gunblade', 16: 'skin:peppermint', 18: 'w:energy', 20: 'skin:balisong',
   24: 'skin:skeleton', 28: 'w:warhorn', 32: 'skin:prism', 36: 'w:permafrost', 40: 'skin:gilded',
   // scythe skins, after the Scythe itself (27); Keythe last
   29: 'skin:glorious', 31: 'skin:anchor', 33: 'skin:sakura', 35: 'skin:batwing', 37: 'skin:palm', 39: 'skin:cryo', 42: 'skin:crystal',
-  44: 'skin:gothic', 46: 'skin:bugnet', 48: 'skin:keythe' };
+  44: 'skin:gothic', 46: 'skin:bugnet', 48: 'skin:keythe',
+  // katana skins, after the Katana itself (9); the Arch Katana tops them off at 50
+  11: 'skin:cutlass', 13: 'skin:linked', 15: 'skin:pixel', 17: 'skin:swordfish', 19: 'skin:keytana', 21: 'skin:saber',
+  23: 'skin:riptide', 25: 'skin:crystalk', 38: 'skin:stellar', 50: 'skin:arch' };
 export const LEVEL_OF = Object.fromEntries([...Object.entries(UNLOCKS), ...Object.entries(BONUS)].map(([l, id]) => [id, +l]));
 
 export class Progress {
