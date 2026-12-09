@@ -219,7 +219,7 @@ const ABILITIES = {
   fists: { key: 'doublejump', name: 'Double Jump', desc: 'Passive: press jump again in mid-air for a second jump, and slides carry 18% more speed.', cd: 0, passive: true },
   knife: { key: 'lunge', name: 'Lunge', desc: 'Lunge 5 m into a 50-damage stab.', cd: 4, dist: 5, dmg: 50 },
   butterfly: { key: 'lunge', name: 'Lunge', desc: 'Lunge 5 m into a 50-damage stab.', cd: 4, dist: 5, dmg: 50 },
-  katana: { key: 'deflect', name: 'Deflect', desc: 'Right-click: block all damage for 0.8 s and reflect gunfire back at the shooter.', cd: 8, dur: 0.8 },
+  katana: { key: 'deflect', name: 'Deflect', desc: 'Right-click: block all damage for 1.1 s and reflect gunfire back at the shooter.', cd: 8, dur: 1.1 },
   doubleedge: { key: 'whirl', name: 'Whirlwind', desc: '360° spin: 40 damage to everyone around you.', cd: 8, dmg: 40, range: 3.2 },
   scythe: { key: 'reaper', name: 'Reaper Dash', desc: 'Dash 7 m, hitting everything you pass for 40.', cd: 4, dist: 7, dmg: 40 },
   hammer: { key: 'slam', name: 'Ground Slam', desc: 'Shockwave: 50 damage and knockback within 3.5 m.', cd: 10, dmg: 50, range: 3.5 },

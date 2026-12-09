@@ -1,5 +1,7 @@
 # BDN Duels
 
+(AGENTS.md holds the same rules for ChatGPT / Codex and other agents: keep the two files in step.)
+
 Browser arena shooter (Vite + Three.js), live at https://bdn-duels.vercel.app. Vercel redeploys on every push to `main`.
 
 ## Rules

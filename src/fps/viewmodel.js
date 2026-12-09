@@ -344,10 +344,10 @@ const KEYED = {
     inspect: { rig: [[0, Z6], [0.12, Z6], [0.22, [0.03, 0.03, 0, 0.1, -0.4, -0.5]], [0.42, [0.04, 0.04, 0, 0.15, -0.5, -0.6]], [0.55, [0, 0, 0, -0.9, 0.2, 0]],
       [0.66, [-0.02, 0.03, 0, 0.2, 0.3, 0.4]], [0.77, [-0.04, 0.02, 0, 0.1, 0.2, 1.3]], [0.86, Z6], [1, Z6]] },
     // Deflect (the user's clip): a glint on the guard, the blade snapped out flat to the left across the view (a white
-    // star flash on it, see deflectFx), held while the deflect lasts, then swung back up
+    // star flash on it, see deflectFx), held for the whole deflect (1.1 s), then swung back up
     ability: { rig: [[0, Z6], [1, Z6]],
-      rot: [[0.025, Z3], [0.065, [0, 0, 1.35]], [0.76, [0, -0.25, 1.35]], [0.88, [0.1, 0, 0.6]], [1, Z3]],
-      pos: [[0.025, Z3], [0.065, [0.03, 0.55, 0.05]], [0.76, [0.03, 0.5, 0.05]], [0.88, [0.01, 0.2, 0.02]], [1, Z3]] },
+      rot: [[0.02, Z3], [0.05, [0, 0, 1.35]], [0.815, [0, -0.25, 1.35]], [0.91, [0.1, 0, 0.6]], [1, Z3]],
+      pos: [[0.02, Z3], [0.05, [0.03, 0.55, 0.05]], [0.815, [0.03, 0.5, 0.05]], [0.91, [0.01, 0.2, 0.02]], [1, Z3]] },
   },
   // Knife: flipped up out of the hand and caught on equip; diagonal down slash; inspect spins it in the fingers
   knife: {
