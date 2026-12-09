@@ -122,11 +122,11 @@ export class PickScreen {
     this.root.querySelector('#pkTitle').textContent = i === 3 ? 'Select a Utility' : `Choose a ${SLOT_NAMES[i]}`;
     this.root.querySelector('#pkTabs').innerHTML = SLOTS.map((s, k) => {
       const w = WEAPONS[this.sel[k]];
-      return `<button class="pk-tab ${k === i ? 'on' : ''} ${this.conf[k] ? 'ok' : ''}" data-i="${k}"><span class="num">${k + 1}</span>${T[w.id] ? `<img src="${T[w.id]}" alt="">` : SLOT_ICON[k]}<b>${SLOT_NAMES[k]}</b><small>${esc(w.name)}</small>${this.conf[k] ? `<i class="chk">${icon('check', { size: 14, stroke: 3 })}</i>` : ''}</button>`;
+      return `<button class="pk-tab ${k === i ? 'on' : ''} ${this.conf[k] ? 'ok' : ''}" data-i="${k}"><span class="num">${k + 1}</span>${T[w.id] ? `<img src="${T[w.id]}" alt="">` : SLOT_ICON[k]}<b>${SLOT_NAMES[k]}</b><small>${esc(this.o.name ? this.o.name(w) : w.name)}</small>${this.conf[k] ? `<i class="chk">${icon('check', { size: 14, stroke: 3 })}</i>` : ''}</button>`;
     }).join('');
     const list = byslot(SLOTS[i]);
     this.root.querySelector('#pkGrid').innerHTML = `<button class="pk-card rand" data-id="random">${icon('dices', { size: 40, stroke: 1.8 })}<b>Random</b></button>`
-      + list.map((w) => { const ok = this.o.has(w.id); return `<button class="pk-card ${this.sel[i] === w.id ? 'on' : ''} ${ok ? '' : 'locked'}" data-id="${w.id}" title="${esc(w.desc || '')}">${T[w.id] ? `<img src="${T[w.id]}" alt="">` : ''}<b>${esc(w.name)}</b>${ok ? '' : `<i class="lk">${icon('lock', { size: 12, stroke: 2.5 })} LV ${this.o.levelFor(w.id)}</i>`}</button>`; }).join('');
+      + list.map((w) => { const ok = this.o.has(w.id); return `<button class="pk-card ${this.sel[i] === w.id ? 'on' : ''} ${ok ? '' : 'locked'}" data-id="${w.id}" title="${esc(w.desc || '')}">${T[w.id] ? `<img src="${T[w.id]}" alt="">` : ''}<b>${esc(this.o.name ? this.o.name(w) : w.name)}</b>${ok ? '' : `<i class="lk">${icon('lock', { size: 12, stroke: 2.5 })} LV ${this.o.levelFor(w.id)}</i>`}</button>`; }).join('');
     const left = this.conf.slice(0, 4).map((c, k) => (c ? null : SLOT_NAMES[k])).filter(Boolean);
     this.root.querySelector('#pkHint').textContent = left.length ? `Still to choose: ${left.join(' · ')}. Pick your utility last to lock in, or wait for the timer.` : 'Setup ready.';
     this.root.querySelectorAll('.pk-tab').forEach((b) => (b.onclick = () => this.go(+b.dataset.i)));

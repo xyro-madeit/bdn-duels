@@ -14,19 +14,20 @@ export const SKINS = {
     prism: { name: 'Prism', desc: 'A pale crystal blade with cyan shards round the guard.', model: 'sk_prism', inspect: { axis: 'y', turns: 2, height: 0.4, dur: 1.9 } },
     gilded: { name: 'Keyrambit', desc: 'Solid gold karambit with key teeth on its back and a ruby in the ring.', model: 'sk_gilded', anim: 'karambit', pose: { x: -0.28, y: -0.9, z: 0.3 }, inspect: { dur: 5.0, lead: 0.04 } },
   },
-  // scythe skins: the user's own models (public/models/sc_<id>.glb); they keep the Scythe's hold, swings and inspect
+  // scythe skins: the user's own models (public/models/sc_<id>.glb); they keep the Scythe's hold, equip and swings, and its
+  // inspect unless `moves` names their own keyed moves in viewmodel.js (KEYED) with `inspect` timing them
   scythe: {
     none: { name: 'Scythe', desc: 'Standard issue.' },
     glorious: { name: 'Glorious Scythe', desc: 'Purple and gold, with gilded scrolls up the shaft.', model: 'sc_glorious', wrapable: true },
     anchor: { name: 'Anchor', desc: 'A blackened ship\'s anchor with an ivory-bound grip.', model: 'sc_anchor', wrapable: true },
     sakura: { name: 'Sakura Scythe', desc: 'A cherry branch with a pink blade.', model: 'sc_sakura' },
-    batwing: { name: 'Batwing', desc: 'A bat\'s wing for a blade.', model: 'sc_batwing' },
+    batwing: { name: 'Bat Scythe', desc: 'A bat\'s wing for a blade.', model: 'sc_batwing' },
     palm: { name: 'Palm Scythe', desc: 'A palm tree, coconuts and all.', model: 'sc_palm' },
     cryo: { name: 'Cryo Scythe', desc: 'Frozen blue, with spikes of ice.', model: 'sc_cryo' },
-    crystal: { name: 'Crystal Scythe', desc: 'Carved from one piece of ice.', model: 'sc_crystal' },
+    crystal: { name: 'Crystal Scythe', desc: 'Carved from one piece of ice. Wrapped in frost.', model: 'sc_crystal', fx: 'frost' },
     gothic: { name: 'Gothic Pickaxe', desc: 'A double-bladed pick in blackened tracery.', model: 'sc_gothic', wrapable: true },
-    bugnet: { name: 'Bug Net', desc: 'For catching bugs, and players.', model: 'sc_bugnet' },
-    keythe: { name: 'Keythe', desc: 'A giant gold key bent into a scythe.', model: 'sc_keythe' },
+    bugnet: { name: 'Bug Net', desc: 'For catching bugs, and players.', model: 'sc_bugnet', moves: 'bugnet', inspect: { dur: 5.6, lead: 0.018 } },
+    keythe: { name: 'Keythe', desc: 'A giant gold key bent into a scythe.', model: 'sc_keythe', moves: 'keythe', inspect: { dur: 6.6, lead: 0.03 } },
   },
 };
 
@@ -34,6 +35,9 @@ export const SKINS = {
 export const SKIN_LIST = Object.fromEntries(Object.values(SKINS).flatMap((s) => Object.entries(s)).filter(([k]) => k !== 'none'));
 // skin id -> the weapon it belongs to ('talon' -> 'knife')
 export const SKIN_WEAPON = Object.fromEntries(Object.entries(SKINS).flatMap(([w, s]) => Object.keys(s).filter((k) => k !== 'none').map((k) => [k, w])));
+
+// The name to show for a weapon: the equipped skin's name when it wears one ('Bat Scythe'), else the weapon's own.
+export function weaponName(def, skins) { const s = def && skinOf(def.id, skins); return s ? s.name : def ? def.name : ''; }
 
 // The skin a weapon wears for the given choices ({ knife: 'talon' }), or null for its own model.
 export function skinOf(weaponId, skins) {

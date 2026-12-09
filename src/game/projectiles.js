@@ -92,6 +92,18 @@ export class Projectiles {
     this.list.push({ type: 'nade', def, obj, pos: origin.clone(), vel, fuse: def.id === 'jumppad' ? 99 : fuse, spin: new THREE.Vector3(Math.random() * 8, Math.random() * 8, 0), rest: false, ...extra });
   }
 
+  // drop everything in flight, burning or smoking at once (tools/check resets the range between weapons with it)
+  clear() {
+    for (const p of this.list) { this.scene.remove(p.obj); this.unlight(p.glow); }
+    this.list.length = 0;
+    for (const pad of this.pads) pad.life = 0;
+    for (const s of this.smokes) s.t = s.life;
+    for (const f of this.fires || []) f.t = f.life;
+    this.update(0);
+    for (const f of this.fx) this.scene.remove(f.obj);
+    this.fx.length = 0;
+  }
+
   update(dt) {
     for (let i = this.list.length - 1; i >= 0; i--) {
       const p = this.list[i];

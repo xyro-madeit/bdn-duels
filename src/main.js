@@ -45,7 +45,7 @@ import { renderGlow, GLOW } from './fx/glow.js';
 import { buildGun } from './weapons/models.js';
 import { Progress, XP_RULES, xpToNext, MAX_LEVEL, UNLOCKS, BONUS } from './progression/xp.js';
 import { WRAPS, COLORS, HATS, rewardInfo } from './progression/cosmetics.js';
-import { SKINS, SKIN_WEAPON, skinOf } from './progression/skins.js';
+import { SKINS, SKIN_WEAPON, skinOf, weaponName } from './progression/skins.js';
 import { findMatch, newCode } from './net/lobby.js';
 import { RemotePlayer, SNAP_HZ } from './net/remote.js';
 import { backend } from './net/net.js';
@@ -443,7 +443,7 @@ function pkStep(dt) {
   if (pk.picks) for (const g of pk.picks.children) {
     const q = g.userData.p, here = pk.kit === q.kit;
     g.visible = !here; g.rotation.y += dt * 1.6; g.position.y = q.y + 1.3 + Math.sin(pk.t * 2.4) * 0.15;
-    if (!here && Math.hypot(p.x - q.x, p.z - q.z) < q.r && Math.abs(p.y - q.y) < 1.2) { pkKit(q.kit); hud.toast(`PICKED UP ${WEAPONS[q.w].name.toUpperCase()}`); sfx.pad(); }
+    if (!here && Math.hypot(p.x - q.x, p.z - q.z) < q.r && Math.abs(p.y - q.y) < 1.2) { pkKit(q.kit); hud.toast(`PICKED UP ${wname(WEAPONS[q.w]).toUpperCase()}`); sfx.pad(); }
   }
   if (on(L.goal)) {
     const n = L.level, first = !pk.save.best[n], best = !pk.save.best[n] || pk.t < pk.save.best[n];
@@ -973,7 +973,7 @@ const ws = new WeaponSystem(loadout, {
   onPin() { sfx.pin(); },
   onEquip() { sfx.equip(); },
   onDry() { sfx.dry(); },
-  onItemGone(def) { hud.toast(def.kind === 'util' ? `OUT OF ${def.name.toUpperCase()}` : `${def.name.toUpperCase()} EMPTY`); sfx.dry(); },
+  onItemGone(def) { hud.toast(def.kind === 'util' ? `OUT OF ${wname(def).toUpperCase()}` : `${wname(def).toUpperCase()} EMPTY`); sfx.dry(); },
   onReloadStep(step) { step === 'shell' ? sfx.shell() : step === 'out' ? sfx.magOut() : sfx.magIn(); },
 });
 const stats = { kills: 0 };
@@ -1027,6 +1027,8 @@ renderBinds();
 const gridTT = new Turntable(280, 150), detailTT = new Turntable(520, 260);
 const THUMBS = renderThumbs(Object.values(WEAPONS));
 hud.thumbs = THUMBS;
+const wname = (d) => weaponName(d, settings.skins); // your weapon's name, with your skin's name if it wears one
+hud.nameOf = wname;
 // Blender models stream in after boot: refresh thumbnails, the viewmodel and the lobby when ready
 preloadModels().then(() => {
   Object.assign(THUMBS, renderThumbs(Object.values(WEAPONS)));
@@ -1136,7 +1138,7 @@ function mapSweepFx(dir, steps) {
   requestAnimationFrame(tick);
 }
 function renderLobby() {
-  $('lslots').innerHTML = SLOTS.map((s, i) => { const w = WEAPONS[loadout[i]]; return `<button class="lslot ${i === pickSlot ? 'on' : ''}" data-i="${i}"><div class="k">${i + 1} · ${SLOT_NAMES[i]}</div><img src="${THUMBS[w.id]}" alt=""><b>${w.name}</b></button>`; }).join('')
+  $('lslots').innerHTML = SLOTS.map((s, i) => { const w = WEAPONS[loadout[i]]; return `<button class="lslot ${i === pickSlot ? 'on' : ''}" data-i="${i}"><div class="k">${i + 1} · ${SLOT_NAMES[i]}</div><img src="${THUMBS[w.id]}" alt=""><b>${wname(w)}</b></button>`; }).join('')
     + `<button class="lslot fin ${pickSlot === 4 ? 'on' : ''}" data-i="4"><div class="k">Finisher</div><img class="finimg" src="${finImg(settings.finisher)}" alt=""><b>${FINISHERS[settings.finisher].name}</b></button>`;
   if (pickSlot === 4) {
     $('ptitle').textContent = 'Choose Finisher · plays on the last kill of a round';
@@ -1147,7 +1149,7 @@ function renderLobby() {
     return;
   }
   $('ptitle').textContent = `Choose ${SLOT_NAMES[pickSlot]}`;
-  $('lgrid').innerHTML = byslot(SLOTS[pickSlot]).map((w) => `<button class="wcard ${loadout[pickSlot] === w.id ? 'on' : ''} ${progress.has('w:' + w.id) ? '' : 'locked'}" data-id="${w.id}"><canvas class="tt" width="280" height="150"></canvas><b>${w.name}</b><small>${KIND_NAMES[w.kind]}${w.ability ? ' · ' + w.ability.name : ''}</small>${lockTag('w:' + w.id)}</button>`).join('');
+  $('lgrid').innerHTML = byslot(SLOTS[pickSlot]).map((w) => `<button class="wcard ${loadout[pickSlot] === w.id ? 'on' : ''} ${progress.has('w:' + w.id) ? '' : 'locked'}" data-id="${w.id}"><canvas class="tt" width="280" height="150"></canvas><b>${wname(w)}</b><small>${KIND_NAMES[w.kind]}${w.ability ? ' · ' + w.ability.name : ''}</small>${lockTag('w:' + w.id)}</button>`).join('');
   // every weapon card is a live model, turning slowly
   gridTT.set([...$('lgrid').querySelectorAll('.wcard')].map((b) => ({ canvas: b.querySelector('canvas'), def: WEAPONS[b.dataset.id], cos: { wrap: settings.wrap, skins: settings.skins } })));
   if (!input.active) gridTT.start();
@@ -1163,7 +1165,7 @@ function renderLobby() {
 }
 function renderDetail(id) {
   const w = WEAPONS[id];
-  $('ldetail').innerHTML = `<canvas class="tt big" width="520" height="260"></canvas><div class="type">${SLOT_NAMES[SLOTS.indexOf(w.slot)]} · ${KIND_NAMES[w.kind]}</div><h2>${w.name}</h2><p>${w.desc}</p>
+  $('ldetail').innerHTML = `<canvas class="tt big" width="520" height="260"></canvas><div class="type">${SLOT_NAMES[SLOTS.indexOf(w.slot)]} · ${KIND_NAMES[w.kind]}</div><h2>${wname(w)}</h2><p>${w.desc}</p>
     ${statsOf(w).map(([n, v, t]) => `<div class="stat"><span>${n}</span><i><u style="width:${pct(v)}%"></u></i><em>${t}</em></div>`).join('')}
     ${w.ability ? `<div class="abilitybox"><div class="t">${w.ability.name}<span>${w.ability.passive ? 'Passive' : 'E · ' + w.ability.cd + 's'}</span></div><p>${w.ability.desc}</p></div>` : ''}`;
   detailTT.set([{ canvas: $('ldetail').querySelector('canvas'), def: w, cos: { wrap: settings.wrap, skins: settings.skins } }]);
@@ -1380,7 +1382,7 @@ function applyKillcamFrame(frame) {
 
 // ---------- pre-match flow: loading screen -> 10 s loadout pick -> round countdown
 const PICK_SECONDS = 10;
-const pickScreen = new PickScreen($('pick'), { thumbs: () => THUMBS, has: (id) => progress.has('w:' + id), levelFor: (id) => progress.levelFor('w:' + id), sfx });
+const pickScreen = new PickScreen($('pick'), { thumbs: () => THUMBS, name: (w) => wname(w), has: (id) => progress.has('w:' + id), levelFor: (id) => progress.levelFor('w:' + id), sfx });
 const MODE_BADGE = { duel: '1V1 DUELS', '2v2': '2V2 DUELS', '1v1v1': '1V1V1 DUELS', '3v3': '3V3 DUELS', ffa: 'FREE FOR ALL', online: '1V1 ONLINE' };
 
 // who is playing, from the match that was just built (names and levels for players, BOT badges for bots)
@@ -2042,7 +2044,7 @@ const LOOP = {
     capCheck(dt, performance.now() - workT0);
   },
 };
-startLoop(LOOP);
+const LOOP_CTL = startLoop(LOOP);
 
 function skyTexture(cols = ['#4f86b8', '#93b6d2', '#d7e1e8']) {
   const c = document.createElement('canvas'); c.width = 4; c.height = 256;
@@ -2056,8 +2058,8 @@ function skyTexture(cols = ['#4f86b8', '#93b6d2', '#d7e1e8']) {
 // ---------- debug / automation hooks
 // BDN.sim(fn, seconds): runs the mover headless at 120 Hz with fn(t, mover) -> partial command,
 // returns a trace. Used to verify the movement numbers.
-window.BDN = { THREE, sfx, renderer, scene, sun, PR,
-  me, input, MOVE, respawn, ws, dummies, GLOW, dealDamage, hud, chat, WEAPONS, hitscan, debug, proj, vm, camera,
+window.BDN = { THREE, sfx, renderer, scene, sun, PR, loop: LOOP_CTL,
+  me, input, MOVE, respawn, ws, dummies, GLOW, dealDamage, hud, chat, WEAPONS, hitscan, debug, proj, vm, camera, impacts,
   get loadout() { return loadout; }, offlineFlow, startSearch, pickScreen, loading,
   get match() { return match; }, get net() { return net; }, fcam, progress, renderLevel, get bots() { return bots; }, player, startMatch, get nav() { return nav; }, killcam, settings, loadMap, get map() { return map; }, world,
   set god(v) { godMode = v; }, botCtx,

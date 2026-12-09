@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { buildGun, buildArm } from '../weapons/models.js';
 import { WEAPONS } from '../weapons/defs.js';
+import { Frost } from '../fx/frost.js';
 
 // First-person weapon rendered in its own scene + camera (fixed FOV, never clips walls).
 // Rig hierarchy: rig (pose/anim) > holder (scale + per-class base angle) > { item, rightArm, leftArm }.
@@ -22,6 +23,14 @@ function track(p, K) {
   return K[K.length - 1][1];
 }
 const Z6 = [0, 0, 0, 0, 0, 0], Z3 = [0, 0, 0];
+// Rotation track: K = [[t, [rx, ry, rz]], ...] Euler keys, blended as rotations (slerp) so big turns take the short way round.
+function qtrack(p, K, out) {
+  if (!K.q) K.q = K.map(([, v]) => new THREE.Quaternion().setFromEuler(new THREE.Euler(v[0], v[1], v[2])));
+  if (p <= K[0][0]) return out.copy(K.q[0]);
+  for (let i = 1; i < K.length; i++) if (p <= K[i][0]) return out.slerpQuaternions(K.q[i - 1], K.q[i], ease((p - K[i - 1][0]) / (K[i][0] - K[i - 1][0])));
+  return out.copy(K.q[K.length - 1]);
+}
+const _thR = new THREE.Quaternion(), _thE = new THREE.Euler(), _thQ = new THREE.Quaternion(), _thP = new THREE.Quaternion(), _thPi = new THREE.Quaternion(), _thV = new THREE.Vector3();
 
 // Knife skin move sets, keyed from the reference clips. Each part: rig keys ([x, y, z, rx, ry, rz] over 0..1),
 // spin(t) = the knife's turn in its own blade plane about `pivot` ([y, z] in the knife's frame: the karambit's ring,
@@ -342,13 +351,42 @@ const KEYED = {
     inspect: { rig: [[0, Z6], [0.08, Z6], [0.2, [-0.03, 0.04, 0, 0.1, 0.2, 0.3]], [0.75, [-0.03, 0.04, 0, 0.1, 0.2, 0.3]], [0.85, Z6], [1, Z6]],
       itemRot: [[0.15, Z3], [0.35, [0, 3.14, 0]], [0.5, [0, 3.14, 1.4]], [0.65, [0, 6.283, 1.4]], [0.78, [-6.283, 6.283, 0]], [1, [-6.283, 6.283, 0]]] },
   },
-  // Scythe: swung round into both hands on equip; a low sweep from right to left; inspect shows the blade off
+  // Scythe (from the user's clips): the scythe turns in the hands (rot/pos: turnInHands) while the long sleeves keep
+  // coming up from below the screen. Equip: brought up from below with the shaft upright and the blade edge-on, then
+  // tipped down across the body. Swings alternate (the first click plays `swing2`, as swingN is already odd): wind up
+  // left and sweep left to right out of view, then come up from the right and sweep off to the left, rising back
+  // from the lower left. Inspect: head up to the upper left,
+  // held across the top to look along the blade, then stood upright with the other side of the blade toward you.
+  // (Rotations were solved for the base scythe's shaft and blade directions; the skins share them.)
   scythe: {
-    equip: { rig: [[0, [0.1, -0.15, 0.05, 0.8, -0.6, -0.5]], [0.25, [0.02, 0.02, 0.02, 0.3, -0.3, -0.2]], [0.5, [0, 0.01, 0, 0.02, 0.02, 0]], [0.7, Z6]] },
-    swing: { rig: [[0, Z6], [0.3, [0.12, 0.04, 0.04, 0.2, -0.9, -0.4]], [0.5, [-0.1, -0.04, -0.06, -0.3, 0.9, 0.6]], [0.62, [-0.16, -0.04, -0.02, -0.2, 1.2, 0.5]], [0.8, [-0.02, 0.06, 0, 0.6, 0.2, 0]], [1, Z6]] },
-    inspect: { rig: [[0, Z6], [0.12, Z6], [0.3, [0, 0.05, 0.03, 0.4, 0.3, 0.3]], [0.44, [-0.04, 0.06, 0.08, 0.6, 0.6, 0.5]], [0.55, [0, 0.03, 0.02, 0.2, -0.6, -0.2]],
-      [0.77, [0, 0.03, 0.02, 0.25, -0.7, -0.25]], [0.88, Z6], [1, Z6]] },
+    equip: { rig: [[0, Z6], [1, Z6]],
+      rot: [[0, [1.997, -0.079, 1.561]], [0.1, [1.997, -0.079, 1.561]], [0.2, [1.8, -0.15, 1.2]], [0.3, [1.537, -0.203, 0.773]], [0.42, [0.15, 0, -0.25]], [0.52, [0.02, 0, -0.06]], [0.62, Z3]],
+      pos: [[0, [-0.25, -0.8, -0.4]], [0.1, [-0.25, -0.25, -0.45]], [0.2, [-0.2, -0.15, -0.35]], [0.3, [-0.12, -0.08, -0.2]], [0.42, [-0.04, -0.02, -0.06]], [0.52, [-0.01, 0, -0.01]], [0.62, Z3]] },
+    swing2: { rig: [[0, Z6], [0.3, [0, -0.01, -0.02, 0, 0, 0]], [0.5, Z6], [1, Z6]],
+      rot: [[0, Z3], [0.14, [0.1, 0.55, -0.3]], [0.3, [0, 0.15, 0]], [0.45, [-0.1, -0.9, 0.4]], [0.55, [-0.2, -1.3, 0.5]], [0.72, [-0.25, -1.3, 0.5]], [0.88, [-0.05, -0.3, 0.15]], [1, Z3]],
+      pos: [[0, Z3], [0.14, [-0.14, 0.05, 0]], [0.3, [-0.08, 0, -0.05]], [0.45, [0.25, -0.1, 0]], [0.55, [0.38, -0.2, 0]], [0.72, [0.4, -0.45, 0.1]], [0.88, [0.08, -0.08, 0]], [1, Z3]] },
+    swing: { rig: [[0, Z6], [0.3, [0, -0.01, -0.02, 0, 0, 0]], [0.5, Z6], [1, Z6]],
+      rot: [[0, Z3], [0.12, [-0.1, -0.5, 0.3]], [0.32, [0.15, 0.3, -0.3]], [0.45, [0.1, 1.0, -0.5]], [0.55, [0.1, 1.3, -0.5]], [0.66, [0.1, 1.0, -0.6]], [0.76, [0, 0.4, -0.9]], [0.86, [2.113, 0.365, 1.938]], [0.94, [0.1, 0.05, -0.3]], [1, Z3]],
+      pos: [[0, Z3], [0.12, [0.15, -0.12, 0]], [0.32, [-0.05, 0.05, -0.1]], [0.45, [-0.3, 0, 0]], [0.55, [-0.42, -0.1, 0]], [0.66, [-0.45, -0.45, 0.1]], [0.76, [-0.35, -0.2, -0.1]], [0.86, [-0.25, -0.3, -0.4]], [0.94, [-0.04, -0.02, -0.04]], [1, Z3]] },
+    inspect: { rig: [[0, Z6], [1, Z6]],
+      rot: [[0.195, Z3], [0.244, [0.1, 0.1, -0.45]], [0.305, [0.25, 0.15, -0.35]], [0.36, [0.3, 0.15, -0.2]], [0.451, [0.32, 0.1, -0.18]], [0.488, [0.946, 0.819, 2.665]],
+        [0.537, [1.64, 0.748, 2.79]], [0.67, [1.75, 0.674, 2.709]], [0.805, [1.64, 0.748, 2.79]], [0.835, [1.997, -0.079, 1.561]], [0.878, Z3]],
+      pos: [[0.195, Z3], [0.244, [-0.1, -0.02, -0.15]], [0.305, [-0.14, 0.03, -0.1]], [0.36, [-0.18, 0.05, -0.05]], [0.451, [-0.2, 0.06, -0.05]], [0.488, [-0.15, -0.55, -0.1]],
+        [0.537, [-0.25, -0.45, -0.9]], [0.67, [-0.22, -0.45, -0.9]], [0.805, [-0.25, -0.45, -0.9]], [0.835, [-0.2, -0.25, -0.4]], [0.878, Z3]] },
   },
+  // Keythe and Bug Net (scythe skins, the user's clips): the scythe's equip and swings, their own inspects.
+  // Keythe: raised close on the upper left, spun over, held with the head on the right, spun back.
+  // Bug Net: net up close on the left, lowered across, flipped over to the right, held there, dropped back.
+  keythe: { inspect: { rig: [[0, Z6], [1, Z6]],
+    rot: [[0.03, Z3], [0.09, [0.3, 0.15, -0.35]], [0.21, [0.32, 0.1, -0.3]], [0.27, [0.5, 0.2, -0.6]], [0.36, [0.5, 0.2, -0.55]], [0.4, [1.997, -0.079, 1.561]], [0.43, [1.997, -0.079, 1.561]],
+      [0.47, [1.121, -0.424, 2.598]], [0.78, [1.215, -0.289, 2.252]], [0.815, [1.997, -0.079, 1.561]], [0.86, [0.05, 0, -0.15]], [0.9, Z3]],
+    pos: [[0.03, Z3], [0.09, [-0.12, -0.04, -0.05]], [0.21, [-0.14, -0.02, -0.03]], [0.27, [-0.2, 0.04, 0]], [0.36, [-0.2, 0.04, 0]], [0.4, [-0.15, -0.25, -0.3]], [0.43, [-0.15, -0.25, -0.3]],
+      [0.47, [-0.6, -0.2, -0.15]], [0.78, [-0.58, -0.22, -0.15]], [0.815, [-0.15, -0.25, -0.3]], [0.86, [-0.03, -0.02, -0.03]], [0.9, Z3]] } },
+  bugnet: { inspect: { rig: [[0, Z6], [1, Z6]],
+    rot: [[0.027, Z3], [0.07, [0.2, 0.2, -0.4]], [0.2, [0.22, 0.15, -0.38]], [0.235, [-0.1, 0.05, 0.05]], [0.36, [-0.1, 0.05, 0.08]], [0.395, [1.997, -0.079, 1.561]],
+      [0.455, [0.784, 0.42, -2.841]], [0.85, [0.75, 0.45, -2.75]], [0.895, [1.997, -0.079, 1.561]], [0.95, [0.03, 0, -0.08]], [0.975, Z3]],
+    pos: [[0.027, Z3], [0.07, [0, -0.06, 0.05]], [0.2, [0, -0.05, 0.05]], [0.235, [-0.05, -0.03, 0.05]], [0.36, [-0.05, -0.03, 0.05]], [0.395, [-0.2, -0.2, -0.2]],
+      [0.455, [-0.7, -0.3, -0.2]], [0.85, [-0.68, -0.32, -0.2]], [0.895, [-0.15, -0.3, -0.3]], [0.95, [-0.02, -0.01, -0.02]], [0.975, Z3]] } },
   // Axe: overhead chop, then a flat horizontal swing on the next click
   axe: {
     swing: { rig: [[0, Z6], [0.35, [0.02, 0.12, 0.06, 1.1, 0, 0.1]], [0.5, [-0.04, -0.02, -0.06, -0.8, 0.1, 0.2]], [0.62, [-0.05, -0.06, -0.03, -1.0, 0.1, 0.2]], [0.85, [0, -0.02, 0, -0.3, 0, 0]], [1, Z6]] },
@@ -408,6 +446,7 @@ const KEYED = {
     },
   },
 };
+for (const k of ['keythe', 'bugnet']) KEYED[k] = { ...KEYED.scythe, ...KEYED[k] }; // the scythe skins' sets: the Scythe's moves with their own inspect
 
 // Shotgun shell loading (one reload state per shell, chained). The gun holds a loading pose while shells go in:
 // TUBE = rolled top-right so the loading port faces the left hand; PORT = the first shell into an empty gun, swung
@@ -504,6 +543,7 @@ export class Viewmodel {
       // The item sits inside it so toss/inspect can still animate the item freely.
       const pose = new THREE.Group();
       if (gun.pose) pose.rotation.set(gun.pose.x, gun.pose.y, gun.pose.z);
+      if (def.vm.itemScale) pose.scale.setScalar(def.vm.itemScale); // a bigger item held further out: same size on screen, smaller hands
       pose.updateMatrix();
       holder.add(pose);
       pose.add(gun.group);
@@ -511,13 +551,14 @@ export class Viewmodel {
       // hands follow the pose; elbows always hang down and back (camera space) so sleeves come from below
       const toHolder = (v) => v.clone().applyMatrix4(pose.matrix);
       const rh = toHolder(gun.right[0]);
-      const re = gun.pose || !gun.right[1] ? rh.clone().add(gun.thickArms ? new THREE.Vector3(0.32, -0.62, 0.5) : new THREE.Vector3(0.17, -0.38, 0.22)) : toHolder(gun.right[1]);
+      const AL = def.vm.armLen || 1; // longer sleeves (the scythe swings wide: its arms must still run off the bottom of the screen)
+      const re = gun.pose || !gun.right[1] ? rh.clone().add((gun.thickArms ? new THREE.Vector3(0.32, -0.62, 0.5) : new THREE.Vector3(0.17, -0.38, 0.22)).multiplyScalar(AL)) : toHolder(gun.right[1]);
       const cuff = this.cos && this.cos.cuff;
       gun.rightArm = buildArm(rh, re, cuff, gun.thickArms);
       holder.add(gun.rightArm);
       if (gun.left) {
         const lh = toHolder(gun.left[0]);
-        const le = gun.pose ? lh.clone().add(new THREE.Vector3(-0.24, -0.34, 0.24)) : toHolder(gun.left[1]);
+        const le = gun.pose ? lh.clone().add(new THREE.Vector3(-0.24, -0.34, 0.24).multiplyScalar(AL)) : toHolder(gun.left[1]);
         gun.leftArm = buildArm(lh, le, cuff, gun.thickArms, true); holder.add(gun.leftArm); gun.leftHome = gun.leftArm.position.clone();
       }
       gun.rightHome = gun.rightArm.position.clone();
@@ -533,7 +574,11 @@ export class Viewmodel {
         gun.string.traverse((o) => { if (o.geometry) { o.geometry.computeBoundingBox(); b.union(o.geometry.boundingBox.clone().applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld))); } });
         gun.stringZ = [b.min.z, b.max.z, (b.min.y + b.max.y) / 2];
       }
-      let glow = false; gun.group.traverse((o) => { if (o.isMesh && [].concat(o.material).some((m) => m && m.userData.glow)) glow = true; });
+      if (gun.skin && gun.skin.fx === 'frost') { // icy energy over the model, sparkles, and a trail behind the blade (fx/frost.js)
+        const tip = gun.tip || new THREE.Vector3(0, 1, 0), base = gun.left ? gun.left[0].clone().lerp(tip, 0.55) : tip.clone().multiplyScalar(0.5);
+        gun.frost = new Frost(gun.group, { tip, base }); rig.add(gun.frost.trail);
+      }
+      let glow = !!gun.frost; gun.group.traverse((o) => { if (o.isMesh && [].concat(o.material).some((m) => m && m.userData.glow)) glow = true; });
       this.rigs[def.id] = { rig, gun, holder, glow };
       this.root.add(rig);
     }
@@ -642,10 +687,10 @@ export class Viewmodel {
 
     const p = ws.progress;
     const rifle = d.anim === 'rifle' && (ws.state === 'equip' || ws.state === 'reload' || ws.state === 'inspect');
-    const KS = g.skinAnim ? null : d.anim === 'smg' ? SMG : KEYED[d.anim]; // (knife skins bring their own moves)
+    const KS = g.skinAnim ? null : d.anim === 'smg' ? SMG : g.skin && g.skin.moves ? KEYED[g.skin.moves] : KEYED[d.anim]; // (knife skins bring their own moves; skin.moves: a scythe skin's own set)
     const kspec = KS && (ws.state === 'reload' ? (KS.empty && Math.abs(ws.stateDur - d.reloadEmpty) < 1e-3 && d.reloadEmpty !== d.reload ? KS.empty : KS.reload)
       : ws.state === 'swing' ? (KS.swing2 && ws.swingN % 2 ? KS.swing2 : KS.swing)
-      : ws.state === 'inspect' && this.rig && this.rig.gun && this.rig.gun.inspect ? null // a skin with its own inspect
+      : ws.state === 'inspect' && this.rig && this.rig.gun && this.rig.gun.inspect && !(g.skin && g.skin.moves) ? null // a skin with its own inspect
       : ws.state === 'equip' || ws.state === 'inspect' || ws.state === 'ability' || ws.state === 'channel' || ws.state === 'throw' ? KS[ws.state] : null);
     this.kMirror = !!(kspec && kspec.mirror && ws.swingN % 2);
     let gb = g.skinAnim ? this.animSkin(g.skinAnim, ws, p, dt, g, item) : d.anim === 'daggers' ? this.animDaggers(ws, p, dt, g) : d.anim === 'gunblade' ? this.animGunblade(ws, p, d, g) : d.anim === 'rpg' ? this.animRpg(ws, p, d, g, item) : d.anim === 'crossbow' ? this.animCrossbow(ws, p, d, g) : d.anim === 'shotgun' ? this.animShotgun(ws, p, dt, g) : d.anim === 'flare' && ws.state === 'reload' ? this.animFlareReload(p, g) : null;
@@ -681,6 +726,7 @@ export class Viewmodel {
 
     if (d.anim === 'akimbo' && g.leftGun) this.animAkimbo(ws, dt, g, item);
 
+    if (g.frost) g.frost.update(dt, ws.state === 'swing' || ws.state === 'ability', this.rig.rig);
     // weapon-specific moving parts
     this.pumpT = Math.min(1, this.pumpT + dt / Math.max(0.2, (d.rate || 0.5) * 0.7));
     if (g.pump) { const k = Math.sin(clamp01((this.pumpT - 0.25) / 0.6) * Math.PI); g.pump.position.z = g.pumpHome.z + k * 0.09; if (d.anim === 'shotgun') { rz += k * 0.22; x -= k * 0.01; } if (g.leftArm) g.leftArm.position.z += k * 0.09; }
@@ -903,6 +949,25 @@ export class Viewmodel {
     return Z6;
   }
 
+  // Turn the item about the right-hand grip by `rot` (a quaternion, or Euler [rx, ry, rz] in screen axes: +rx tips the
+  // far end up, +ry turns it left, +rz rolls it anticlockwise) and move it by `pos` (screen axes, holder units); both hands ride along on
+  // their grips while the sleeves keep pointing down and back, so the arms always come up from below the screen
+  // (the scythe's moves: turning the whole rig would roll the arms round with it).
+  turnInHands(rot, pos, g) {
+    const P = g.poseGroup;
+    if (Array.isArray(rot)) { _thE.set(rot[0], rot[1], rot[2]); _thQ.setFromEuler(_thE); } else _thQ.copy(rot);
+    _thP.copy(P.quaternion); _thPi.copy(P.quaternion).invert();
+    g.group.quaternion.copy(_thPi).multiply(_thQ).multiply(_thP); // the screen-axes turn, seen from inside the pose
+    const grip = g.right[0];
+    _thV.copy(grip).applyQuaternion(g.group.quaternion);
+    g.group.position.copy(grip).sub(_thV); // pivot on the grip
+    _thV.set(pos[0], pos[1], pos[2]).applyQuaternion(_thPi).divideScalar(P.scale.x);
+    g.group.position.add(_thV);
+    g.group.updateMatrix();
+    g.rightArm.position.copy(grip).applyMatrix4(g.group.matrix).applyMatrix4(P.matrix);
+    if (g.leftArm && g.left) g.leftArm.position.copy(g.left[0]).applyMatrix4(g.group.matrix).applyMatrix4(P.matrix);
+  }
+
   animKeyed(spec, p, g) {
     const r = track(p, spec.rig).slice();
     const w = spec.hand ? track(p, spec.hand)[0] : 0, off = spec.mag ? track(p, spec.mag) : Z3;
@@ -925,6 +990,7 @@ export class Viewmodel {
       }
     }
     if (g.leftArm && spec.drop) { const k = track(p, spec.drop)[0]; g.leftArm.position.y -= 0.3 * k; g.leftArm.position.z += 0.15 * k; g.leftArm.visible = k < 0.6; }
+    if (spec.rot || spec.pos) this.turnInHands(spec.rot ? qtrack(p, spec.rot, _thR) : _thR.identity(), spec.pos ? track(p, spec.pos) : Z3, g);
     if (spec.itemRot) { const q = track(p, spec.itemRot); g.group.rotation.set(q[0], q[1], q[2]); }
     if (spec.itemPos) { const q = track(p, spec.itemPos); g.group.position.set(q[0], q[1], q[2]); }
     if (this.kMirror) { r[0] = -r[0]; r[4] = -r[4]; r[5] = -r[5]; }
@@ -1148,7 +1214,14 @@ export class Viewmodel {
       if (key === 'uppercut') { g.rightArm.position.y += 0.25 * k; g.rightArm.position.z -= 0.18 * k; return [0, 0, 0, 0, 0, 0]; }
       if (key === 'deflect') return [-0.12 * k, 0.06 * k, -0.04 * k, 0.1 * k, 0, 1.25 * k];
       if (key === 'axethrow') return [0.02 * k, 0.1 * k, 0.12 * k, 0.9 * (p < 0.5 ? k : -k), 0, 0];
-      return [-0.05 * k, -0.02 * k, -0.1 * k, -0.6 * k, 0, 0]; // lunge / reaper: thrust forward, low
+      if (key === 'reaper') { // scythe dash: dropped out of view at once, kept down through the dash, then swung back up from the lower left
+        const down = [0.06, -0.5, 0.05, -0.5, 0, -0.35], back = [-0.18, -0.45, 0.05, -0.3, 0, 0.45];
+        if (p < 0.14) { const t = ease(p / 0.14); return down.map((v) => v * t); }
+        if (p < 0.62) return down;
+        const t = ease((p - 0.62) / 0.38); // (the jump from `down` to `back` happens out of view)
+        return back.map((v) => v * (1 - t));
+      }
+      return [-0.05 * k, -0.02 * k, -0.1 * k, -0.6 * k, 0, 0]; // lunge: thrust forward, low
     }
     if (d.id === 'fists') {
       const k = p < 0.4 ? ease(p / 0.4) : 1 - ease((p - 0.4) / 0.6);

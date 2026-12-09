@@ -19,5 +19,6 @@ export function startLoop({ step, render, hz = 120, maxSteps = 12 }) {
     render(acc / dt, frameDt);
   }
   requestAnimationFrame(frame);
-  return { dt };
+  // sync(): drop leftover time, as if a frame had just been drawn (tools/check lines shots up with it)
+  return { dt, sync() { acc = 0; last = performance.now(); } };
 }

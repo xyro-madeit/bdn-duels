@@ -98,7 +98,8 @@ export class Hud {
     const d = document.createElement('div');
     d.className = 'fi' + (killer && killer.isPlayer ? ' mine' : '') + (victim.isPlayer ? ' dead' : '');
     const icon = weapon && killIcon(weapon);
-    const wpn = !weapon ? '' : icon ? `<img class="kfi" src="${icon}" alt="${weapon.name}" title="${weapon.name}">` : `<em>${weapon.name}</em>`;
+    const wn = !weapon ? '' : killer && killer.isPlayer && this.nameOf ? this.nameOf(weapon) : weapon.name; // your kills show your skin's name
+    const wpn = !weapon ? '' : icon ? `<img class="kfi" src="${icon}" alt="${wn}" title="${wn}">` : `<em>${wn}</em>`;
     const hs = head ? `<svg class="kfh" viewBox="0 0 24 24" aria-label="headshot"><circle cx="12" cy="12" r="7.5"/><path d="M12 1.5v5M12 17.5v5M1.5 12h5M17.5 12h5"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/></svg>` : '';
     d.innerHTML = killer ? `${nm(killer)}${wpn}${hs}${nm(victim)}` : `${nm(victim)}<em>fell</em>`;
     f.prepend(d);
@@ -225,7 +226,8 @@ export class Hud {
 
     // ammo
     const s = ws.slot;
-    this.root.querySelector('#wname').textContent = d.name.toUpperCase();
+    const nameOf = this.nameOf || ((x) => x.name); // (with the equipped skin's name)
+    this.root.querySelector('#wname').textContent = nameOf(d).toUpperCase();
     const magEl = this.root.querySelector('#mag'), resEl = this.root.querySelector('#res');
     const rb = this.root.querySelector('#rbar');
     if (isGun && !d.infAmmo) {
@@ -257,11 +259,11 @@ export class Hud {
     } else ab.style.display = 'none';
 
     if (this.label) this.hints(this.label);
-    const key = ws.cur + ':' + ws.slots.map((x) => x.def.id + x.charges + (x.gone ? 'x' : '')).join(',');
+    const key = ws.cur + ':' + ws.slots.map((x) => nameOf(x.def) + x.charges + (x.gone ? 'x' : '')).join(',');
     if (key !== this.slotKey) {
       this.slotKey = key;
       const T = this.thumbs || {};
-      this.root.querySelector('#slots').innerHTML = ws.slots.filter((x) => !x.gone).map((x, vi) => { const i = ws.slots.indexOf(x); return `<div class="slot ${i === ws.cur ? 'on' : ''}"><kbd>${this.padMode ? (x.def.kind === 'melee' ? 'R3' : x.def.kind === 'util' ? 'LB' : 'Y') : vi + 1}</kbd>${T[x.def.id] ? `<img src="${T[x.def.id]}" alt="">` : ''}<span>${x.def.name}</span>${x.def.kind === 'util' ? `<span class="ch">×${x.charges}</span>` : ''}</div>`; }).join('');
+      this.root.querySelector('#slots').innerHTML = ws.slots.filter((x) => !x.gone).map((x, vi) => { const i = ws.slots.indexOf(x); return `<div class="slot ${i === ws.cur ? 'on' : ''}"><kbd>${this.padMode ? (x.def.kind === 'melee' ? 'R3' : x.def.kind === 'util' ? 'LB' : 'Y') : vi + 1}</kbd>${T[x.def.id] ? `<img src="${T[x.def.id]}" alt="">` : ''}<span>${nameOf(x.def)}</span>${x.def.kind === 'util' ? `<span class="ch">×${x.charges}</span>` : ''}</div>`; }).join('');
     }
   }
 }

@@ -468,7 +468,10 @@ export function buildGun(def, cos = null) {
   if (out.melee && def.id !== 'fists') {
     out.right = [V(0, -0.02, 0), null]; // elbows are computed by the viewmodel after the hold pose
     // hold pose: blade up, tip leaning a little forward and in toward the screen center
-    out.pose = { x: -0.28, y: 0.1, z: def.id === 'scythe' ? 0.18 : def.id === 'hammer' ? 0.25 : 0.38 };
+    out.pose = { x: -0.28, y: 0.1, z: def.id === 'hammer' ? 0.25 : 0.38 };
+    // scythe: held low across the body, the shaft running forward-left into the screen and the blade lying flat,
+    // pointing right toward the crosshair
+    if (def.id === 'scythe') out.pose = { x: 0.088, y: -0.744, z: 1.584 }; // fitted to the user's reference clip
   }
   if (skin && out.melee && def.id === 'knife') out.pose = { x: -0.28, y: 0.9, z: 0.3, ...(skin.pose || {}) }; // knife skins: turned so you see the flat of the blade, not its spine
   else if (skin && skin.pose) out.pose = { ...out.pose, ...skin.pose };
