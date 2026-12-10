@@ -44,8 +44,10 @@ export class Projectiles {
   // the first wall it meets, then sweeps back to the thrower. Hits each target once. The game supplies
   // boomHome(p) (where it returns to), boomTargets(p), onBoomHit(p, target, point) and onBoomEnd(p).
   boomerang(def, origin, dir, extra = {}) {
-    const obj = buildProjectile(def.id);
-    obj.scale.setScalar(2.6); obj.rotation.order = 'YXZ'; obj.rotation.x = Math.PI / 2; // lies flat, spins about the vertical
+    const obj = buildProjectile(extra.model || def.id); // the thrower's skin, if they wear one
+    let s = 2.6;
+    if (extra.model) { obj.scale.setScalar(1); const r = new THREE.Box3().setFromObject(obj).getSize(new THREE.Vector3()).length(); if (r > 0.77) s *= 0.77 / r; } // a bigger skin flies the same size as the axe
+    obj.scale.setScalar(s); obj.rotation.order = 'YXZ'; obj.rotation.x = Math.PI / 2; // lies flat, spins about the vertical
     obj.position.copy(origin); this.scene.add(obj);
     const d = dir.clone().normalize();
     const side = new THREE.Vector3().crossVectors(d, new THREE.Vector3(0, 1, 0));

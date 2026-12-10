@@ -722,7 +722,7 @@ function addShield(min, max, dur) {
 const v3 = (v) => [+v.x.toFixed(3), +v.y.toFixed(3), +v.z.toFixed(3)];
 function shootP(def, o, d, extra = {}) {
   proj.shoot(def, o, d, extra);
-  nsend('proj', { w: def.id, o: v3(o), d: v3(d), x: { proj: extra.proj, spin: extra.spin, axe: extra.axe ? 1 : 0, boom: extra.boom ? 1 : 0 } });
+  nsend('proj', { w: def.id, o: v3(o), d: v3(d), x: { proj: extra.proj, spin: extra.spin, axe: extra.axe ? 1 : 0, boom: extra.boom ? 1 : 0, model: extra.model } });
 }
 function throwP(def, o, v, fuse) {
   proj.throw(def, o, v, fuse);
@@ -758,7 +758,7 @@ function useAbility(def, a) {
     case 'bladedash': me.dash(lookDir(), a.dist, 0.22, 8); sfx.dash(); fcam.shake(0.005, 0.15); break;
     case 'slam': if (!me.onGround) { me.vel.y = -28; pendingSlam = a; } break;
     // a fast, wide, flat-spinning boomerang: loops out ahead of you, then curves back to your hand
-    case 'axethrow': eyePos(_o); shootP(def, _o.clone().addScaledVector(lookDir(), 0.5), lookDir(), { boom: true, axe: a.dmg, spin: 26 }); ws.axeAway = 99; sfx.swing(def); fcam.shake(0.006, 0.12); break;
+    case 'axethrow': eyePos(_o); shootP(def, _o.clone().addScaledVector(lookDir(), 0.5), lookDir(), { boom: true, axe: a.dmg, spin: 26, model: skinOf('axe', settings.skins)?.model }); ws.axeAway = 99; sfx.swing(def); fcam.shake(0.006, 0.12); break;
   }
 }
 // melee abilities land mid-animation
@@ -1192,6 +1192,7 @@ function renderLocker() {
   $('tab-locker').innerHTML = sec('Wrap', 'wrap', WRAPS, settings.wrap, true) + sec('Knife skin', 'skin', SKINS.knife, settings.skins.knife || 'none', true, 'knife')
     + sec('Katana skin', 'skin', SKINS.katana, settings.skins.katana || 'none', true, 'katana')
     + sec('Scythe skin', 'skin', SKINS.scythe, settings.skins.scythe || 'none', true, 'scythe')
+    + sec('Battle Axe skin', 'skin', SKINS.axe, settings.skins.axe || 'none', true, 'axe')
     + sec('Avatar color', 'color', COLORS, settings.color, false) + sec('Headwear', 'hat', HATS, settings.hat, false)
     + `<div class="lsec"><div class="lph">Level track</div><div class="track">${Object.entries(UNLOCKS).map(([l, id]) => { const nm = (x) => { const r = rewardInfo(x); return r.kind === 'w' ? WEAPONS[r.key].name : r.kind === 'fin' ? FINISHERS[r.key].name : r.name; }; return `<div class="ti ${progress.level >= +l ? 'got' : ''}"><b>${l}</b><span>${nm(id)}${BONUS[l] ? ' + ' + nm(BONUS[l]) : ''}</span></div>`; }).join('')}</div></div>`;
   // every wrap card shows a live swatch sheet; hovering spins weapons wearing it
@@ -1608,7 +1609,7 @@ function onNetMsg(k, d) {
       onKilled(r, mine ? player : null, WEAPONS[d.w] || null, !!d.head);
       break;
     }
-    case 'proj': { const def = WEAPONS[d.w]; if (def && r.soldier) soldierShot(r.soldier); if (def) proj.shoot(def, V(d.o), V(d.d), { ...(d.x.proj ? { proj: d.x.proj } : {}), spin: d.x.spin, axe: d.x.axe || undefined, boom: d.x.boom || undefined, ghost: true }); break; }
+    case 'proj': { const def = WEAPONS[d.w]; if (def && r.soldier) soldierShot(r.soldier); if (def) proj.shoot(def, V(d.o), V(d.d), { ...(d.x.proj ? { proj: d.x.proj } : {}), spin: d.x.spin, axe: d.x.axe || undefined, boom: d.x.boom || undefined, model: d.x.model || undefined, ghost: true }); break; }
     case 'nade': { const def = WEAPONS[d.w]; if (def) proj.throw(def, V(d.o), V(d.v), d.f, { ghost: true, owner: r }); break; }
     case 'fx': proj.explosion(V(d.p), d.c, d.s); break;
     case 'shield': addShield(d.min, d.max, d.dur); break;

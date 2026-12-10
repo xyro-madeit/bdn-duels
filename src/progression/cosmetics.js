@@ -50,5 +50,5 @@ export function buildHat(id, color = 0x36d6b0) {
 export function rewardInfo(id) {
   const [kind, key] = id.split(':');
   const map = { wrap: WRAPS, color: COLORS, hat: HATS, skin: SKIN_LIST }[kind];
-  return { kind, key, name: map && map[key] ? map[key].name + (kind === 'skin' ? ` (${{ scythe: 'Scythe', katana: 'Katana' }[SKIN_WEAPON[key]] || 'Knife'} skin)` : '') : key };
+  return { kind, key, name: map && map[key] ? map[key].name + (kind === 'skin' ? ` (${{ scythe: 'Scythe', katana: 'Katana', axe: 'Battle Axe' }[SKIN_WEAPON[key]] || 'Knife'} skin)` : '') : key };
 }

@@ -30,7 +30,9 @@ export const BONUS = { 4: 'w:molotov', 6: 'w:daggers', 8: 'skin:machete', 10: 'w
   44: 'skin:gothic', 46: 'skin:bugnet', 48: 'skin:keythe',
   // katana skins, after the Katana itself (9); the Arch Katana tops them off at 50
   11: 'skin:cutlass', 13: 'skin:linked', 15: 'skin:pixel', 17: 'skin:swordfish', 19: 'skin:keytana', 21: 'skin:saber',
-  23: 'skin:riptide', 25: 'skin:crystalk', 38: 'skin:stellar', 50: 'skin:arch' };
+  23: 'skin:riptide', 25: 'skin:crystalk', 38: 'skin:stellar', 50: 'skin:arch',
+  // battle axe skins, after the Battle Axe itself (17); the glowing Cerulean Axe last
+  22: 'skin:street', 26: 'skin:balloon', 27: 'skin:keyttle', 30: 'skin:tiki', 34: 'skin:mimic', 41: 'skin:nordic', 43: 'skin:gloriousaxe', 47: 'skin:cerulean' };
 export const LEVEL_OF = Object.fromEntries([...Object.entries(UNLOCKS), ...Object.entries(BONUS)].map(([l, id]) => [id, +l]));
 
 export class Progress {

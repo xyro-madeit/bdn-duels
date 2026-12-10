@@ -1,4 +1,4 @@
-// Weapon skins: a different model for a weapon (same stats, same swings). The Knife, the Katana and the Scythe have skins.
+// Weapon skins: a different model for a weapon (same stats, same swings). The Knife, the Katana, the Scythe and the Battle Axe have skins.
 // model: a builder id in models.js (or a Blender model id). inspect: the skin's own inspect (overrides the weapon's).
 // wrapable: the skin's blade is plain steel, so an equipped wrap still paints it.
 // anim: a move set in viewmodel.js (SKIN_ANIM): 'karambit' (finger spins round the ring) or 'balisong' (handle flips);
@@ -13,6 +13,19 @@ export const SKINS = {
     skeleton: { name: 'Keylisong', desc: 'A chunky gold key on balisong handles. Flips open and shut.', model: 'sk_skeleton', anim: 'balisong', pose: { x: 0.5, y: 0, z: 1.5708 }, inspect: { dur: 8.2, lead: 0.03 } },
     prism: { name: 'Prism', desc: 'A pale crystal blade with cyan shards round the guard.', model: 'sk_prism', inspect: { axis: 'y', turns: 2, height: 0.4, dur: 1.9 } },
     gilded: { name: 'Keyrambit', desc: 'Solid gold karambit with key teeth on its back and a ruby in the ring.', model: 'sk_gilded', anim: 'karambit', pose: { x: -0.28, y: -0.9, z: 0.3 }, inspect: { dur: 5.0, lead: 0.04 } },
+  },
+  // battle axe skins: the user's own models (public/models/ax_<id>.glb), made in the axe's own frame (grip at the origin,
+  // head up, same tip), so they keep its hold, chops, inspect and boomerang throw. M_Glow_* parts glow.
+  axe: {
+    none: { name: 'Battle Axe', desc: 'Standard issue.' },
+    street: { name: 'Street Sign', desc: 'A yellow warning sign on its pole.', model: 'ax_street' },
+    balloon: { name: 'Balloon Axe', desc: 'Twisted from yellow, blue and green balloons.', model: 'ax_balloon' },
+    keyttle: { name: 'Keyttle Axe', desc: 'A double-bitted axe in solid gold, with a key for a pommel.', model: 'ax_keyttle' },
+    tiki: { name: 'Tiki Axe', desc: 'A carved tiki face between two wooden blades, crowned with leaves.', model: 'ax_tiki' },
+    mimic: { name: 'Mimic Axe', desc: 'A ring of fangs round a red throat. It bites back.', model: 'ax_mimic' },
+    nordic: { name: 'Nordic Axe', desc: 'Dark iron with runes that glow ice blue.', model: 'ax_nordic' },
+    gloriousaxe: { name: 'Glorious Battle Axe', desc: 'Violet and gold, double-headed.', model: 'ax_glorious' },
+    cerulean: { name: 'Cerulean Axe', desc: 'A glowing blue crescent on a black spiked haft.', model: 'ax_cerulean' },
   },
   // katana skins: the user's own models (public/models/kt_<id>.glb), made in the Katana's own frame, so they keep its hold,
   // swings, inspect and deflect. fx: 'arch' adds the Arch Katana's aura (fx/frost.js)

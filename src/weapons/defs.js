@@ -190,7 +190,7 @@ export const WEAPONS = {
   rapier: melee({ id: 'rapier', skin: true, name: 'Rapier', desc: 'Thrusting sword. Longest reach, narrow hit.', dmg: 42, swing: 0.45, hitAt: 0.45, range: 3.2, arc: 35, inspect: { axis: 'z', turns: 1, height: 0.5, style: 'salute', dur: 2.0 } }),
   bat: melee({ id: 'bat', skin: true, name: 'Baseball Bat', desc: 'Taped wooden bat. Big swings, knocks back.', dmg: 60, swing: 0.75, hitAt: 0.5, range: 2.6, arc: 100, knock: 7, vm: { hip: [0.22, -0.3, -0.44], adsZ: -0.3, sightY: 0 }, inspect: { axis: 'x', turns: 1, height: 0.4, style: 'shoulder', dur: 2.0 } }),
   shard: melee({ id: 'shard', vm: { hip: [0.15, -0.17, -0.34], adsZ: -0.3, sightY: 0 },  name: 'Crystal Shard', desc: 'Glass blade. 1 damage from the front, 150 in the back. Lets you double jump.', dmg: 1, backstab: 150, doubleJump: true, swing: 0.6, equip: 0.45, hitAt: 0.4, range: 2.2, arc: 70, glass: true, anim: 'shard', inspect: { style: 'shard', dur: 9.2, lead: 0.25 } }),
-  axe: melee({ id: 'axe', name: 'Axe', desc: 'Chunky chop. Throw it as a boomerang.', dmg: 55, swing: 0.7, equip: 0.75, hitAt: 0.5, range: 2.5, arc: 80, anim: 'axe', inspect: { axis: 'x', turns: 2, height: 0.6, dur: 2.4 } }),
+  axe: melee({ id: 'axe', name: 'Battle Axe', desc: 'Chunky chop. Throw it as a boomerang.', dmg: 55, swing: 0.7, equip: 0.75, hitAt: 0.5, range: 2.5, arc: 80, anim: 'axe', inspect: { axis: 'x', turns: 2, height: 0.6, dur: 2.4 } }),
 
   // ---------------- utilities: throwables only (LMB throw; Q quick-throw from any slot)
   frag: util({ id: 'frag', name: 'Grenade', desc: 'Hold to cook (2 s fuse). Up to 75 damage.', charges: 1, recharge: 30, fuse: 2.0, throwSpeed: 18, radius: 16 * STUD, dmg: 75, equip: 0.5, anim: 'nade', inspect: { style: 'nade', dur: 6.4, lead: 0.247 } }),
