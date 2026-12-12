@@ -109,7 +109,7 @@ export const WEAPONS = {
   // ---------------- secondaries
   rpg: gun({
     id: 'rpg', name: 'RPG', slot: 'primary', kind: 'proj', desc: 'Rocket launcher. 50 direct (100 critical) plus a red damage core; the wider blast only throws you, never hurts you.',
-    dmg: 50, head: 2, rate: 0.25, mag: 1, reserve: 17, reload: 1.04, reloadEmpty: 1.04, autoReload: true,
+    dmg: 50, head: 2, rate: 0.25, mag: 1, reserve: 17, reload: 1.75, reloadEmpty: 1.75, autoReload: true, autoReloadDelay: 0.45, // 2.2 s shot to shot: reload starts 0.45 s after the shot, as in the user's Rivals clip
     proj: { speed: 42, gravity: 1.5, model: 'rocket', splash: { r: 16 * STUD, core: 16 * STUD * 0.6, dmg: 50, kb: 15 } }, spreadHip: 0.5, spreadAds: 0, bloomPer: 0, adsZoom: 1.2, adsTime: 0.3,
     recoil: { up: [4.0], side: 0.3, recover: 9 }, kick: 0.1, kickRot: 0.26, shake: 0.02, equip: 1.0,
     vm: { hip: [0.17, -0.17, -0.46], adsZ: -0.36, sightY: 0.142 },
@@ -159,7 +159,7 @@ export const WEAPONS = {
   daggers: gun({
     id: 'daggers', name: 'Daggers', slot: 'secondary', kind: 'proj', desc: 'A pair of throwing daggers: one click throws both, 20 each (40 on the head). They drop over distance and slip past a Katana deflect. While held: +10% speed and a double jump.',
     dmg: 20, head: 2, rate: 0.1, burst: 2, burstDelay: 0.6, mag: 2, reserve: 60, reload: 0.15, reloadEmpty: 0.15, autoReload: true, equip: 0.6,
-    proj: { speed: 55, gravity: 9, model: 'dagger', spin: 26 }, pierceDeflect: true, doubleJump: true,
+    proj: { speed: 55, gravity: 9, model: 'flash' }, pierceDeflect: true, doubleJump: true, // flies as a white flash (Rivals)
     range: 120, spreadHip: 1.1, spreadAds: 0.25, spreadMove: 0.4, spreadAir: 1.2, bloomPer: 0, adsZoom: 1.1, adsTime: 0.16,
     recoil: { up: [0.6], side: 0.15, recover: 14 }, kick: 0.035, kickRot: 0.1, shake: 0,
     vm: { hip: [0.11, -0.12, -0.27], adsZ: -0.2, sightY: 0.06 }, anim: 'daggers',
@@ -182,7 +182,8 @@ export const WEAPONS = {
   fists: melee({ id: 'fists', name: 'Fists', desc: 'Fast, heavy jabs. Double jump and faster slides.', vm: { hip: [0.0, -0.02, -0.4], adsZ: -0.3, sightY: 0 }, dmg: 30, swing: 0.35, equip: 0.55, doubleJump: true, slideBoost: 1.18, hitAt: 0.45, range: 2.8, arc: 80, inspect: { axis: 'none', turns: 0, height: 0 } }),
   knife: melee({ id: 'knife', vm: { hip: [0.15, -0.17, -0.34], adsZ: -0.3, sightY: 0 }, name: 'Knife', desc: 'Combat knife. Quick slashes, 150 in the back (anywhere behind their shoulders).', dmg: 40, backstab: 150, backstabDot: 0.2, swing: 0.6, hitAt: 0.4, range: 2.3, arc: 70, equip: 0.45, anim: 'knife', inspect: { style: 'knife', dur: 5.5, lead: 0.082 } }),
   butterfly: melee({ id: 'butterfly', skin: true, vm: { hip: [0.15, -0.17, -0.34], adsZ: -0.3, sightY: 0 },  name: 'Butterfly Knife', desc: 'Balisong. Quick slash, flashy flips.', dmg: 30, swing: 0.4, hitAt: 0.4, range: 2.3, arc: 70, inspect: { axis: 'x', turns: 3, height: 0.5, style: 'balisong', dur: 2.2 } }),
-  katana: melee({ id: 'katana', name: 'Katana', desc: 'Long reach. Right-click deflects and reflects gunfire.', dmg: 45, swing: 0.7, rmbAbility: true, hitAt: 0.42, range: 2.8, arc: 90, anim: 'katana', inspect: { style: 'katana', dur: 8.4, lead: 0.124 } }),
+  katana: melee({ id: 'katana', name: 'Katana', desc: 'Long reach. Right-click deflects and reflects gunfire.', dmg: 45, swing: 0.7, rmbAbility: true, hitAt: 0.42, range: 2.8, arc: 90, anim: 'katana', inspect: { style: 'katana', dur: 5.6 },
+    vm: { hip: [0.06, -0.16, -0.42], adsZ: -0.3, sightY: 0 } }), // centred low, both hands on the grip (Rivals)
   doubleedge: melee({ id: 'doubleedge', skin: true, name: 'Sword', desc: 'Two-sided blade, heavy swing.', dmg: 52, swing: 0.62, hitAt: 0.45, range: 2.7, arc: 110, inspect: { axis: 'y', turns: 2, height: 0.5 } }),
   scythe: melee({ id: 'scythe', name: 'Scythe', desc: 'Wide sweep that hits everything in front of you.', dmg: 35, swing: 0.7, equip: 1.0, hitAt: 0.5, range: 3.0, arc: 150, vm: { hip: [0.159, -0.285, -0.463], itemScale: 2, armLen: 2.5, adsZ: -0.3, sightY: 0 }, anim: 'scythe', inspect: { style: 'scythe', dur: 8.2, lead: 0.189 } }),
   hammer: melee({ id: 'hammer', skin: true, removed: true, name: 'Hammer', desc: 'Slow, heavy, knocks back.', dmg: 50, swing: 0.85, equip: 0.8, hitAt: 0.55, range: 2.5, arc: 70, knock: 9, vm: { hip: [0.24, -0.32, -0.46], adsZ: -0.3, sightY: 0 }, inspect: { axis: 'x', turns: 1, height: 0.25, style: 'shoulder', dur: 2.0 } }),

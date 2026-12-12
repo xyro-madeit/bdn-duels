@@ -24,7 +24,7 @@ Browser arena shooter (Vite + Three.js), live at https://bdn-duels.vercel.app. V
   - `-- --accept` takes the run as the new baseline, after the user is happy with a change.
   - Run it after any viewmodel, model or weapon-def change, and look at the red shots before saying a change is done.
 - `npm run clip -- <weapon> <action>` records one move frame by frame at exact 60 fps.
-  - Actions: ability, fire, swing, inspect, reload, equip, idle, jump. Options: `--skin id`, `--dur s`, `--fps n`, `--hud`.
+  - Actions: ability, fire, swing, inspect, reload, equip, idle, jump, run, slide, runjump (movement, for the arm sway). Options: `--skin id`, `--dur s`, `--fps n`, `--hud`.
   - Writes `.checks/clips/<name>.mp4` and a `_sheet.png` contact sheet.
   - Use it to judge timing and game feel, and to compare against the user's reference clips.
 - `tools/check/lib.mjs` is the shared harness: `launch`, `openRange`, `equip`, `reset`, `sync`, `freeze`, `settle`. Build one-off scripts on it rather than from scratch.

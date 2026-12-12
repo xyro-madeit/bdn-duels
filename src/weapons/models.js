@@ -472,6 +472,7 @@ export function buildGun(def, cos = null) {
     // scythe: held low across the body, the shaft running forward-left into the screen and the blade lying flat,
     // pointing right toward the crosshair
     if (def.id === 'scythe') out.pose = { x: 0.088, y: -0.744, z: 1.584 }; // fitted to the user's reference clip
+    if (def.id === 'katana') out.pose = { x: -0.3, y: 0.3, z: -0.16 }; // Rivals: held upright in both hands, leaning a little right
   }
   if (skin && out.melee && def.id === 'knife') out.pose = { x: -0.28, y: 0.9, z: 0.3, ...(skin.pose || {}) }; // knife skins: turned so you see the flat of the blade, not its spine
   else if (skin && skin.pose) out.pose = { ...out.pose, ...skin.pose };
@@ -547,6 +548,13 @@ export function buildProjectile(kind) {
   }
   else if (kind === 'frost') { part(g, 0.16, 0.16, 0.16, 0xbff0ff, 0, 0, 0, 0, { mat: { emissive: 0x5ec8ff, emissiveIntensity: 2.2 } }); part(g, 0.1, 0.1, 0.24, 0x9fe0ff, 0, 0, 0.14, 0, { outline: false, mat: { emissive: 0x5ec8ff, emissiveIntensity: 1.5 } }); }
   else if (kind === 'dagger') { buildDagger(g).rotation.y = Math.PI; g.scale.setScalar(1.6); } // flies tip first (+z faces the way it moves)
+  else if (kind === 'flash') { // a thrown dagger: a white streak trailing behind its point (+z is the way it flies)
+    const len = 2.2;
+    const core = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.004, len, 6, 1, true), new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }));
+    const halo = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.008, len, 8, 1, true), new THREE.MeshBasicMaterial({ color: 0xdff4ff, transparent: true, opacity: 0.3, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
+    for (const m of [core, halo]) { m.rotation.x = Math.PI / 2; m.position.z = -len / 2; m.castShadow = false; g.add(m); } // wide end at the point, thin tail behind
+    const tip = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false })); g.add(tip);
+  }
   else if (kind === 'flare') { part(g, 0.08, 0.08, 0.08, 0xffe066, 0, 0, 0, 0, { mat: { emissive: 0xff7a1a, emissiveIntensity: 3 } }); }
   else { const glb = cloneModel(kind); if (glb) g.add(glb.group); else { const b = BUILDERS[kind]; if (b) b(g, { muzzle: new THREE.Vector3() }); } g.scale.setScalar(1.6); } // thrown utilities use their Blender model when it's loaded
   return g;

@@ -720,6 +720,7 @@ function addShield(min, max, dur) {
 }
 // projectiles the opponent should see (as harmless ghosts)
 const v3 = (v) => [+v.x.toFixed(3), +v.y.toFixed(3), +v.z.toFixed(3)];
+let flashSide = -1;
 function shootP(def, o, d, extra = {}) {
   proj.shoot(def, o, d, extra);
   nsend('proj', { w: def.id, o: v3(o), d: v3(d), x: { proj: extra.proj, spin: extra.spin, axe: extra.axe ? 1 : 0, boom: extra.boom ? 1 : 0, model: extra.model } });
@@ -955,7 +956,12 @@ const ws = new WeaponSystem(loadout, {
     eyePos(_o);
     dir = magnetize([dir], _o, def)[0];
     // launched from the eye line so it flies where the crosshair points
-    shootP(def, _o.clone().addScaledVector(dir, 0.5), dir);
+    let vis;
+    if (def.proj && def.proj.model === 'flash') { // a thrown dagger's flash is drawn coming out of the throwing hand (right, then left) and merges into the true path
+      const side = (flashSide = -flashSide);
+      vis = new THREE.Vector3(side * 0.2, -0.17, 0).applyQuaternion(camera.quaternion);
+    }
+    shootP(def, _o.clone().addScaledVector(dir, 0.5), dir, vis ? { vis } : {});
     vm.shot(); sfx.fire(def); fcam.shake(def.shake, 0.06);
   },
   onPump() { sfx.pump(); },
@@ -1928,6 +1934,11 @@ const LOOP = {
     if (debug.ads) cmd.adsHeld = true;
     if (debug.fire && canAct) { cmd.fireHeld = true; cmd.firePressed = true; }
     if (debug.strafe && canAct) { cmd.side = Math.sin(matchTime * 2.4) > 0 ? 1 : -1; cmd.fwd = 0; } // test: a player that dodges
+    if (debug.move && canAct) { // test: scripted movement for the clip tool ({ fwd, crouch, jump }; crouch/jump press once, then hold)
+      const m = debug.move; cmd.fwd = m.fwd ?? cmd.fwd;
+      if (m.crouch) { cmd.crouchHeld = true; if (!m.c0) cmd.crouchPressed = m.c0 = true; }
+      if (m.jump) { if (!m.j0) cmd.jumpPressed = cmd.jumpHeld = m.j0 = true; }
+    }
     if (debug.hold) { ws.state = debug.hold.state; ws.stateDur = 1; ws.timer = 1 - debug.hold.p; } // freeze an animation pose
     lastCmd = cmd;
     cmd.ads = ws.adsT > 0.35;

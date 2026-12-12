@@ -3,7 +3,7 @@
 //
 //   node tools/check/clip.mjs <weapon> <action> [--skin id] [--wrap id] [--fps 60] [--dur 1.0] [--lead 0.1]
 //                                               [--size 480] [--hud] [--out name] [--clicks n --gap s]
-//   action: ability | fire | swing | inspect | reload | equip | idle | jump
+//   action: ability | fire | swing | inspect | reload | equip | idle | jump | run | slide | runjump
 //   e.g.    node tools/check/clip.mjs scythe ability
 //
 // Writes .checks/clips/<name>.mp4 and <name>_sheet.png (every 4th frame).
@@ -37,6 +37,9 @@ try {
     else if (action === 'reload') ws.startReload();
     else if (action === 'equip') { ws.switchTo((ws.cur + 1) % ws.slots.length, true); ws.switchTo(ws.slots.findIndex((s) => s.def === d)); }
     else if (action === 'jump') BDN.me.vel.y = 7;
+    else if (action === 'run') BDN.debug.move = { fwd: 1 };
+    else if (action === 'slide') { BDN.debug.move = { fwd: 1 }; setTimeout(() => { BDN.debug.move = { fwd: 1, crouch: true }; }, 500); }
+    else if (action === 'runjump') { BDN.debug.move = { fwd: 1 }; setTimeout(() => { BDN.debug.move = { fwd: 1, jump: true }; }, 500); }
   }, [action, +arg('clicks', 1), +arg('gap', 0.75)]);
   for (; k < n;) { await page.clock.runFor(step); await shot(); }
   const mp4 = path.join(OUT, 'clips', name + '.mp4'), sheet = path.join(OUT, 'clips', name + '_sheet.png');

@@ -14,6 +14,7 @@ export const MOVE = {
   airExcessDecay: 0.5,                              // 1/s: speed above running speed bleeds off slowly in the air
   airSlideBoost: 2.6,                               // crouch in mid-air: instant burst toward where you steer (once per jump)
   trimpMinRise: 0.9, trimpMinRatio: 0.75, trimpMax: 13, // run up a steep ramp and its lip throws you upward
+  rampJumpK: 1, rampJumpMax: 6,                     // jump while running up a ramp: the climb's upward speed is added to the jump
   airSteer: 10,                                     // rad/s: extra mid-air speed (slide-jump, bhop) turns toward where you steer
   airControl: 9,                                    // 1/s: in the air you can still go left, right and back almost like on the ground
   maxSpeed: 18,
@@ -43,6 +44,7 @@ export class Mover {
     this.slideCd = 0;
     this.slideDir = new THREE.Vector3(1, 0, 0);
     this.airSlid = false;                      // already used the mid-air slide burst this jump
+    this.airJumped = new Set(); this.jumpSrc = null; // weapons whose air jump was used since you last stood on the ground
     this.climbRise = 0; this.climbT = 9; this.climbN = 0; this.climbT0 = 0; this.climbT1 = 0; this.simT = 0; // a run of step-ups (a ramp) for the trimp launch
     this.jumpBuf = 0;
     this.justLanded = false;
@@ -127,7 +129,7 @@ export class Mover {
         // slide-jump: keeps most of the slide's speed, not all of it
         const v = Math.min(M.maxSpeed, this.slideSpeed * M.slideJumpKeep);
         this.vel.x = this.slideDir.x * v; this.vel.z = this.slideDir.z * v;
-        this.vel.y = M.jumpV * (this.jumpMul ?? 1) * M.mapJump;
+        this.vel.y = M.jumpV * (this.jumpMul ?? 1) * M.mapJump + this.rampLift();
         this.endSlide();
         jumped = true;
         this.events.push({ type: 'slidejump', v });
@@ -156,16 +158,17 @@ export class Mover {
       }
     } else {
       if (wantJump && canJump) {
-        this.vel.y = M.jumpV * (this.jumpMul ?? 1) * M.mapJump;
+        this.vel.y = M.jumpV * (this.jumpMul ?? 1) * M.mapJump + this.rampLift();
         jumped = true;
         this.jumpBuf = 0;
         this.events.push({ type: 'jump', v: hs });
-      } else if (c.jumpPressed && !this.onGround && this.airJumps > 0 && this.airTime > 0.08) {
-        // double jump (Crystal Shard): a fresh press in mid-air
-        this.vel.y = M.jumpV * 0.92; this.airJumps--;
+      } else if (c.jumpPressed && !this.onGround && this.extraJumps > 0 && !this.airJumped.has(this.jumpSrc) && this.airTime > 0.08) {
+        // double jump (Fists, Daggers, Crystal Shard): a fresh press in mid-air. Each such weapon has its own air jump, whatever
+        // you left the ground with (a jump, a slide, a ledge), so swapping to a second one mid-air gives a third jump.
+        this.vel.y = M.jumpV * 0.92; this.airJumped.add(this.jumpSrc);
         this.events.push({ type: 'jump', v: hs, air: true });
       }
-      if (this.onGround) this.airJumps = this.extraJumps || 0;
+      if (this.onGround) this.airJumped.clear();
       if (this.onGround && !jumped) {
         // Friction is skipped for the first bhopWindow after landing so a quick re-jump keeps speed.
         if (this.groundTime >= M.bhopWindow) this.applyFriction(dt);
@@ -272,6 +275,14 @@ export class Mover {
   }
 
   endSlide() { this.sliding = false; this.slideCd = MOVE.slideCd; }
+
+  // Upward speed to add to a jump taken while running up a ramp (a run of step-ups that is still going), 0 otherwise.
+  rampLift() {
+    if (this.climbT > 0.15 || this.climbN < 3) return 0;
+    const rate = this.climbRise / Math.max(0.08, (this.climbT1 - this.climbT0) * this.climbN / (this.climbN - 1));
+    this.climbRise = 0; this.climbN = 0; // the climb is spent (no trimp on top of it)
+    return Math.min(MOVE.rampJumpMax, rate * MOVE.rampJumpK);
+  }
 
   // Burst `dist` meters along `dir` (normalized, may include y) over `time` seconds.
   dash(dir, dist, time = 0.22, exit = 9) {

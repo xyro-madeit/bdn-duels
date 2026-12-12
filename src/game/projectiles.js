@@ -146,8 +146,16 @@ export class Projectiles {
     }
     p.pos.addScaledVector(p.vel, dt);
     p.obj.position.copy(p.pos);
+    if (p.vis) { // drawn offset (from the hand) that fades into the true path; the streak points along the drawn motion
+      p.age = (p.age || 0) + dt;
+      const k = Math.exp(-p.age * 22), dk = 22 * k;
+      p.obj.position.addScaledVector(p.vis, k);
+      if (p.glow) p.glow.position.copy(p.obj.position);
+      p.obj.lookAt(p.obj.position.clone().add(p.vel.clone().addScaledVector(p.vis, -dk)));
+    } else {
     if (p.glow) p.glow.position.copy(p.pos);
     p.obj.lookAt(p.pos.clone().add(p.vel));
+    }
     if (p.cfg.model === 'flare') this.flareTrail(p, dt);
     if (p.spin) { p.spinA = (p.spinA || 0) + dt * p.spin; p.obj.rotateX(p.spinA); }
     if (p.life <= 0 && this.cb.onExpire) this.cb.onExpire(p);

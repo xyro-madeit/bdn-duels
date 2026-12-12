@@ -3,7 +3,7 @@
 import {
   ChevronLeft, ChevronRight, Dices, Infinity as InfinityIcon, Plus, Swords, MapPin, Lightbulb, X, Check, Lock,
   LoaderCircle, Ban, Snowflake, HardHat, Headphones, Sun, Crown, CircleDashed, Play, LogOut, Crosshair, Target,
-  Sword, Bomb, Pause, Monitor, Gamepad2,
+  Sword, Bomb, Pause, Monitor, Gamepad2, Shuffle,
 } from 'lucide';
 
 const ICONS = {
@@ -11,7 +11,7 @@ const ICONS = {
   swords: Swords, 'map-pin': MapPin, lightbulb: Lightbulb, x: X, check: Check, lock: Lock, loader: LoaderCircle,
   ban: Ban, snowflake: Snowflake, 'hard-hat': HardHat, headphones: Headphones, sun: Sun, crown: Crown,
   'circle-dashed': CircleDashed, play: Play, 'log-out': LogOut, crosshair: Crosshair, target: Target, sword: Sword,
-  bomb: Bomb, pause: Pause, monitor: Monitor, gamepad: Gamepad2,
+  bomb: Bomb, pause: Pause, monitor: Monitor, gamepad: Gamepad2, shuffle: Shuffle,
 };
 
 export function icon(name, { size = 18, stroke = 2, cls = '' } = {}) {

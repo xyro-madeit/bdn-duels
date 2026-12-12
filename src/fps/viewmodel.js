@@ -338,16 +338,26 @@ const KEYED = {
     },
   },
   // ---- melee (swing keys are for one side; mirror: alternate swings flip x / yaw / roll) ----
-  // Katana: wide right-to-left slash; inspect tilts the edge to the light, points it down, then lays it across
+  // Katana (the user's Rivals clip): held upright in both hands. Every swing is the same fast right-to-left slash that
+  // ends with both arms across the view and the blade flat to the left, held a moment, swept off to the left, then
+  // brought back up from below. Inspect: the left hand lets go and the right holds the blade up to the right, turning
+  // its edge to the light, tips it toward you and down edge-on, twirls it (spun round flat, right-left-right), then
+  // takes it back in both hands.
   katana: {
-    swing: { mirror: true, rig: [[0, Z6], [0.3, [0.08, 0.08, 0.03, 0.4, -0.7, -0.9]], [0.42, [-0.02, 0, -0.06, -0.9, 0.3, 1.2]], [0.55, [-0.16, -0.04, -0.02, -1.0, 1.1, 1.3]], [0.8, [-0.06, -0.02, 0, -0.4, 0.4, 0.5]], [1, Z6]] },
-    inspect: { rig: [[0, Z6], [0.12, Z6], [0.22, [0.03, 0.03, 0, 0.1, -0.4, -0.5]], [0.42, [0.04, 0.04, 0, 0.15, -0.5, -0.6]], [0.55, [0, 0, 0, -0.9, 0.2, 0]],
-      [0.66, [-0.02, 0.03, 0, 0.2, 0.3, 0.4]], [0.77, [-0.04, 0.02, 0, 0.1, 0.2, 1.3]], [0.86, Z6], [1, Z6]] },
+    swing: { rig: [[0, Z6], [1, Z6]],
+      rot: [[0, Z3], [0.12, [0.2, -0.3, -0.5]], [0.3, [-0.5, 0.3, 0.9]], [0.42, [-0.4, 0.5, 1.75]], [0.62, [-0.35, 0.55, 1.85]], [0.78, [-0.2, 0.8, 2.0]], [0.9, [0.1, 0.1, 0.3]], [1, Z3]],
+      pos: [[0, Z3], [0.12, [0.08, 0.04, 0]], [0.3, [-0.04, 0, -0.05]], [0.42, [-0.16, 0.05, -0.05]], [0.62, [-0.2, 0.03, -0.03]], [0.78, [-0.45, -0.3, 0.05]], [0.9, [-0.05, -0.25, 0]], [1, Z3]] },
+    inspect: { rig: [[0, Z6], [1, Z6]],
+      drop: [[0.02, S0], [0.07, S1], [0.9, S1], [0.96, S0]],
+      rot: [[0.02, Z3], [0.07, [0.1, 0.35, -0.62]], [0.25, [0.1, 0.5, -0.55]], [0.4, [0.05, 0.7, -0.42]], [0.47, [0.6, 0.3, -0.3]], [0.55, [0.45, 0, -0.1]], [0.62, [0.4, 0, -0.1]],
+        [0.66, [0, 0, -1.57]], [0.7, [0, 1.2, -1.57]], [0.74, [0, 2.4, -1.57]], [0.78, [0, 3.6, -1.57]], [0.82, [0, 4.8, -1.57]], [0.86, [0, 6.0, -1.57]], [0.91, [0.1, 6.283, -0.3]], [0.96, Z3]],
+      pos: [[0.02, Z3], [0.07, [-0.04, 0.03, 0.02]], [0.4, [-0.04, 0.04, 0.02]], [0.47, [-0.02, -0.04, 0.04]], [0.55, [0.02, -0.16, 0]], [0.62, [0.02, -0.18, 0]],
+        [0.66, [0, -0.03, 0]], [0.86, [0, -0.02, 0]], [0.91, [0, -0.04, 0]], [0.96, Z3]] },
     // Deflect (the user's clip): a glint on the guard, the blade snapped out flat to the left across the view (a white
     // star flash on it, see deflectFx), held for the whole deflect (1.1 s), then swung back up
     ability: { rig: [[0, Z6], [1, Z6]],
-      rot: [[0.02, Z3], [0.05, [0, 0, 1.35]], [0.815, [0, -0.25, 1.35]], [0.91, [0.1, 0, 0.6]], [1, Z3]],
-      pos: [[0.02, Z3], [0.05, [0.03, 0.55, 0.05]], [0.815, [0.03, 0.5, 0.05]], [0.91, [0.01, 0.2, 0.02]], [1, Z3]] },
+      rot: [[0.02, Z3], [0.05, [0, 0, 1.89]], [0.815, [0, -0.25, 1.89]], [0.91, [0.1, 0, 0.85]], [1, Z3]],
+      pos: [[0.02, Z3], [0.05, [0.32, 0.38, 0.05]], [0.815, [0.32, 0.33, 0.05]], [0.91, [0.11, 0.14, 0.02]], [1, Z3]] },
   },
   // Knife: flipped up out of the hand and caught on equip; diagonal down slash; inspect spins it in the fingers
   knife: {
@@ -658,20 +668,21 @@ export class Viewmodel {
     const hs = mover.hSpeed;
     if (mover.onGround && !mover.sliding && hs > 0.5) this.bob += hs * dt * 1.3;
     const bAmt = Math.min(1, hs / 7.4) * (mover.onGround && !mover.sliding ? 1 : 0) * (1 - 0.85 * a);
-    x += Math.sin(this.bob) * 0.011 * bAmt;
-    y += -Math.abs(Math.cos(this.bob)) * 0.009 * bAmt;
-    rz += Math.sin(this.bob) * 0.025 * bAmt; ry += Math.cos(this.bob * 2) * 0.012 * bAmt; // a small figure-eight roll in the run
+    // (Rivals-sized: the arms swing side to side and bounce with each step)
+    x += Math.sin(this.bob) * 0.026 * bAmt;
+    y += -Math.abs(Math.cos(this.bob)) * 0.022 * bAmt;
+    rz += Math.sin(this.bob) * 0.06 * bAmt; ry += Math.cos(this.bob * 2) * 0.03 * bAmt; // a figure-eight roll in the run
     // jumps and slides blend in and out instead of snapping
     const ease1 = (cur, want, rate) => cur + (want - cur) * (1 - Math.exp(-rate * dt));
     this.mAir = ease1(this.mAir || 0, mover.onGround ? 0 : 1, 10);
     this.mSlide = ease1(this.mSlide || 0, mover.sliding ? 1 : 0, 12);
     this.mVy = ease1(this.mVy || 0, mover.onGround ? 0 : Math.max(-1, Math.min(1, (mover.vel ? mover.vel.y : 0) / 9)), 9);
     const na = 1 - a;
-    // in the air the weapon trails the jump: low and tipped up on the way up, floating up and tipped down when falling
-    y += (0.008 * this.mAir - 0.02 * this.mVy) * na; rx += 0.06 * this.mVy * na;
-    y += fcam.dip * 0.25 * na;
-    // slide: dropped low, rolled over and pulled in a little
-    rz += 0.28 * this.mSlide * na; y -= 0.03 * this.mSlide * na; x -= 0.012 * this.mSlide * na; rx += 0.04 * this.mSlide * na;
+    // in the air the arms drop low (as in Rivals): furthest on the way up, tipped up by the jump, tipped down as you fall
+    y += (-0.075 * this.mAir - 0.045 * this.mVy) * na; rx += (0.14 * this.mVy - 0.06 * this.mAir) * na; z += 0.03 * this.mAir * na;
+    y += fcam.dip * 0.5 * na;
+    // slide: dropped low and rolled well over to the side, pulled in a little
+    rz += 0.75 * this.mSlide * na; y -= 0.07 * this.mSlide * na; x -= 0.035 * this.mSlide * na; rx += 0.08 * this.mSlide * na;
 
     // recoil spring
     z += this.kickZ.step(dt) * (1 - 0.5 * a);
@@ -995,8 +1006,8 @@ export class Viewmodel {
         a.set(a.x + (hx - a.x) * w, a.y + (hy - a.y) * w, a.z + (hz - a.z) * w);
       }
     }
-    if (g.leftArm && spec.drop) { const k = track(p, spec.drop)[0]; g.leftArm.position.y -= 0.3 * k; g.leftArm.position.z += 0.15 * k; g.leftArm.visible = k < 0.6; }
     if (spec.rot || spec.pos) this.turnInHands(spec.rot ? qtrack(p, spec.rot, _thR) : _thR.identity(), spec.pos ? track(p, spec.pos) : Z3, g);
+    if (g.leftArm && spec.drop) { const k = track(p, spec.drop)[0]; g.leftArm.position.y -= 0.3 * k; g.leftArm.position.z += 0.15 * k; g.leftArm.visible = k < 0.6; } // (after turnInHands, which places the hands)
     if (spec.itemRot) { const q = track(p, spec.itemRot); g.group.rotation.set(q[0], q[1], q[2]); }
     if (spec.itemPos) { const q = track(p, spec.itemPos); g.group.position.set(q[0], q[1], q[2]); }
     if (this.kMirror) { r[0] = -r[0]; r[4] = -r[4]; r[5] = -r[5]; }

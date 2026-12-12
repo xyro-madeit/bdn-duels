@@ -171,7 +171,7 @@ export class WeaponSystem {
     // weight: every weapon carries a move speed + jump multiplier (melee = full speed)
     mover.speedMul = (d.moveMul ?? 1) * (this.frozen ? 0 : this.slowMul) * (this.buffs.horn > 0 ? this.hornMul || 1.25 : 1);
     mover.jumpMul = this.frozen ? 0 : (d.jumpMul ?? 1);
-    mover.extraJumps = d.doubleJump ? 1 : 0;
+    mover.extraJumps = d.doubleJump ? 1 : 0; mover.jumpSrc = d.id; // each double-jump weapon brings its own air jump
     mover.slideBoostMul = d.slideBoost ?? 1;
 
     if (d.kind === 'melee') this.tickMelee(dt, c, mover);
@@ -195,7 +195,7 @@ export class WeaponSystem {
     const p = this.progress;
     if (d.kind === 'pump') {
       if (this.timer <= 0) {
-        s.mag++; s.reserve--; this.hooks.onReloadStep && this.hooks.onReloadStep('shell', d);
+        s.mag++; if (!this.infinite) s.reserve--; this.hooks.onReloadStep && this.hooks.onReloadStep('shell', d);
         if (s.mag < d.mag && s.reserve > 0 && !c.fireHeld) this.setState('reload', d.shellTime);
         else this.setState('ready');
       } else if (c.firePressed && s.mag > 0) this.setState('ready');
@@ -205,7 +205,7 @@ export class WeaponSystem {
     if (this.magPhase === 1 && p >= d.magInAt) { this.magPhase = 2; this.hooks.onReloadStep && this.hooks.onReloadStep('in', d); }
     if (this.timer <= 0) {
       const n = Math.min(d.mag - s.mag, s.reserve);
-      s.mag += n; s.reserve -= n;
+      s.mag += n; if (!this.infinite) s.reserve -= n; // (practice range: the reserve never runs out)
       this.setState('ready');
     } else if ((c.firePressed || c.fireHeld) && s.mag > 0 && p < d.magOutAt) this.setState('ready');
   }
@@ -241,7 +241,7 @@ export class WeaponSystem {
       }
       if (want && this.cd <= 1e-4) {
         if (s.mag > 0) this.fire(mover, look);
-        else if (c.firePressed) { this.hooks.onDry && this.hooks.onDry(d); this.startReload(); }
+        else if (c.firePressed && this.autoReloadT < 0) { this.hooks.onDry && this.hooks.onDry(d); this.startReload(); } // (an auto-reload already on its way: wait for it)
       }
     }
 
@@ -272,7 +272,7 @@ export class WeaponSystem {
 
   fire(mover, look, opts = {}) {
     const d = this.def, s = this.slot;
-    if (this.buffs.noAmmo <= 0 && !this.infinite && !d.infAmmo) s.mag--; // practice range: infinite ammo
+    if (this.buffs.noAmmo <= 0 && (!this.infinite || d.autoReload) && !d.infAmmo) s.mag--; // practice range: infinite ammo (but the RPG, Daggers... still reload after each shot, as in a match)
     this.shots++;
     this.sinceShot = 0;
     this.semiBuf = 0;
@@ -287,7 +287,7 @@ export class WeaponSystem {
     const spread = opts.fan ? this.spread + 2.5 : this.spread;
     if (d.kind === 'proj') {
       this.hooks.onProjectile && this.hooks.onProjectile({ def: d, dir: this.aimDir(look, spread) });
-      if (d.autoReload && s.mag === 0) this.autoReloadT = 0.12;
+      if (d.autoReload && s.mag === 0) this.autoReloadT = d.autoReloadDelay ?? 0.12; // (the RPG waits a beat after the shot before reloading)
     } else if (this.nextSlug) {
       this.nextSlug = false;
       this.hooks.onShot && this.hooks.onShot({ def: d, dirs: [this.aimDir(look, 0)], slug: true, dmgMul: this.dmgMul });
