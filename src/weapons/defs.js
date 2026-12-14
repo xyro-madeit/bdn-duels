@@ -109,7 +109,7 @@ export const WEAPONS = {
   // ---------------- secondaries
   rpg: gun({
     id: 'rpg', name: 'RPG', slot: 'primary', kind: 'proj', desc: 'Rocket launcher. 50 direct (100 critical) plus a red damage core; the wider blast only throws you, never hurts you.',
-    dmg: 50, head: 2, rate: 0.25, mag: 1, reserve: 17, reload: 1.75, reloadEmpty: 1.75, autoReload: true, autoReloadDelay: 0.45, // 2.2 s shot to shot: reload starts 0.45 s after the shot, as in the user's Rivals clip
+    dmg: 50, head: 2, rate: 0.25, mag: 1, reserve: 17, reload: 1.04, reloadEmpty: 1.04, autoReload: true, autoReloadDelay: 0.25, // 1.29 s from one rocket to the next (the user's Rivals number): a 0.25 s beat, then a 1.04 s reload
     proj: { speed: 42, gravity: 1.5, model: 'rocket', splash: { r: 16 * STUD, core: 16 * STUD * 0.6, dmg: 50, kb: 15 } }, spreadHip: 0.5, spreadAds: 0, bloomPer: 0, adsZoom: 1.2, adsTime: 0.3,
     recoil: { up: [4.0], side: 0.3, recover: 9 }, kick: 0.1, kickRot: 0.26, shake: 0.02, equip: 1.0,
     vm: { hip: [0.17, -0.17, -0.46], adsZ: -0.36, sightY: 0.142 },
