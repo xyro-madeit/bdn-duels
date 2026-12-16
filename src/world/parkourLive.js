@@ -5,6 +5,7 @@
 //   post(dt, me) after it: returns what got you ('bar' | 'laser') or null
 import * as THREE from 'three';
 import { blockGeometry, surfaceMaterial, surfaceOf } from './build.js';
+import { hullBox, OUTLINE_MAT } from './pillars.js';
 
 const OFF = -1e4; // a switched-off collider is parked far below the world
 
@@ -63,6 +64,7 @@ export class ParkourLive {
       const c = [(b[0] + b[3]) / 2, (b[1] + b[4]) / 2, (b[2] + b[5]) / 2];
       const m = new THREE.Mesh(blockGeometry(map, b, [0, 0, 0]), surfaceMaterial(surfaceOf(map, b[6])));
       m.position.set(...c); m.castShadow = m.receiveShadow = true; this.group.add(m);
+      if (map.outlines) { const o = new THREE.Mesh(hullBox(b, map, [0, 0, 0]), OUTLINE_MAT); o.userData.outline = true; m.add(o); m.userData.outlineMesh = o; } // black outline
       return m;
     };
     this.movers = (L.movers || []).map((o) => ({ ...o, home: o.box.slice(), cur: o.box.slice(), mesh: blockMesh(o.box), col: world.add(o.box.slice(0, 3), o.box.slice(3, 6)) }));
@@ -118,6 +120,7 @@ export class ParkourLive {
       const warn = on && u > b.on - 0.5, soon = !on && u > b.period - 0.35;
       b.mesh.material.opacity = on ? (warn && Math.floor(u * 14) % 2 ? 0.35 : 1) : soon ? 0.3 : 0.08;
       b.mesh.material.depthWrite = on;
+      if (b.mesh.userData.outlineMesh) b.mesh.userData.outlineMesh.visible = on && b.mesh.material.opacity > 0.5; // (no black ghost when it's gone)
     }
     // crosswinds push you sideways (on the ground and in the air)
     for (const w of this.winds) {

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { isPillar, capBlock, pillarGeometry, hullBox, pillarMeshes, PLATFORM_KEYS } from './pillars.js';
 import { TOON } from './toon.js';
 import { buildLava } from './lava.js';
 
@@ -15,6 +16,7 @@ export function buildMap(scene, world, map) {
   group.userData.isMap = true;
   const buckets = {};
   // decor blocks render but don't collide (skylines, distant mountains)
+  const pStone = [], pLine = [];
   const all = map.blocks.map((b) => [...b, true]).concat((map.decor || []).map((b) => [...b, false]));
   // mesh maps (made from a model): collide with the sliced boxes, draw the model's own triangles
   for (const c of map.colliders || []) world.add([c[0], c[1], c[2]], [c[3], c[4], c[5]]);
@@ -24,7 +26,13 @@ export function buildMap(scene, world, map) {
     // (paint: road lines, stripes, paths don't collide). Surface 'none': an invisible barrier that also eats projectiles
     if (solid && y1 - y0 > 0.03) world.add([x0, y0, z0], [x1, y1, z1], surf === 'none' ? { barrier: true } : {});
     if (key === 'ground' || surf === 'none') continue;
-    const g = blockGeometry(map, [x0, y0, z0, x1, y1, z1, key]);
+    let blk = [x0, y0, z0, x1, y1, z1, key];
+    // parkour: a black outline round every platform, and tall ones drawn as columns under their top slab (pillars.js)
+    if (map.outlines && solid && PLATFORM_KEYS.includes(key)) {
+      if (isPillar(map, blk)) { const [s, l] = pillarGeometry(map, blk); pStone.push(...s); pLine.push(...l); blk = capBlock(blk); }
+      else pLine.push(hullBox(blk, map));
+    }
+    const g = blockGeometry(map, blk);
     const toon = toonOf(surf);
     if (toon && toon.side) { // cartoon kinds can dress the sides differently (grass on top, dirt down the sides)
       const [top, side] = splitTop(g);
@@ -38,6 +46,7 @@ export function buildMap(scene, world, map) {
     mesh.userData.surface = surf; // (map previews hide ceilings to show the layout from above)
     group.add(mesh);
   }
+  if (pStone.length || pLine.length) group.add(...pillarMeshes(pStone, pLine, surfaceMaterial('plain')));
   // round things: pillars, cones, tree crowns, palm fronds (see util.js shape helpers)
   if (map.shapes && map.shapes.length) group.add(...buildShapes(map, world));
   // dressing over the greybox (maps/detail.js): drawn only, merged per surface kind

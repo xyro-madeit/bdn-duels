@@ -551,7 +551,7 @@ export function parkourLevel(n) {
   x0 -= cx; x1 -= cx; z0 -= cz; z1 -= cz;
   const sp = mp(c.spawn);
   const m = {
-    id: 'pk' + n, name: `${n}. ${name}`, parkour: true, size, noGround: true, killY: -6,
+    id: 'pk' + n, name: `${n}. ${name}`, parkour: true, size, noGround: true, killY: -6, pillars: true, outlines: true, // (pillars.js)
     bounds: { x0, x1, z0, z1 },
     palette: { p0: T.p[0], p1: T.p[1], p2: T.p[2], run: T.run, roof: T.roof, wall: '#7a7c92', floor: '#1a1a1a', fin: '#5dff9a', finb: '#5dff9a', cp: '#ffe066', pad: '#ff4fd8', tp: '#5ad1ff', tpb: '#5ad1ff', pick: '#ffb84d', boost: '#3dff8b', crumble: '#c9a27a', blinkA: '#4de1ff', blinkB: '#ff5ad1' },
     surfaces: { p0: 'img:stud', p1: 'img:stud', p2: 'img:stud', run: 'img:stud', roof: 'img:stud', wall: 'gridwall', floor: 'ceiling', inv: 'none', fin: 'glow', cp: 'glow', pad: 'glow', tp: 'glow', pick: 'glow', finb: 'beam', tpb: 'beam', boost: 'glow', crumble: 'img:stud', blinkA: 'img:stud', blinkB: 'img:stud' },
