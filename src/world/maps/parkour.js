@@ -215,7 +215,7 @@ class Course {
   blinkRun(n = 4, gap = 2.4) {
     for (let i = 0; i < n; i++) {
       const cz = this.adv(gap, 3.2, 3.2);
-      this.blinks.push({ box: [this.x - 1.6, this.y - 0.7, cz - 1.6, this.x + 1.6, this.y, cz + 1.6, i % 2 ? 'blinkB' : 'blinkA'], period: 3.2, on: 2.0, ph: i % 2 ? 1.6 : 0 });
+      this.blinks.push({ box: [this.x - 1.6, this.y - 0.7, cz - 1.6, this.x + 1.6, this.y, cz + 1.6, i % 2 ? 'blinkB' : 'blinkA'], period: 5, on: 2.2, ph: i % 2 ? 2.5 : 0 }); // (crumble piece by piece after `on` s, rise back before the next period)
     }
     return this.hop(2.4, 4.5, 4.5);
   }

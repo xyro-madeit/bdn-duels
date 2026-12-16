@@ -207,7 +207,9 @@ export function buildLava(L, size, bounds) {
     }
     flashes.count = n; flashes.instanceMatrix.needsUpdate = true; flashes.instanceColor.needsUpdate = true;
   }
-  return { group, tick };
+  // something dropped in (crumbling platform pieces): a burst of blobs and a glow, sized r
+  function splash(x, z, r = 0.6) { pop({ x, z, y0: L.y, r }); pop({ x, z, y0: L.y, r: r * 0.7 }); }
+  return { group, tick, splash };
 }
 
 let GLOW = null;

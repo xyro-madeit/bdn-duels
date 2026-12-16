@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
-import { isPillar, capBlock, pillarGeometry, hullBox, pillarMeshes, PLATFORM_KEYS } from './pillars.js';
+import { isPillar, capBlock, pillarGeometry, hullBox, pillarMeshes, PLATFORM_KEYS, pillarSplit, pillarInset } from './pillars.js';
 import { TOON } from './toon.js';
 import { buildLava } from './lava.js';
 
@@ -24,7 +24,12 @@ export function buildMap(scene, world, map) {
   for (const [x0, y0, z0, x1, y1, z1, key, solid] of all) {
     const surf = (map.surfaces && map.surfaces[key]) || SURFACE[key] || 'concrete';
     // (paint: road lines, stripes, paths don't collide). Surface 'none': an invisible barrier that also eats projectiles
-    if (solid && y1 - y0 > 0.03) world.add([x0, y0, z0], [x1, y1, z1], surf === 'none' ? { barrier: true } : {});
+    if (solid && y1 - y0 > 0.03) {
+      if (map.pillars && isPillar(map, [x0, y0, z0, x1, y1, z1, key])) { // a column: the top is full size, the shaft below it is as thin as it looks
+        const [, cy] = pillarSplit([x0, y0, z0, x1, y1, z1, key]), k = pillarInset() - 0.02;
+        world.add([x0, cy, z0], [x1, y1, z1]); world.add([x0 + k, y0, z0 + k], [x1 - k, cy, z1 - k]);
+      } else world.add([x0, y0, z0], [x1, y1, z1], surf === 'none' ? { barrier: true } : {});
+    }
     if (key === 'ground' || surf === 'none') continue;
     let blk = [x0, y0, z0, x1, y1, z1, key];
     // parkour: a black outline round every platform, and tall ones drawn as columns under their top slab (pillars.js)
@@ -57,7 +62,7 @@ export function buildMap(scene, world, map) {
     const L = map.liquid;
     if (L.kind === 'lava') { // a live liquid with bubbles (lava.js); the map's tick animates it
       const lava = buildLava(L, L.size || 600, map.bounds);
-      group.add(lava.group); group.userData.tick = lava.tick;
+      group.add(lava.group); group.userData.tick = lava.tick; group.userData.splash = lava.splash;
     } else {
       const sheet = new THREE.Mesh(new THREE.PlaneGeometry(L.size || 600, L.size || 600), liquidMaterial(L));
       sheet.rotation.x = -Math.PI / 2; sheet.position.y = L.y; sheet.receiveShadow = true;

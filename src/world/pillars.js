@@ -18,6 +18,9 @@ const SEG = 3; // points per rounded corner (plus its two ends)
 export const isPillar = (map, [, y0, , , y1, , key]) => !!map.pillars && y0 <= 0.01 && y1 - y0 >= D.minHeight && PLATFORM_KEYS.includes(key);
 // the part of a pillar block drawn as the platform itself (its studded top slab)
 export const capBlock = ([x0, , z0, x1, y1, z1, key]) => [x0, y1 - D.cap, z0, x1, y1, z1, key];
+// colliders: where the full-size top part (slab + capital) ends, and how far in the shaft sits
+export const pillarSplit = ([, y0, , , y1]) => [y0, y1 - D.cap - D.capital[D.capital.length - 1][1] + 0.1];
+export const pillarInset = () => D.inset;
 
 // a rounded rectangle around (cx, cz): half sizes hx, hz, corner radius r. Points go round in a fixed order.
 function ring(cx, cz, hx, hz, r) {

@@ -52,6 +52,60 @@ export function makeLaser(w, h) {
 
 const near = (me, b, pad = 0) => me.pos.x + me.r > b[0] - pad && me.pos.x - me.r < b[3] + pad && me.pos.z + me.r > b[2] - pad && me.pos.z - me.r < b[5] + pad;
 const standing = (me, b) => me.onGround && Math.abs(me.pos.y - b[4]) < 0.08 && near(me, b);
+const inside = (me, b) => near(me, b) && me.pos.y < b[4] - 0.05 && me.pos.y + 1.8 > b[1]; // (their body is in the box)
+
+// Crumbling platforms are tiles: each piece has its own collider, shakes, then drops (so the platform shrinks piece by
+// piece), tumbles off in a random direction and splashes into the lava; then they all rise back out of the lava
+// together and fade in, snapping into place. Everything is a function of the time since the crumble began, so a
+// timed platform does the same thing every cycle.
+const SHAKE = 0.3, RISE = 0.5, G = 14;
+function seeded(seed) { let s = Math.abs(Math.floor(seed)) % 233280 || 7; return () => ((s = (s * 9301 + 49297) % 233280) / 233280); }
+class Pieces {
+  constructor(live, box, step) {
+    const [x0, y0, z0, x1, y1, z1, key] = box, w = x1 - x0, d = z1 - z0, gap = 0.05;
+    const nx = Math.max(2, Math.round(w / 1.7)), nz = Math.max(2, Math.round(d / 1.7)), r = seeded(x0 * 131 + z0 * 71 + y1 * 13); // (about 1.6 m tiles)
+    this.live = live; this.box = box; this.list = [];
+    for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) {
+      const b = [x0 + (i * w) / nx + gap / 2, y0, z0 + (j * d) / nz + gap / 2, x0 + ((i + 1) * w) / nx - gap / 2, y1, z0 + ((j + 1) * d) / nz - gap / 2, key];
+      const mesh = live.blockMesh(b), a = r() * Math.PI * 2;
+      this.list.push({ b, mesh, home: mesh.position.clone(), col: live.world.add(b.slice(0, 3), b.slice(3, 6)), solid: true, splashed: false,
+        vx: Math.cos(a) * (1 + r() * 1.6), vz: Math.sin(a) * (1 + r() * 1.6), vy: 0.6 + r() * 1.4, ax: r() - 0.5, az: r() - 0.5, spin: 3 + r() * 5 });
+    }
+    for (let i = this.list.length - 1; i > 0; i--) { const k = Math.floor(r() * (i + 1)); [this.list[i], this.list[k]] = [this.list[k], this.list[i]]; } // the order they go in
+    this.step = step = step ?? Math.min(0.35, 1.4 / this.list.length); // timed ones: all gone ~1.4 s after the first shakes
+    this.lastDrop = SHAKE + (this.list.length - 1) * step;
+  }
+  // tau: seconds since the crumble began (< 0: whole); rise: seconds into rising back (null: not rising)
+  pose(tau, rise, me) {
+    const lavaY = this.live.lavaY;
+    this.list.forEach((p, k) => {
+      const m = p.mesh, mat = m.material, t0 = k * this.step;
+      let solid = true, opacity = 1;
+      m.rotation.set(0, 0, 0); m.position.copy(p.home); m.visible = true;
+      if (rise != null) { // up out of the lava, a little staggered, fading in as they come together
+        const u = Math.min(1, Math.max(0, (rise - (k % 4) * 0.04) / (RISE - 0.12))), e = 1 - Math.pow(1 - u, 3);
+        m.position.y = lavaY - 1.2 + (p.home.y - lavaY + 1.2) * e; opacity = u; solid = false; p.splashed = false;
+      } else if (tau >= t0 && tau < t0 + SHAKE) { // shaking: about to go
+        m.position.x += (Math.random() - 0.5) * 0.1; m.position.z += (Math.random() - 0.5) * 0.1; m.rotation.z = (Math.random() - 0.5) * 0.06;
+        if (!p.shook) { p.shook = true; this.live.sound('burn'); }
+      } else if (tau >= t0 + SHAKE) { // falling: off in its own direction, tumbling, into the lava
+        const f = tau - t0 - SHAKE; solid = false;
+        if (!p.dropped) { p.dropped = true; this.live.sound('brickBreak'); }
+        m.position.set(p.home.x + p.vx * f, p.home.y + p.vy * f - 0.5 * G * f * f, p.home.z + p.vz * f);
+        m.rotation.set(p.ax * p.spin * f, 0, p.az * p.spin * f);
+        if (m.position.y < lavaY) { if (!p.splashed) { p.splashed = true; this.live.splashAt(m.position.x, m.position.z, 0.5); } m.visible = false; }
+      } else { p.shook = p.dropped = false; p.splashed = false; }
+      // the collider follows, but a piece never closes up around someone standing in its place
+      if (solid && !p.solid && !inside(me, p.b)) { p.solid = true; setBox(p.col, p.b); }
+      else if (!solid && p.solid) { p.solid = false; offBox(p.col); }
+      const fade = opacity < 1;
+      if (mat.transparent !== fade) { mat.transparent = fade; mat.needsUpdate = true; }
+      mat.opacity = opacity; mat.depthWrite = opacity > 0.6;
+      if (m.userData.outlineMesh) m.userData.outlineMesh.visible = opacity > 0.75;
+    });
+  }
+  whole() { return this.list.every((p) => p.solid); }
+}
 const setBox = (col, b) => { col.min[0] = b[0]; col.min[1] = b[1]; col.min[2] = b[2]; col.max[0] = b[3]; col.max[1] = b[4]; col.max[2] = b[5]; };
 const offBox = (col) => { col.min[1] = OFF - 1; col.max[1] = OFF; };
 export class ParkourLive {
@@ -60,7 +114,9 @@ export class ParkourLive {
     this.map = map; this.world = world; this.hooks = hooks; this.t = 0;
     const L = map.live || {};
     this.group = new THREE.Group(); group.add(this.group);
-    const blockMesh = (b) => {
+    this.lavaY = map.liquid ? map.liquid.y : -6;
+    this.splash = group.userData.splash || null;
+    const blockMesh = this.blockMesh = (b) => {
       const c = [(b[0] + b[3]) / 2, (b[1] + b[4]) / 2, (b[2] + b[5]) / 2];
       const m = new THREE.Mesh(blockGeometry(map, b, [0, 0, 0]), surfaceMaterial(surfaceOf(map, b[6])));
       m.position.set(...c); m.castShadow = m.receiveShadow = true; this.group.add(m);
@@ -68,8 +124,9 @@ export class ParkourLive {
       return m;
     };
     this.movers = (L.movers || []).map((o) => ({ ...o, home: o.box.slice(), cur: o.box.slice(), mesh: blockMesh(o.box), col: world.add(o.box.slice(0, 3), o.box.slice(3, 6)) }));
-    this.crumbles = (L.crumbles || []).map((o) => { const mesh = blockMesh(o.box); return { ...o, mesh, home: mesh.position.clone(), col: world.add(o.box.slice(0, 3), o.box.slice(3, 6)), st: 'idle', st_t: 0 }; });
-    this.blinks = (L.blinks || []).map((o) => { const mesh = blockMesh(o.box); mesh.material.transparent = true; return { ...o, mesh, col: world.add(o.box.slice(0, 3), o.box.slice(3, 6)), on: true }; });
+    // crumbling (stand on it and it goes) and timed (it goes on a fixed beat) platforms: both break up piece by piece
+    this.crumbles = (L.crumbles || []).map((o) => ({ ...o, pc: new Pieces(this, o.box, 0.18), st: 'idle', st_t: 0 }));
+    this.blinks = (L.blinks || []).map((o) => ({ ...o, pc: new Pieces(this, o.box) }));
     this.sweepers = (L.sweepers || []).map((o) => { const mesh = makeSweeperBar(o.R, o.band); mesh.position.set(o.x, o.y, o.z); this.group.add(mesh); return { ...o, mesh, a: o.ph }; });
     this.lasers = (L.lasers || []).map((o) => {
       const b = o.box, wx = b[3] - b[0], wz = b[5] - b[2], mesh = makeLaser(Math.max(wx, wz), b[4] - b[1]);
@@ -86,7 +143,7 @@ export class ParkourLive {
   }
 
   reset() { // back to a checkpoint: crumbled platforms back in place
-    for (const c of this.crumbles) { c.st = 'idle'; c.st_t = 0; setBox(c.col, c.box); c.mesh.visible = true; c.mesh.position.copy(c.home); c.mesh.scale.setScalar(1); c.mesh.rotation.set(0, 0, 0); }
+    for (const c of this.crumbles) { c.st = 'idle'; c.st_t = 0; c.pc.pose(-1, null, { pos: { x: 1e9, y: 1e9, z: 1e9 }, r: 0 }); }
   }
 
   pre(dt, me) {
@@ -100,27 +157,19 @@ export class ParkourLive {
       m.cur = nb; setBox(m.col, nb);
       m.mesh.position.set((nb[0] + nb[3]) / 2, (nb[1] + nb[4]) / 2, (nb[2] + nb[5]) / 2);
     }
-    // crumbling platforms: shake once stood on, drop, come back
+    // crumbling platforms: stand on one and it breaks up piece by piece; 2 s after the last piece it rises back
     for (const c of this.crumbles) {
       c.st_t += dt;
-      if (c.st === 'idle' && standing(me, c.box)) { c.st = 'shake'; c.st_t = 0; this.sound('burn'); }
-      else if (c.st === 'shake') {
-        c.mesh.position.set(c.home.x + (Math.random() - 0.5) * 0.12, c.home.y + (Math.random() - 0.5) * 0.05, c.home.z + (Math.random() - 0.5) * 0.12);
-        if (c.st_t > 0.5) { c.st = 'gone'; c.st_t = 0; offBox(c.col); this.sound('brickBreak'); }
-      } else if (c.st === 'gone') {
-        if (c.st_t < 1.2) { c.mesh.position.y = c.home.y - c.st_t * c.st_t * 9; c.mesh.rotation.x = c.st_t * 0.6; c.mesh.rotation.z = c.st_t * 0.3; }
-        else c.mesh.visible = false;
-        if (c.st_t > 3 && !near(me, c.box, 0.2)) { c.st = 'back'; c.st_t = 0; setBox(c.col, c.box); c.mesh.visible = true; c.mesh.position.copy(c.home); c.mesh.rotation.set(0, 0, 0); }
-      } else if (c.st === 'back') { c.mesh.scale.setScalar(Math.min(1, 0.3 + c.st_t * 3)); if (c.st_t > 0.25) { c.st = 'idle'; c.mesh.scale.setScalar(1); } }
+      if (c.st === 'idle') { if (c.pc.list.some((p) => standing(me, p.b))) { c.st = 'go'; c.st_t = 0; } else continue; }
+      if (c.st === 'go' && c.st_t > c.pc.lastDrop + 2 && !near(me, c.box, 0.2)) { c.st = 'rise'; c.st_t = 0; }
+      if (c.st === 'rise' && c.st_t >= RISE) { c.st = 'idle'; c.st_t = 0; c.pc.pose(-1, null, me); continue; }
+      c.pc.pose(c.st === 'go' ? c.st_t : 0, c.st === 'rise' ? c.st_t : null, me);
     }
-    // blinking platforms: on for `on` s of every `period`, flickering just before they go
+    // timed platforms: whole for `on` s, then crumble piece by piece, and rise back out of the lava before the next
+    // period starts (same order and timing every time, so you can learn it)
     for (const b of this.blinks) {
-      const u = (((t + b.ph) % b.period) + b.period) % b.period, on = u < b.on;
-      if (on !== b.on_) { b.on_ = on; if (on) setBox(b.col, b.box); else offBox(b.col); }
-      const warn = on && u > b.on - 0.5, soon = !on && u > b.period - 0.35;
-      b.mesh.material.opacity = on ? (warn && Math.floor(u * 14) % 2 ? 0.35 : 1) : soon ? 0.3 : 0.08;
-      b.mesh.material.depthWrite = on;
-      if (b.mesh.userData.outlineMesh) b.mesh.userData.outlineMesh.visible = on && b.mesh.material.opacity > 0.5; // (no black ghost when it's gone)
+      const u = (((t + b.ph) % b.period) + b.period) % b.period;
+      b.pc.pose(u - b.on, u >= b.period - RISE ? u - (b.period - RISE) : null, me);
     }
     // crosswinds push you sideways (on the ground and in the air)
     for (const w of this.winds) {
@@ -152,12 +201,17 @@ export class ParkourLive {
     const t = this.t, p = me.pos;
     let hit = null;
     for (const s of this.sweepers) {
-      s.a = s.ph + s.w * t; s.mesh.rotation.y = -s.a;
+      s.a = s.ph + s.w * t; s.mesh.rotation.y = -s.a; s.cool = (s.cool || 0) - dt;
       const y0 = s.y + s.band[0], y1 = s.y + s.band[1];
       if (p.y < y1 && p.y + me.h > y0) {
         const ux = Math.cos(s.a), uz = Math.sin(s.a), rx = p.x - s.x, rz = p.z - s.z;
         const k = Math.max(-s.R, Math.min(s.R, rx * ux + rz * uz));
-        if (Math.hypot(rx - ux * k, rz - uz * k) < me.r + 0.15) hit = 'bar';
+        // hit: flung hard the way the bar is sweeping (and up), instead of eliminated
+        if (Math.hypot(rx - ux * k, rz - uz * k) < me.r + 0.15 && !(s.cool > 0)) {
+          const sg = Math.sign(k * s.w) || 1, tx = -uz * sg, tz = ux * sg, rl = Math.hypot(rx, rz) || 1;
+          me.vel.x = (tx * 0.85 + (rx / rl) * 0.35) * 24; me.vel.z = (tz * 0.85 + (rz / rl) * 0.35) * 24; me.vel.y = Math.max(me.vel.y, 9);
+          me.onGround = false; s.cool = 0.35; this.sound('slam');
+        }
       }
     }
     for (const l of this.lasers) {
@@ -173,4 +227,5 @@ export class ParkourLive {
   }
 
   sound(n) { if (this.hooks.sound) this.hooks.sound(n); }
+  splashAt(x, z, r) { if (this.splash) this.splash(x, z, r); }
 }

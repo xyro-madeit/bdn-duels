@@ -1332,6 +1332,8 @@ function startMatch(modeId, { defer = false } = {}) {
   loadMap(pkMode ? parkourLevel(Math.min(pk.save.cur, pk.save.unlocked)) : range ? 'crateyard' : settings.map === 'random' ? ids[Math.floor(Math.random() * ids.length)] : settings.map);
   for (const d of dummies) { d.model.visible = range && !pkMode; d.alive = range && !pkMode; d.hp = d.maxHp; d.bar.draw(1); }
   if (!pkMode) { pk.lvl = null; pk.live = null; pkPickups(null); pkHud(); }
+  // parkour is forgiving: catch a platform's edge with your feet up to 0.6 m under its top and you're lifted on
+  if (!lab) { me.ledgeSnap = pkMode; me.ledgeForgive = pkMode ? 0.6 : MOVE.ledgeForgive; }
   match = new Match(modeId, {
     map, player,
     makeBot: (team, colorIdx) => { const b = new Bot(scene, world, team, { colorIdx, ...(sdMode ? SD_BOT : {}) }); if (sdMode) b.maxHp = b.hp = SD_HP; bots.push(b); return b; },
