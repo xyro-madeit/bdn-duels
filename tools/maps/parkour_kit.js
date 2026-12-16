@@ -1,10 +1,10 @@
-// Builds every parkour piece (platforms, pads, moving parts, lava creatures) as three.js objects, using the game's own
+// Builds every parkour piece (platforms, pads, moving parts) as three.js objects, using the game's own
 // builders, for tools/maps/export_parkour.mjs to save as GLBs. Served by the dev server (it imports from src/).
 import * as THREE from 'three';
 import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js';
 import { blockGeometry, surfaceMaterial, surfaceOf } from '/src/world/build.js';
 import { parkourLevel } from '/src/world/maps/parkour.js';
-import { makeLavaCreature, makeSweeperBar, makeLaser, makeBoostChevrons } from '/src/world/parkourLive.js';
+import { makeSweeperBar, makeLaser, makeBoostChevrons } from '/src/world/parkourLive.js';
 
 export async function buildKit() {
   const map = parkourLevel(1); // (its palette: theme 1)
@@ -42,9 +42,6 @@ export async function buildKit() {
   }
   { const l = makeLaser(4, 2.8); l.position.y = 7.4; P.push(piece('laser_gate', pillar(4, 3, 6, 'run'), l, ...[-1, 1].map((sx) => block([sx * 2.18 - 0.18, 6, -0.22, sx * 2.18 + 0.18, 9, 0.22, 'roof'])))); }
   { const c = makeBoostChevrons(3); c.position.y = 6.04; P.push(piece('boost_pad', pillar(4, 8, 6, 'run'), pad(3, 3, 'boost'), c)); }
-  { const a = makeLavaCreature('leaper'); a.position.y = 0.7; P.push(piece('lava_leaper', a)); }
-  { const a = makeLavaCreature('spitter'); a.position.y = 1; P.push(piece('lava_spitter', a)); }
-  { const f = new THREE.Mesh(new THREE.IcosahedronGeometry(0.32, 1), new THREE.MeshBasicMaterial({ color: 0xffa020 })); f.position.y = 1; P.push(piece('fireball', f)); }
   // wait for the stud picture to load into the platforms' texture
   await new Promise((r) => setTimeout(r, 1500));
   return P;

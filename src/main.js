@@ -466,7 +466,7 @@ function pkStep(dt) {
 // Everything `attacker` can damage: enemy actors (+ dummies in the range)
 function targetsFor(attacker = player) {
   const out = [];
-  if (isRange()) { if (attacker === player) { for (const d of dummies) if (d.alive) out.push(d); if (pk.live && inParkour()) out.push(...pk.live.targets()); } }
+  if (isRange()) { if (attacker === player) for (const d of dummies) if (d.alive) out.push(d); }
   else for (const a of match.actors) if (a !== attacker && a.alive && (match.mode.ffa || a.team !== attacker.team)) out.push(a);
   return out;
 }
@@ -528,7 +528,6 @@ function dealDamage(dm, dmg, head, point, quiet, attacker = player, weapon = ws.
 }
 
 function onKilled(victim, killer, weapon, head) {
-  if (victim.isLava) { sfx.brickBreak(); return; } // a parkour lava creature: it sinks and comes back (parkourLive.js)
   if (victim.isDummy) { victim.finished = true; if (killer === player) playFinisher(settings.finisher, victim.pos.clone(), victim.model.rotation.y, 0xd8433a, victim.model, victim.lastHit); return; }
   // online: tell the opponent first, so they count the kill before the host's round-over arrives
   if (victim === player) nsend('dead', { by: killer && killer.isRemote ? 1 : 0, w: weapon && weapon.id, head: !!head });
@@ -1977,9 +1976,9 @@ const LOOP = {
     fcam.onEvents(me.events);
     for (const e of me.events) { if (e.type === 'land') sfx.land(e.v); if (e.type === 'slide') sfx.slide(); if (e.type === 'ledge') onLedgeSnap(e.v); }
     if (inParkour()) pkStep(dt);
-    if (pk.live && inParkour() && !pk.done) { // spinning bars, laser gates, lava creatures and their fireballs
+    if (pk.live && inParkour() && !pk.done) { // spinning bars and laser gates
       const got = pk.live.post(dt, me);
-      if (got) { hud.toast(got === 'burn' ? 'BURNED!' : got === 'laser' ? 'ZAPPED!' : 'KNOCKED OFF!'); sfx.hurt(); fcam.shake(0.01, 0.2); respawn(); }
+      if (got) { hud.toast(got === 'laser' ? 'ZAPPED!' : 'KNOCKED OFF!'); sfx.hurt(); fcam.shake(0.01, 0.2); respawn(); }
     }
     if (!floaty && me.events.some((e) => e.type === 'fell')) { if (isRange()) respawn(); else { player.hp = 0; player.alive = false; player.deaths++; onKilled(player, null, null, false); } }
     // scythe dash: damages everything it passes through, once each

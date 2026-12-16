@@ -49,7 +49,7 @@ const THEMES = [
 ];
 
 // the lists a corner swings round (everything placed in the world)
-const ROT_KEYS = ['blocks', 'decor', 'pads', 'teleports', 'checks', 'pickups', 'movers', 'crumbles', 'blinks', 'sweepers', 'lasers', 'winds', 'boosts', 'enemies'];
+const ROT_KEYS = ['blocks', 'decor', 'pads', 'teleports', 'checks', 'pickups', 'movers', 'crumbles', 'blinks', 'sweepers', 'lasers', 'winds', 'boosts'];
 const launchV = (h) => Math.sqrt((h - 0.073) * 54 + 2.56); // pad speed for an apex h m above the pad (move.js gravity)
 
 function rng(seed) { // mulberry32: the same level always comes out the same
@@ -66,9 +66,8 @@ class Course {
     this.x = 0; this.y = 6; this.z = 0; this.w = 0; this.d = 0; this.pi = 0; this.lane0 = 0;
     this.lane = 0; this.lanes = []; // x extent of each teleporter lane's platforms
     // moving parts (see parkourLive.js): platforms that slide, crumble or blink, spinning bars, laser gates, wind, boost
-    // pads and lava creatures
-    this.movers = []; this.crumbles = []; this.blinks = []; this.sweepers = []; this.lasers = []; this.winds = []; this.boosts = []; this.enemies = [];
-    this.gaps = [];               // every plain jump between two platforms (lava creatures leap across these)
+    // pads
+    this.movers = []; this.crumbles = []; this.blinks = []; this.sweepers = []; this.lasers = []; this.winds = []; this.boosts = [];
     this.turns = []; this.heading = 0; this.tpUsed = false;
   }
   use(key) { this.sec[key] = (this.sec[key] || 0) + 1; return this; } // this section needs one more of `key`
@@ -90,9 +89,8 @@ class Course {
   }
   // move the cursor on to the next platform's place without building it (moving parts build their own); returns its z
   adv(gap, w, d = w, dy = 0, dx = 0) {
-    const cz = this.z - gap - d / 2, px = this.x, py = this.y, pz = this.z, pw = this.w;
+    const cz = this.z - gap - d / 2;
     this.x += dx; this.y += dy;
-    if (gap >= 1.6 && gap <= 7 && Math.abs(dy) < 1.2) this.gaps.push({ x: (px + this.x) / 2, y: Math.max(py, this.y), z: pz - gap / 2, len: gap, w: Math.min(pw || w, w), tn: this.turns.length });
     this.z = cz - d / 2; this.w = w; this.d = d;
     return cz;
   }
@@ -258,20 +256,8 @@ class Course {
     this.blocks.push([this.x - 1.5, this.y + 0.005, this.z + 0.5, this.x + 1.5, this.y + 0.03, this.z + 3.5, 'boost']);
     return this.hop(gap, 6, 7);
   }
-  // a chain of small islands with lava creatures leaping across every gap
-  lavaRun(n = 4) {
-    const g0 = this.gaps.length;
-    this.hops(n, { gap: [2.4, 3.0], size: [2.8, 3.2] });
-    for (const g of this.gaps.slice(g0)) this.leaper(g);
-    return this;
-  }
-  leaper(g, side = this.r() < 0.5 ? -1 : 1) {
-    if (g.used) return this; g.used = true;
-    const span = 6 + this.r() * 1.5;
-    this.enemies.push({ kind: 'leaper', from: [g.x - side * span, g.z], to: [g.x + side * span, g.z], apex: g.y + 1.1 + this.r() * 0.5, period: 3.2 + this.r() * 1.2, air: 1.15, ph: this.r() * 4, tn: g.tn });
-    return this;
-  }
-  spitter(x, z, y, tn = this.turns.length) { this.enemies.push({ kind: 'spitter', x, z, y, period: 2.6 + this.r() * 0.8, ph: this.r() * 2, tn }); return this; }
+  // a chain of small islands
+  islandRun(n = 4) { return this.hops(n, { gap: [2.4, 3.0], size: [2.8, 3.2] }); }
 
   // ---- turns: the course is built straight, then everything after each corner is swung round it (last corner first)
   mark() { const m = {}; for (const k of ROT_KEYS) m[k] = this[k].length; return m; }
@@ -282,14 +268,12 @@ class Course {
       const V = (x, z) => (dir > 0 ? [z, -x] : [-z, x]);
       const box = (b) => { const [ax, az] = P(b[0], b[2]), [bx, bz] = P(b[3], b[5]); b[0] = Math.min(ax, bx); b[3] = Math.max(ax, bx); b[2] = Math.min(az, bz); b[5] = Math.max(az, bz); };
       const pt = (o) => { [o.x, o.z] = P(o.x, o.z); if (o.yaw != null) o.yaw += dir * Math.PI / 2; };
-      for (const k of ROT_KEYS) for (let i = k === 'enemies' ? 0 : mark[k]; i < this[k].length; i++) {
+      for (const k of ROT_KEYS) for (let i = mark[k]; i < this[k].length; i++) {
         const o = this[k][i];
-        if (k === 'enemies' && !(t < o.tn)) continue; // (creatures go by the corners passed before their spot)
         if (Array.isArray(o)) { box(o); continue; }
         if (o.box) box(o.box);
         if (o.x != null) pt(o);
         if (o.dir) { const [vx, vz] = V(o.dir[0], o.dir[2]); o.dir[0] = vx; o.dir[2] = vz; }
-        if (o.from) { o.from = P(...o.from); o.to = P(...o.to); }
         if (o.a) { const a = P(o.a[0], o.a[2]), b = P(o.b[0], o.b[2]); o.a = [a[0], o.a[1], a[1]]; o.b = [b[0], o.b[1], b[1]]; }
       }
       if (this.goal) pt(this.goal);
@@ -452,7 +436,7 @@ function genLevel(n) {
 }
 // ---- levels 161-300: the moving-parts era. Every block of 10 brings in one new obstacle and keeps the older ones in the
 // mix: moving platforms, crumbling platforms, spinning bars, blinking platforms, laser gates, wind, boost pads, then corners
-// everywhere. Lava creatures leap across the gaps (more of them as you go). Levels 200, 250 and 300 are hand-made.
+// everywhere. Levels 200, 250 and 300 are hand-made.
 const GEN2_FROM = LEVELS.length + GEN_COUNT + 1; // 161
 const GEN2_TO = 300;
 const FEATS = ['move', 'crumble', 'sweep', 'blink', 'laser', 'wind', 'boost', 'turn'];
@@ -516,29 +500,15 @@ function genLevel2(n) {
     }
     if (focus && focus !== 'turn') feat(focus); // always end on the block's new obstacle
   };
-  const tip = [focus ? FEAT_TIP[focus] : 'Everything at once.', type === 'tool' ? TIPS[tool] : type === 'pick' || type === 'gauntlet' ? TIPS.pick : 'Watch out for lava creatures.'].join(' ');
+  const tip = [focus ? FEAT_TIP[focus] : 'Everything at once.', type === 'tool' ? TIPS[tool] : type === 'pick' || type === 'gauntlet' ? TIPS.pick : 'Mind the lava.'].join(' ');
   return [name, kit, tip, build];
 }
 // hand-made milestones
 const SPECIAL = {
-  200: ['Molten Core', 'base', 'The lava fights back. Time every jump.', (c) => c.lavaRun(5).check().ferry(13, 0.9).sweeper('low', 2.2).check().crumbleRun(5, 2.4, 2.8).turn().lavaRun(4).check().elevator(6).blinkRun(5).check().sweeper('high', 2.4).lavaRun(4)],
+  200: ['Molten Core', 'base', 'Islands, ferries, spinning bars and crumbling floors. Time every jump.', (c) => c.islandRun(5).check().ferry(13, 0.9).sweeper('low', 2.2).check().crumbleRun(5, 2.4, 2.8).turn().islandRun(4).check().elevator(6).blinkRun(5).check().sweeper('high', 2.4).islandRun(4)],
   250: ['Storm Spire', 'mixA', 'Wind, lasers and corners. RPG, Daggers and Scythe: switch with 1-3.', (c) => c.wind(18, 3.4).rocketWall(4.6).check().turn().laserRun(4, 2.2).dblGap(7.6).check().turn().wind(20, 3.8).dashGap(9.4).check().sliders(4, 3.2, 1.6).rocketGap(9, 1).check().turn().laserRun(5, 2.0).dblLedge(2.4)],
-  300: ['The Final Ascent', 'base', 'Level 300. Everything you have learned, one last time.', (c) => c.boost(10).sweeper('low', 2.4).check().pickup('quill').grapple(16, 2).turn().crumbleRun(5, 2.5, 2.6).check().pickup('daggers').dblGap(7.8).blinkRun(5, 2.6).check().turn().laserRun(5, 2.0).elevator(6).check().pickup('scythe').dashGap(9.5).wind(20, 4).check().turn().sliders(4, 3.4, 1.7).sweeper('high', 2.6).sweeper('low', 2.6).check().pickup('rpg').rocketWall(4.8).lavaRun(5).boost(10)],
+  300: ['The Final Ascent', 'base', 'Level 300. Everything you have learned, one last time.', (c) => c.boost(10).sweeper('low', 2.4).check().pickup('quill').grapple(16, 2).turn().crumbleRun(5, 2.5, 2.6).check().pickup('daggers').dblGap(7.8).blinkRun(5, 2.6).check().turn().laserRun(5, 2.0).elevator(6).check().pickup('scythe').dashGap(9.5).wind(20, 4).check().turn().sliders(4, 3.4, 1.7).sweeper('high', 2.6).sweeper('low', 2.6).check().pickup('rpg').rocketWall(4.8).islandRun(5).boost(10)],
 };
-// lava creatures: from level 51 on, a few leap across the gaps (more as you go); from 101 on, spitters lob fireballs too.
-// They come from their own random stream, so the courses themselves are the same as before.
-function addCreatures(c, n) {
-  if (n < 51) return;
-  const r = rng(n * 131 + 17), free = c.gaps.filter((g) => !g.used && g.len >= 1.8 && g.len <= 6.5);
-  const leapers = Math.min(free.length, n < 101 ? 1 + Math.floor(r() * 2) : n < 161 ? 2 + Math.floor(r() * 2) : 2 + Math.floor(r() * 2 + (n - 160) / 50));
-  for (let k = 0; k < leapers; k++) { const g = free.splice(Math.floor(r() * free.length), 1)[0]; c.leaper(g, r() < 0.5 ? -1 : 1); }
-  const spit = n < 101 ? 0 : n < 161 ? (r() < 0.5 ? 1 : 0) : 1 + Math.floor(r() * (1 + (n - 160) / 70));
-  const tops = c.blocks.map((b, i) => [b, c.turns.filter((t) => t.mark.blocks <= i).length]).filter(([b]) => b[6] && b[6][0] === 'p' && b[1] === 0 && b[2] < -12 && b[3] - b[0] >= 2.5);
-  for (let k = 0; k < spit && tops.length; k++) {
-    const [b, tn] = tops.splice(Math.floor(r() * tops.length), 1)[0], side = r() < 0.5 ? -1 : 1;
-    c.spitter((side > 0 ? b[3] : b[0]) + side * 5.5, (b[2] + b[5]) / 2, b[4], tn);
-  }
-}
 const levelDef = (n) => (n <= LEVELS.length ? LEVELS[n - 1] : SPECIAL[n] || (n < GEN2_FROM ? genLevel(n) : genLevel2(n)));
 export const PARKOUR_COUNT = GEN2_TO;
 export const levelName = (n) => levelDef(n)[0];
@@ -552,7 +522,6 @@ export function parkourLevel(n) {
   const c = new Course(n * 7919, kit).start();
   build(c);
   c.finish();
-  addCreatures(c, n);
   c.applyTurns();
   // the room: walls, ceiling and a lava floor around the whole course
   let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9, top = 0;
@@ -560,7 +529,6 @@ export function parkourLevel(n) {
   c.blocks.forEach(grow);
   for (const m of c.movers) { const b = m.box, [dx, dy, dz] = m.dir.map((v) => v * m.amp); grow([b[0] - Math.abs(dx), b[1], b[2] - Math.abs(dz), b[3] + Math.abs(dx), b[4] + Math.abs(dy), b[5] + Math.abs(dz)]); }
   for (const k of ['crumbles', 'blinks']) for (const o of c[k]) grow(o.box);
-  for (const e of c.enemies) for (const [x, z] of e.from ? [e.from, e.to] : [[e.x, e.z]]) grow([x - 2, 0, z - 2, x + 2, 0, z + 2]);
   x0 -= 8; x1 += 8; z0 -= 8; z1 += 8;
   const H = top + 14, t = 1;
   const room = [
@@ -606,7 +574,6 @@ export function parkourLevel(n) {
       lasers: c.lasers.map((o) => ({ ...o, box: mv([...o.box, 'laser']) })),
       winds: c.winds.map((o) => ({ ...o, box: mv([...o.box, 'wind']) })),
       boosts: c.boosts.map(mp),
-      enemies: c.enemies.map((e) => (e.from ? { ...e, from: [e.from[0] - cx, e.from[1] - cz], to: [e.to[0] - cx, e.to[1] - cz] } : mp(e))),
     },
   };
   return (CACHE[n] = m);
