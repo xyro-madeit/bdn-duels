@@ -1290,6 +1290,8 @@ const botCtx = {
     return false;
   },
   enemies: (b) => match.enemiesOf(b),
+  // Sniper Deathmatch: bots mostly fight each other; a person only comes first when no bot is near as close
+  weigh: (b, e) => (isSD() && (e.isPlayer || (e.isRemote && !e.isBot)) ? 2 : 1),
   los: (a, b) => clearLine(a, b) && !proj.smokeBlocks(a, b),
   shoot: botShoot, throwFrag: botFrag, melee: (b, t, def) => botMelee(b, t, def), objective: (b) => botObjective(b),
   onDot: (b, n) => dealDamage(b, n, false, chest(b), true, player, WEAPONS.signal),

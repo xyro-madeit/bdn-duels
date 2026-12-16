@@ -143,7 +143,8 @@ export class Bot {
         const ang = Math.acos(Math.max(-1, Math.min(1, (vx * fx + vz * fz) / vl)));
         const inView = ang < (D.fov / 2) * D2R || d < 6 || // close by = they hear your footsteps
  (e === this.target && this.visible) || (this.alertT > 0 && e === this.alertBy && ang < 1.4);
-        if (inView && d < bd && ctx.los(eye, c)) { bd = d; best = e; }
+        const w = ctx.weigh ? d * ctx.weigh(this, e) : d; // (weigh: some targets count as further away, so others come first)
+        if (inView && w < bd && ctx.los(eye, c)) { bd = w; best = e; }
       }
       this.alertT -= 0.17;
       const wasVisible = this.visible;

@@ -17,10 +17,11 @@ export const SD_VARIANTS = {
 };
 export const FLAG = { r: 2.6, hp: 300 }; // capture circle radius (m), the holder's health
 
-// Longshot: 100 body / 300 head, a 0.5 s bolt between shots, no reloads. Knife: 50, 100 in the back, Fists' reach.
+// Longshot: 100 body / 300 head, a 0.5 s bolt between shots, no reloads, dead accurate (scoped or not). Knife: 50, 100 in the back, Fists' reach.
 // Swapping either way takes the same 0.5 s.
 const RULES = {
-  longshot: { dmg: 100, head: 3, rate: 0.5, mag: 99, reserve: 999, reload: 0.5, reloadEmpty: 0.5, infAmmo: true, equip: 0.5, falloff: [999, 1000, 1] },
+  longshot: { dmg: 100, head: 3, rate: 0.5, mag: 99, reserve: 999, reload: 0.5, reloadEmpty: 0.5, infAmmo: true, equip: 0.5, falloff: [999, 1000, 1],
+    spreadHip: 0, spreadAds: 0, spreadMove: 0, spreadAir: 0, bloomPer: 0 }, // no spread or bloom: every shot goes where the crosshair is
   knife: { dmg: 50, backstab: 100, range: 2.8, equip: 0.5 },
 };
 let saved = null;
