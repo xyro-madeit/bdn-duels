@@ -5,7 +5,14 @@ import { sfx } from '../audio/sfx.js';
 
 let scene = null, camera = null;
 const effects = [];
-export function initFinishers(s, c) { scene = s; camera = c; }
+// The finishers' lights stay in the scene all the time (intensity 0 when idle): adding or removing a light makes
+// three.js recompile every material in view, which was a visible hitch on every kill (worst in Sniper Deathmatch).
+let fxPoint = null, fxSpot = null;
+export function initFinishers(s, c) {
+  scene = s; camera = c;
+  fxPoint = new THREE.PointLight(0xaad4ff, 0, 45); scene.add(fxPoint);
+  fxSpot = new THREE.SpotLight(0xfff3c4, 0, 14, 0.35, 0.4); scene.add(fxSpot, fxSpot.target);
+}
 export function updateFinishers(dt) { for (let i = effects.length - 1; i >= 0; i--) if (!effects[i].update(dt)) effects.splice(i, 1); }
 
 const V3 = THREE.Vector3;
@@ -94,7 +101,7 @@ function fxLightning(pos,yaw,color,model){
  const cyl=new THREE.CylinderGeometry(1,1,1,6,1,true);
  const bolt=(a,b,r,depth=0)=>{let prev=a.clone();const N=12;for(let i=1;i<=N;i++){const k=i/N;const q=a.clone().lerp(b,k);if(i<N){q.x+=rand(-1.1,1.1);q.z+=rand(-1.1,1.1);}const d=q.clone().sub(prev),len=d.length();[[core,r],[halo,r*3.2]].forEach(([m,rr])=>{const s=new THREE.Mesh(cyl,m);s.position.copy(prev).addScaledVector(d,.5);s.quaternion.setFromUnitVectors(new V3(0,1,0),d.clone().normalize());s.scale.set(rr,len,rr);grp.add(s);});if(depth<1&&i>3&&i<N-1&&Math.random()<.3)bolt(q.clone(),q.clone().add(new V3(rand(-5,5),rand(-6,-2),rand(-5,5))),r*.5,depth+1);prev=q;}};
  bolt(new V3(pos.x+rand(-4,4),pos.y+48,pos.z+rand(-4,4)),new V3(pos.x,pos.y+.5,pos.z),.07);
- const L=new THREE.PointLight(0xaad4ff,9,45);L.position.set(pos.x,pos.y+4,pos.z);scene.add(L);
+ const L=fxPoint;L.intensity=9;L.position.set(pos.x,pos.y+4,pos.z);
  const scorch=new THREE.Mesh(new THREE.CircleGeometry(1.7,28),new THREE.MeshBasicMaterial({color:0x0a0806,transparent:true,opacity:.8,depthWrite:false}));scorch.rotation.x=-Math.PI/2;scorch.position.set(pos.x,pos.y+.04,pos.z);scene.add(scorch);
  let char=null;if(model){char=cloneModel(model,()=>new THREE.MeshStandardMaterial({color:0x121012,emissive:0x401500,emissiveIntensity:.8,transparent:true}));char.position.copy(model.position);char.rotation.copy(model.rotation);scene.add(char);model.visible=false;}
  fxPuff(new V3(pos.x,pos.y+.5,pos.z),0x9fd0ff);
@@ -102,7 +109,7 @@ function fxLightning(pos,yaw,color,model){
   if(t<.55){core.opacity=Math.random()>.3?1:.15;halo.opacity=core.opacity*.35;L.intensity=Math.random()*10;}else{core.opacity=Math.max(0,1-(t-.55)/.25);halo.opacity=core.opacity*.35;L.intensity=Math.max(0,9*(1-(t-.55)/.3));}
   if(char&&t>.7){char.position.y-=dt*.6;fadeGroup(char,1-(t-.7)/1.4);}
   if(t>2)scorch.material.opacity=.8*(1-(t-2)/2);
-  if(t>4){remove(grp);scene.remove(L);remove(scorch);if(char)remove(char);cyl.dispose();return false;}return true;});
+  if(t>4){remove(grp);L.intensity=0;remove(scorch);if(char)remove(char);cyl.dispose();return false;}return true;});
 }
 // 🎆 Confetti
 const confGeo=shared(new THREE.PlaneGeometry(.14,.07));
@@ -205,7 +212,7 @@ function fxSpotlight(pos, yaw, color, model) {
   cone.position.set(pos.x, pos.y + 4.5, pos.z); grp.add(cone);
   const pool = new THREE.Mesh(new THREE.CircleGeometry(1.6, 32), new THREE.MeshBasicMaterial({ color: 0xfff3c4, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
   pool.rotation.x = -Math.PI / 2; pool.position.set(pos.x, pos.y + 0.03, pos.z); grp.add(pool);
-  const L = new THREE.SpotLight(0xfff3c4, 0, 14, 0.35, 0.4); L.position.set(pos.x, pos.y + 9, pos.z); L.target.position.copy(pos); grp.add(L, L.target);
+  const L = fxSpot; L.intensity = 0; L.position.set(pos.x, pos.y + 9, pos.z); L.target.position.copy(pos); L.target.updateMatrixWorld();
   Snd.spotlight();
   let t = 0, bowed = false;
   addFx((dt) => {
@@ -218,7 +225,7 @@ function fxSpotlight(pos, yaw, color, model) {
       if (!bowed && t > 1.1) { bowed = true; Snd.pop(); }
     }
     if (t > 2.75 && body) body.visible = false;
-    if (t > 3.2) { remove(grp); return false; }
+    if (t > 3.2) { remove(grp); L.intensity = 0; return false; }
     return true;
   });
 }

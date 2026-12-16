@@ -550,7 +550,8 @@ function onKilled(victim, killer, weapon, head) {
   const roundOver = match && !match.mode.range && (() => { counted = match.onKill(victim, killer, weapon) !== false; return match.state === 'roundEnd'; })();
   if (isSD()) sdOnKill(victim, killer, weapon, counted);
   // finisher on the last kill of a round (or every kill in FFA)
-  if (roundOver || (match && match.mode.ffa)) {
+  // (Sniper Deathmatch: only your own kills get one, else dozens of bot-on-bot kills a minute pile up effects and lag)
+  if ((roundOver || (match && match.mode.ffa)) && !(isSD() && killer !== player)) {
     const kind = killer === player ? settings.finisher : killer && killer.finisher;
     if (victim.isBot || victim.isRemote) playFinisher(kind || 'shatter', victim.pos.clone(), victim.yaw, 0xd8433a, victim.model, victim.lastHit);
   }
