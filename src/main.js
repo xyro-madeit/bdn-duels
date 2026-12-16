@@ -1501,7 +1501,7 @@ function sdVoteOffline(token) {
   return new Promise((resolve) => {
     let over = false;
     const modes = Object.values(SD_VARIANTS).map((v) => ({ id: v.id, name: v.name, desc: v.desc, icon: SD_ICONS[v.id] }));
-    const voters = match.actors.map((a, i) => ({ id: a === player ? 'me' : 'b' + i, name: nameOf(a), color: TEAM_COLORS[i % 8], bot: !!a.isBot, me: a === player }));
+    const voters = [{ id: 'me', name: nameOf(player), color: TEAM_COLORS[0], bot: false, me: true }]; // (bots don't vote: only people do)
     const finish = async () => {
       if (over) return; over = true;
       const r = { mode: PartyVote.tally(partyVote.votes, 'mode', Object.keys(SD_VARIANTS)), map: PartyVote.tally(partyVote.votes, 'map', sdMapIds()) };
@@ -1511,7 +1511,6 @@ function sdVoteOffline(token) {
     };
     const check = () => { if (!over && partyVote.allIn()) setTimeout(finish, 500); };
     partyVote.show({ seconds: SD_VOTE_SECONDS, modes, voters, onVote: check, onTimeout: finish, onLeave: () => { over = true; resolve(null); leaveFlow(); } });
-    for (const v of voters) if (v.bot) setTimeout(() => { if (over) return; partyVote.setVote(v.id, 'mode', pickOne(Object.keys(SD_VARIANTS))); partyVote.setVote(v.id, 'map', pickOne(sdMapIds())); check(); }, 1500 + Math.random() * 6000);
   });
 }
 
@@ -1965,7 +1964,7 @@ function beginParty(go) {
   start.classList.add('hidden'); $('results').classList.add('hidden'); $('enter').classList.add('hidden');
   flowActive = true; document.body.classList.add('flow');
   const M = MODES[p.mode], myIdx = go.roster.findIndex((r) => r.id === myId);
-  const voters = go.roster.map((r, i) => ({ id: r.id, name: r.name, color: TEAM_COLORS[partyColor(go.roster, i, myIdx, M)], bot: !!r.bot, me: r.id === myId }));
+  const voters = go.roster.map((r, i) => ({ id: r.id, name: r.name, color: TEAM_COLORS[partyColor(go.roster, i, myIdx, M)], bot: !!r.bot, me: r.id === myId })).filter((v) => !v.bot); // (bots don't vote)
   const modes = M.sniper ? Object.values(SD_VARIANTS).map((v) => ({ id: v.id, name: v.name, desc: v.desc, icon: SD_ICONS[v.id] })) : null;
   const check = () => { if (n.host && !n.voteDone && partyVote.allIn()) setTimeout(() => partyResolve(n), 500); };
   n.checkVote = check;
@@ -1973,9 +1972,6 @@ function beginParty(go) {
     onVote: (kind, id) => { nsend('v', { voter: myId, kind, id }); check(); },
     onTimeout: () => { if (n.host) partyResolve(n); },
     onLeave: () => leaveFlow() });
-  if (n.host) for (const r of go.roster) if (r.bot) setTimeout(() => { if (net !== n || n.voteDone) return; const v = [];
-    if (modes) v.push(['mode', pickOne(Object.keys(SD_VARIANTS))]); v.push(['map', pickOne(sdMapIds())]);
-    for (const [kind, id] of v) { partyVote.setVote(r.id, kind, id); nsend('v', { voter: r.id, kind, id }); } check(); }, 1500 + Math.random() * 6000);
   // safety: a guest that never hears the result gives up after a while
   if (!n.host) n.voteGuard = setTimeout(() => { if (net === n && !n.started) partyHostGone(n); }, (SD_VOTE_SECONDS + 15) * 1000);
 }
