@@ -9,12 +9,13 @@ export const SNAP_HZ = 20;
 const INTERP = 0.11;
 
 export class RemotePlayer {
-  constructor(scene, meta) {
-    this.isRemote = true; this.team = 1; this.name = (meta.name || 'Opponent').slice(0, 16);
+  // o (parties): { team, colorIdx, outfit } (a bot run by the host shows here with its own outfit)
+  constructor(scene, meta, o = {}) {
+    this.isRemote = true; this.team = o.team ?? 1; this.name = (meta.name || 'Opponent').slice(0, 16);
     this.maxHp = 150; this.hp = 150; this.alive = true;
     this.kills = 0; this.deaths = 0; this.dmgDealt = 0;
     this.finisher = meta.finisher || 'shatter';
-    this.soldier = buildSoldier(TEAM_COLORS[1], 'enemy');
+    this.soldier = buildSoldier(TEAM_COLORS[o.colorIdx ?? 1], o.outfit || 'enemy');
     setSoldierLook(this.soldier, { hat: meta.hat });
     this.model = this.soldier.group; scene.add(this.model);
     this.mover = { pos: new THREE.Vector3(), crouched: false, hSpeed: 0, onGround: true, h: 1.8, vel: new THREE.Vector3() };

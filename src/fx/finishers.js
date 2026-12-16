@@ -32,7 +32,8 @@ const Snd = {
   pixel: () => sfx.pixel && sfx.pixel(), spotlight: () => sfx.spotlight && sfx.spotlight(), balloon: () => sfx.balloon && sfx.balloon(),
 };
 function fadeGroup(g,a){g.traverse(c=>{if(c.material){const ms=Array.isArray(c.material)?c.material:[c.material];ms.forEach(m=>{if(m.userData.shared)return;m.transparent=true;if(m.userData.baseOp===undefined)m.userData.baseOp=m.opacity;m.opacity=m.userData.baseOp*clamp(a,0,1);});}});}
-function cloneModel(model,matFn){const c=model.clone(true);const sprites=[];c.traverse(o=>{if(o.isMesh){o.geometry.userData.shared=true;o.material=matFn(o.material);}if(o.isSprite)sprites.push(o);});sprites.forEach(s=>s.parent.remove(s));return c;}
+// (the hit-flash / ice / flag-carrier overlays are left out: they're flat colour, and the ember finisher's emissive tint would break them)
+function cloneModel(model,matFn){const c=model.clone(true);const sprites=[];c.traverse(o=>{if(o.userData.hitov||o.userData.iceov||o.userData.isXray){sprites.push(o);return;}if(o.isMesh){o.geometry.userData.shared=true;o.material=matFn(o.material);}if(o.isSprite)sprites.push(o);});sprites.forEach(s=>s.parent&&s.parent.remove(s));return c;}
 function makeCoffin(){
  const out=[[-1.1,-.26],[-.55,-.45],[1.1,-.24],[1.1,.24],[-.55,.45],[-1.1,.26]];
  const shape=(sx=1,sy=1)=>{const s=new THREE.Shape();out.forEach(([x,y],i)=>i?s.lineTo(x*sx,y*sy):s.moveTo(x*sx,y*sy));s.closePath();return s;};
@@ -125,7 +126,7 @@ function fxShatter(pos,yaw,color,model,count=46,size=1){
 }
 // 🔥 Ember dissolve
 function fxEmber(pos,yaw,color,model){
- let c=null;if(model){c=cloneModel(model,m=>{const n=m.clone();n.transparent=true;n.emissive=new THREE.Color(0xff5a00);n.emissiveIntensity=0;return n;});c.position.copy(model.position);c.rotation.copy(model.rotation);scene.add(c);model.visible=false;}
+ let c=null;if(model){c=cloneModel(model,m=>{const n=m.isMeshStandardMaterial?m.clone():new THREE.MeshStandardMaterial({color:m.color,map:m.map||null});n.transparent=true;n.emissive=new THREE.Color(0xff5a00);n.emissiveIntensity=0;return n;});c.position.copy(model.position);c.rotation.copy(model.rotation);scene.add(c);model.visible=false;}
  Snd.noise();
  const N=170,geo=new THREE.BufferGeometry();const arr=new Float32Array(N*3),vel=[];for(let i=0;i<N;i++){arr[i*3]=pos.x+rand(-.35,.35);arr[i*3+1]=pos.y+rand(0,1.9);arr[i*3+2]=pos.z+rand(-.3,.3);vel.push(new V3(rand(-.4,.4),rand(1.2,3.2),rand(-.4,.4)));}
  geo.setAttribute('position',new THREE.BufferAttribute(arr,3));

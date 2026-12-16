@@ -196,6 +196,18 @@
 #roundBar .clock b { font: 900 italic 22px/1.1 var(--display); color: #fff; }
 #roundBar .clock small { font: 700 11px Inter, sans-serif; letter-spacing: 0.18em; color: #9aa6bf; }
 #roundBar .ffa { background: var(--navy); border-radius: 14px; }
+/* free-for-all / Sniper Deathmatch: you | clock | leader, then everyone in a row */
+#roundBar:has(.ffa2) { flex-direction: column; align-items: center; }
+#roundBar .ffa2 { display: flex; align-items: stretch; }
+#roundBar .ffa2 .bn { min-width: 150px; }
+#roundBar .ffa2 .bn.enemy { border-radius: 0 14px 14px 0; }
+#roundBar .ffa2 .clock b { font-size: 26px; }
+#roundBar:has(.ffa2) .pfrow { margin: 34px 0 0; gap: 12px; align-self: center; }
+#roundBar:has(.ffa2) .pfk { flex-direction: column; }
+#roundBar:has(.ffa2) .pfk .pf { width: 38px; height: 38px; }
+#roundBar:has(.ffa2) .pfk em { font-size: 13px; }
+#roundBar .pfk em small { font-size: 0.72em; opacity: 0.6; margin-right: 3px; font-weight: 800; }
+#roundBar .pfk.flag .av { box-shadow: 0 0 0 3px #ff3046, 0 0 12px #ff3046; }
 #ping { position: absolute; right: 24px; top: 16px; padding: 5px 14px 5px 26px; border-radius: 999px; background: rgba(13, 17, 31, 0.82); font: 700 12px Inter, sans-serif; color: #dfe5f1; }
 #ping:empty { display: none; }
 #ping::before { content: ""; position: absolute; left: 11px; top: 50%; width: 8px; height: 8px; margin-top: -4px; border-radius: 50%; background: #8bff56; }
@@ -333,3 +345,103 @@ body.pkUnarmed #ammoBox, body.pkUnarmed #slots, body.pkUnarmed #keyHints, body.p
 .pkgrid button.cur { border-color: #ff6a2b; box-shadow: 0 0 0 1px #ff6a2b, 0 0 18px rgba(255,100,40,.3); }
 .pkgrid button:disabled { opacity: .35; cursor: default; }
 .pkinfo { margin-top: 8px; text-align: center; font: 500 12px Inter, sans-serif; color: #9aa6bf; }
+
+/* ---- Sniper Deathmatch: headline under the scoreboard, final standings, flag carrier edge, hint line */
+#announce { position: absolute; left: 50%; top: 168px; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 2px; opacity: 0; pointer-events: none; transition: opacity 0.3s; text-align: center; white-space: nowrap; }
+#announce.on { opacity: 1; }
+#announce b { font: 900 italic 34px/1 var(--display); letter-spacing: 0.03em; color: #fff; text-transform: uppercase; padding: 6px 22px 7px; border-radius: 10px; background: linear-gradient(90deg, rgba(200, 20, 36, 0), rgba(200, 20, 36, 0.92) 18%, rgba(200, 20, 36, 0.92) 82%, rgba(200, 20, 36, 0)); text-shadow: 0 2px 6px rgba(0, 0, 0, 0.5); }
+#announce.gold b { background: linear-gradient(90deg, rgba(214, 150, 20, 0), rgba(214, 150, 20, 0.92) 18%, rgba(214, 150, 20, 0.92) 82%, rgba(214, 150, 20, 0)); }
+#announce.grey b { background: linear-gradient(90deg, rgba(40, 46, 66, 0), rgba(40, 46, 66, 0.92) 18%, rgba(40, 46, 66, 0.92) 82%, rgba(40, 46, 66, 0)); }
+#announce small { font: 700 13px Inter, sans-serif; letter-spacing: 0.08em; color: #fff; text-shadow: 0 1px 4px #000; }
+#announce.pop b { animation: annPop 0.45s cubic-bezier(.2, 1.6, .4, 1) both; }
+@keyframes annPop { 0% { transform: scale(0.6); opacity: 0; } 100% { transform: none; opacity: 1; } }
+#podium { position: absolute; left: 50%; top: 52%; transform: translate(-50%, -50%); display: none; flex-direction: column; gap: 8px; min-width: 420px; pointer-events: none; }
+#podium.on { display: flex; }
+#podium .pd-h { text-align: center; font: 900 italic 18px var(--display); letter-spacing: 0.24em; color: #ffd35a; text-shadow: 0 2px 8px #000; margin-bottom: 4px; }
+#podium .pd-r { display: flex; align-items: center; gap: 14px; padding: 8px 18px 8px 10px; border-radius: 12px; background: rgba(14, 18, 32, 0.9); border-left: 5px solid #59627a; color: #fff; animation: pdIn 0.4s cubic-bezier(.2, 1.3, .4, 1) both; }
+#podium .pd-r.p1 { border-left-color: #ffc94a; background: linear-gradient(90deg, rgba(120, 88, 18, 0.95), rgba(14, 18, 32, 0.92)); transform-origin: left; }
+#podium .pd-r.p2 { border-left-color: #cfd6e2; }
+#podium .pd-r.p3 { border-left-color: #d98a4a; }
+#podium .pd-r.me { box-shadow: 0 0 0 2px #36d6b0; }
+#podium .pd-n { width: 58px; font: 900 italic 30px/1 var(--display); }
+#podium .pd-n sup { font-size: 13px; margin-left: 1px; }
+#podium .p1 .pd-n { color: #ffd35a; font-size: 38px; }
+#podium .pd-av { width: 42px; height: 42px; border-radius: 50%; overflow: hidden; background: radial-gradient(circle at 50% 38%, #f3f5f8, #b9c0cc); flex: none; }
+#podium .pd-av img { width: 100%; height: 100%; display: block; }
+#podium .pd-r b { flex: 1; font: 800 italic 22px var(--display); letter-spacing: 0.04em; }
+#podium .pd-r em { font: 900 italic 24px var(--display); font-style: italic; }
+#podium .pd-r em small { font: 700 11px Inter, sans-serif; letter-spacing: 0.12em; color: #9aa6bf; }
+@keyframes pdIn { 0% { opacity: 0; transform: translateX(-30px); } 100% { opacity: 1; transform: none; } }
+#flagOv { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity 0.4s; box-shadow: inset 0 0 120px 18px rgba(255, 30, 40, 0.42); }
+#flagOv.on { opacity: 1; animation: flagEdge 1.6s ease-in-out infinite; }
+@keyframes flagEdge { 50% { box-shadow: inset 0 0 90px 10px rgba(255, 30, 40, 0.3); } }
+#sdHint { position: absolute; left: 50%; bottom: 150px; transform: translateX(-50%); padding: 6px 16px; border-radius: 999px; background: rgba(200, 20, 36, 0.88); color: #fff; font: 800 13px Inter, sans-serif; letter-spacing: 0.1em; text-transform: uppercase; display: none; pointer-events: none; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4); }
+#sdHint.on { display: block; }
+
+/* ---- party vote (Sniper Deathmatch mode + map, online 2v2 / 1v1v1 map): any number of voters */
+.pv-modes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; width: min(100%, 980px); }
+.pv-mode { position: relative; display: flex; flex-direction: column; gap: 6px; padding: 16px 18px 14px; border-radius: 14px; border: 2px solid rgba(255, 255, 255, 0.12); background: linear-gradient(180deg, rgba(34, 40, 62, 0.92), rgba(18, 22, 38, 0.94)); color: #fff; cursor: pointer; text-align: left; font: inherit; transition: transform 0.12s, border-color 0.12s, box-shadow 0.12s; overflow: hidden; }
+.pv-mode:hover { transform: translateY(-2px); border-color: rgba(255, 255, 255, 0.35); }
+.pv-mode b { font: 900 italic 24px/1 var(--display); text-transform: uppercase; letter-spacing: 0.03em; }
+.pv-mode small { font: 500 12.5px/1.35 Inter, sans-serif; color: #b6c0d6; }
+.pv-mode .pv-ic { position: absolute; right: 12px; top: 10px; opacity: 0.22; }
+.pv-mode.mine { border-color: #36d6b0; box-shadow: 0 0 0 1px #36d6b0; }
+.pv-mode.hot { border-color: #ff6a2b; box-shadow: 0 0 0 2px #ff6a2b, 0 0 30px rgba(255, 100, 40, 0.5); transform: scale(1.02); }
+#vote.rev .pv-mode { pointer-events: none; }
+#vote.rev .pv-mode:not(.hot) { opacity: 0.45; }
+.pv-count { position: absolute; right: 10px; bottom: 10px; font: 900 italic 18px var(--display); color: #fff; }
+.pv-mode .mv-dots { position: static; margin-top: 4px; min-height: 16px; }
+.pv-h { width: min(100%, 1120px); font: 800 italic 14px var(--display); letter-spacing: 0.2em; color: rgba(255, 255, 255, 0.6); text-transform: uppercase; margin-top: 4px; }
+.mv-card .pv-count { right: 10px; bottom: 8px; text-shadow: 0 1px 4px #000; }
+.mv-who.many { gap: 8px; max-width: 1000px; }
+.mv-who.many .mv-p { padding: 4px 10px; font-size: 12px; }
+@media (max-width: 760px) { .pv-modes { grid-template-columns: 1fr; } }
+#roundBar:has(.ffa2) .pfk .pf .lv, #roundBar:has(.ffa2) .pfk .pf .dv { display: none; }
+body.sdMode #abil, body.sdMode #keyHints { display: none !important; } /* Sniper Deathmatch: no abilities or utility */
+
+/* ---- Sniper Deathmatch mode card: the Longshot pokes out past the card's corner */
+.mcard.sd { position: relative; overflow: visible; padding-right: 64px; }
+.mcard.sd .mc-gun { position: absolute; right: -34px; top: -26px; width: 158px; height: auto; transform: rotate(-24deg); filter: drop-shadow(0 8px 10px rgba(0, 0, 0, 0.55)); pointer-events: none; transition: transform 0.18s; z-index: 2; }
+.mcard.sd:hover .mc-gun, .mcard.sd.on .mc-gun { transform: rotate(-30deg) translate(4px, -4px) scale(1.06); }
+.joinbtn { margin-top: -6px; padding: 8px 22px; }
+.joinbtn.hidden { display: none; }
+
+/* ---- party screen (Sniper Deathmatch, Online 2v2 / 1v1v1) */
+#party { z-index: 9; align-items: center; background: radial-gradient(100% 80% at 50% 0%, rgba(42, 56, 96, 0.5), rgba(7, 9, 18, 0.82)); backdrop-filter: blur(8px); }
+#party.hidden { display: none; }
+.pt-card { position: relative; display: flex; flex-direction: column; align-items: center; gap: 14px; width: min(760px, 94vw); padding: 26px 28px 20px; border-radius: 18px; background: linear-gradient(180deg, rgba(30, 36, 58, 0.96), rgba(14, 17, 30, 0.97)); border: 1px solid rgba(255, 255, 255, 0.08); box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5); color: #fff; }
+.pt-x { position: absolute; right: 14px; top: 14px; width: 36px; height: 36px; display: grid; place-items: center; border-radius: 10px; border: 0; background: rgba(255, 255, 255, 0.06); color: #fff; cursor: pointer; }
+.pt-mode { font: 900 italic 34px/1 var(--display); text-transform: uppercase; letter-spacing: 0.03em; }
+.pt-found { display: flex; align-items: baseline; gap: 10px; font: 800 italic 20px var(--display); color: #dfe6f3; min-height: 40px; }
+.pt-found b { font: 900 italic 40px/1 var(--display); color: #36d6b0; }
+.pt-found small { font: 700 13px Inter, sans-serif; color: #9aa6bf; letter-spacing: 0.08em; }
+.pt-found .lc { color: #ff8a3a; }
+.pt-slots { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; width: 100%; }
+.pt-slots.teams { grid-template-columns: repeat(2, 1fr); }
+.pt-slot { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: 12px; border: 2px dashed rgba(255, 255, 255, 0.14); color: #6f7a93; min-height: 50px; }
+.pt-slot b { font: 800 italic 16px var(--display); letter-spacing: 0.03em; }
+.pt-slot small { font: 600 11px Inter, sans-serif; letter-spacing: 0.04em; }
+.pt-slot.on { border-style: solid; border-color: rgba(54, 214, 176, 0.5); background: rgba(54, 214, 176, 0.08); color: #fff; animation: ptIn 0.3s cubic-bezier(.2, 1.4, .4, 1) both; }
+.pt-slot.on small { color: #9fe8d6; }
+.pt-slot.me { border-color: #36d6b0; }
+.pt-slots.teams .pt-slot[data-t="1"] { border-color: rgba(216, 67, 58, 0.45); }
+.pt-slots.teams .pt-slot.on[data-t="1"] { background: rgba(216, 67, 58, 0.1); }
+.pt-slots.teams .pt-slot[data-t="2"] { border-color: rgba(224, 163, 58, 0.45); }
+@keyframes ptIn { 0% { transform: scale(0.8); opacity: 0; } 100% { transform: none; opacity: 1; } }
+.pt-code { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; justify-content: center; font: 700 13px Inter, sans-serif; color: #9aa6bf; min-height: 10px; }
+.pt-code b { font: 900 italic 30px/1 var(--display); letter-spacing: 0.16em; color: #fff; user-select: all; -webkit-user-select: all; }
+.pt-code .ghostbtn { padding: 6px 12px; font-size: 13px; display: flex; align-items: center; gap: 6px; }
+.pt-priv { display: flex; align-items: center; gap: 6px; color: #dfe6f3; cursor: pointer; }
+.pt-priv input { width: 18px; height: 18px; accent-color: #ff6a2b; }
+.pt-pub { color: #dfe6f3; }
+.pt-go { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.pt-go .playbtn { margin: 0; align-items: center; padding: 12px 40px; }
+.pt-go small { font: 500 12px Inter, sans-serif; color: #9aa6bf; }
+.pt-wait { display: flex; align-items: center; gap: 8px; font: 700 14px Inter, sans-serif; color: #dfe6f3; }
+.pt-join { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: center; padding-top: 12px; border-top: 1px solid rgba(255, 255, 255, 0.07); width: 100%; font: 600 13px Inter, sans-serif; color: #9aa6bf; }
+.pt-join input { width: 180px; font: 800 16px Inter, sans-serif; letter-spacing: 0.14em; text-transform: uppercase; padding: 9px 12px; border-radius: 10px; border: 1px solid rgba(255, 255, 255, 0.18); background: rgba(255, 255, 255, 0.05); color: #fff; outline: none; user-select: text; -webkit-user-select: text; }
+.pt-join input:focus { border-color: #ff6a2b; }
+.pt-join .ghostbtn { padding: 9px 14px; font-size: 13px; }
+.pt-err { min-height: 16px; font: 700 13px Inter, sans-serif; color: #ff7a6a; }
+.pt-note { font: 500 11px Inter, sans-serif; color: #6f7a93; }
+@media (max-width: 640px) { .pt-slots { grid-template-columns: repeat(2, 1fr); } }

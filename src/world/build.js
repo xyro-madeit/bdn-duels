@@ -40,6 +40,8 @@ export function buildMap(scene, world, map) {
   }
   // round things: pillars, cones, tree crowns, palm fronds (see util.js shape helpers)
   if (map.shapes && map.shapes.length) group.add(...buildShapes(map, world));
+  // dressing over the greybox (maps/detail.js): drawn only, merged per surface kind
+  if (map.details && map.details.length) group.add(...buildDetails(map));
   // lava or water: a flat sheet that eliminates whoever drops into it
   world.hazardY = null;
   if (map.liquid) {
@@ -97,7 +99,7 @@ export function blockGeometry(map, [x0, y0, z0, x1, y1, z1, key], at = null) {
   const jitter = 0.94 + (Math.abs(Math.sin(x0 * 12.9 + z0 * 78.2 + y0 * 3.7)) * 0.12);
   const toon = toonOf(surf);
   const grid = surf === 'grid' || surf === 'gridwall';
-  const tile = toon ? toon.tile : surf === 'container' ? 2.6 : grid ? map.gridTile || GRID_TILE : surf.startsWith('img:') ? map.texTile || 2 : 2;
+  const tile = toon ? toon.tile : surf === 'container' ? 2.6 : surf === 'sandstone' ? 4 : grid ? map.gridTile || GRID_TILE : surf.startsWith('img:') ? map.texTile || 2 : 2;
   // grid tiles: every face is split into whole tiles, edge to edge (no cut-off tiles at the edges)
   const fit = (v, lo, hi) => ((v - lo) / (hi - lo)) * Math.max(1, Math.round((hi - lo) / tile));
   for (let i = 0; i < pos.count; i++) {
@@ -211,6 +213,33 @@ function buildShapes(map, world) {
     const mat = k === 'glow' ? new THREE.MeshBasicMaterial({ vertexColors: true }) : new THREE.MeshStandardMaterial({ vertexColors: true, roughness: k === 'gloss' ? 0.32 : 0.8, flatShading: true });
     const mesh = new THREE.Mesh(mergeGeometries(groups[k]), mat);
     mesh.castShadow = k !== 'glow'; mesh.receiveShadow = k !== 'glow';
+    out.push(mesh);
+  }
+  return out;
+}
+
+function buildDetails(map) {
+  const byKind = {}, col = new THREE.Color();
+  for (const { g, kind, color } of map.details) {
+    const pos = g.attributes.position, nor = g.attributes.normal;
+    const uv = new Float32Array(pos.count * 2), colors = new Float32Array(pos.count * 3);
+    col.set(map.palette[color] || color || '#888888');
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i), nx = Math.abs(nor.getX(i)), ny = Math.abs(nor.getY(i)), nz = Math.abs(nor.getZ(i));
+      // box projection in world space, like the blocks (so a brace's grain runs along it)
+      if (ny >= nx && ny >= nz) { uv[i * 2] = x / 2; uv[i * 2 + 1] = z / 2; } else if (nx >= nz) { uv[i * 2] = z / 2; uv[i * 2 + 1] = y / 2; } else { uv[i * 2] = x / 2; uv[i * 2 + 1] = y / 2; }
+      const k = 0.95 + Math.abs(Math.sin(x * 3.1 + z * 1.7)) * 0.08;
+      colors[i * 3] = col.r * k; colors[i * 3 + 1] = col.g * k; colors[i * 3 + 2] = col.b * k;
+    }
+    const out = new THREE.BufferGeometry();
+    out.setAttribute('position', pos); out.setAttribute('normal', nor);
+    out.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); out.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    (byKind[kind] || (byKind[kind] = [])).push(out);
+  }
+  const out = [];
+  for (const kind in byKind) {
+    const mesh = new THREE.Mesh(mergeGeometries(byKind[kind]), surfaceMaterial(kind));
+    mesh.castShadow = kind !== 'glow'; mesh.receiveShadow = kind !== 'glow'; mesh.userData.surface = kind;
     out.push(mesh);
   }
   return out;
@@ -361,6 +390,17 @@ export function surfaceMaterial(kind) {
   } else if (kind === 'stone') { // dark basalt with faint facets
     rough = 0.7;
     map = canvasTex(256, (g, s) => { g.fillStyle = '#ffffff'; g.fillRect(0, 0, s, s); for (let i = 0; i < 30; i++) { g.fillStyle = `rgba(0,0,0,${Math.random() * 0.12})`; g.beginPath(); g.moveTo(Math.random() * s, Math.random() * s); for (let k = 0; k < 4; k++) g.lineTo(Math.random() * s, Math.random() * s); g.fill(); } noise(g, s, 3000, 0.1); });
+  } else if (kind === 'sandstone') { // layered rock: wavy strata bands, pits and a few cracks (tiles every 4 m)
+    rough = 0.92;
+    map = canvasTex(512, (g, s) => {
+      g.fillStyle = '#ffffff'; g.fillRect(0, 0, s, s);
+      for (let y = 0; y < s;) { const h = 10 + Math.random() * 34, v = Math.random();
+        g.fillStyle = v < 0.5 ? `rgba(120,80,40,${0.04 + v * 0.12})` : `rgba(255,240,220,${(v - 0.5) * 0.3})`;
+        g.beginPath(); g.moveTo(0, y); for (let x = 0; x <= s; x += 32) g.lineTo(x, y + Math.sin(x * 0.02 + y) * 3); for (let x = s; x >= 0; x -= 32) g.lineTo(x, y + h + Math.sin(x * 0.02 + y + 1) * 3); g.fill();
+        g.fillStyle = 'rgba(60,35,15,0.10)'; g.fillRect(0, y + h - 1.5, s, 1.5); y += h; }
+      for (let i = 0; i < 14; i++) { g.strokeStyle = `rgba(50,30,15,${0.12 + Math.random() * 0.12})`; g.lineWidth = 1 + Math.random(); g.beginPath(); let x = Math.random() * s, y = Math.random() * s; g.moveTo(x, y); for (let k = 0; k < 5; k++) { x += (Math.random() - 0.5) * 40; y += Math.random() * 30; g.lineTo(x, y); } g.stroke(); }
+      noise(g, s, 7000, 0.1); noise(g, s, 2500, 0.08, true); stains(g, s, 10);
+    });
   } else if (kind === 'brick') {
     rough = 0.9;
     map = canvasTex(256, (g, s) => { g.fillStyle = '#e8e8e8'; g.fillRect(0, 0, s, s); for (let y = 0, r = 0; y < s; y += 32, r++) for (let x = (r % 2) * -32; x < s; x += 64) { g.fillStyle = `rgba(255,255,255,${0.2 + Math.random() * 0.2})`; g.fillRect(x + 3, y + 3, 58, 26); } noise(g, s, 2000, 0.08); });

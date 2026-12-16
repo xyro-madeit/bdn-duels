@@ -14,12 +14,12 @@ import { hitFlash, tickHitFx, applyHitShake, restoreHitShake, iceTint } from './
 import { addChill, addFreeze, tickStatus, slowOf, isFrozen, iceLevel } from './game/status.js';
 import { Bricks } from './game/bricks.js';
 import { Dummy } from './game/targets.js';
-import { Bot } from './bots/bot.js';
+import { Bot, NAMES as BOT_NAMES } from './bots/bot.js';
 import { NavGraph } from './bots/nav.js';
 import { Match, MODES, breakFor } from './modes/match.js';
 import { icon } from './ui/icons.js';
 import { Killcam } from './game/killcam.js';
-import { buildSoldier, poseSoldier, setSoldierLook, setSoldierGun, soldierShot, TEAM_COLORS } from './game/soldier.js';
+import { buildSoldier, poseSoldier, setSoldierLook, setSoldierGun, soldierShot, TEAM_COLORS, nextBotOutfit } from './game/soldier.js';
 import { initFinishers, updateFinishers, playFinisher, FINISHERS } from './fx/finishers.js';
 import { Hud } from './ui/hud.js';
 import { Chat } from './ui/chat.js';
@@ -37,7 +37,9 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { renderThumbs } from './ui/thumbs.js';
 import { HoverPreview } from './ui/hoverpreview.js';
 import { Turntable } from './ui/turntable.js';
-import { LoadingScreen, PickScreen, MapVote } from './ui/flow.js';
+import { LoadingScreen, PickScreen, MapVote, PartyVote } from './ui/flow.js';
+import { sniperRules, SD_LOADOUT, SD_HP, SD_HITBOX_GROW, SD_VARIANTS, FLAG } from './modes/sniper.js';
+import { FlagSite, setXray } from './modes/ctf.js';
 import { finImg } from './ui/finIcons.js';
 import { tickCosmetics } from './progression/cosmetics.js';
 import { prepareGlass, releaseGlass } from './fx/glass.js';
@@ -49,7 +51,8 @@ import { WRAPS, COLORS, HATS, rewardInfo } from './progression/cosmetics.js';
 import { SKINS, SKIN_WEAPON, skinOf, weaponName } from './progression/skins.js';
 import { findMatch, newCode } from './net/lobby.js';
 import { RemotePlayer, SNAP_HZ } from './net/remote.js';
-import { backend } from './net/net.js';
+import { backend, myId } from './net/net.js';
+import { Party } from './net/party.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -265,10 +268,12 @@ let flowActive = false, flowToken = 0;   // true while the loading screen / load
 const loading = new LoadingScreen($('loading'));
 $('play').onclick = () => {
   if (settings.mode === 'online') { startSearch('quick'); return; }
+  if (MODES[settings.mode].party) { sfx.ui(); openParty(settings.mode); return; } // Sniper Deathmatch, Online 2v2 / 1v1v1
   if (MODES[settings.mode].range) { startMatch(settings.mode); input.lock(); return; }
   offlineFlow(settings.mode);
 };
 $('resume').onclick = () => input.lock();
+$('joinBtn').onclick = () => { sfx.ui(); if (MODES[settings.mode].party) openParty(settings.mode, { joinOnly: true }); };
 // Esc during a real match never opens the lobby (so nobody can start a second match on top of it):
 // between rounds it opens the loadout picker, mid-round a pause menu with only Resume or Leave match.
 // The Practice Range keeps the full lobby.
@@ -334,6 +339,7 @@ vm.aimAnim = hud.aimAnim = settings.aimAnim !== false; // aiming animations off:
 // Top-bar portraits: everyone's own avatar headshot, level and device (mouse + keyboard or controller)
 hud.setProfiles((a) => {
   if (a.isPlayer) return { img: portrait({ teamColor: TEAM_COLORS[0], outfit: 'you', hat: settings.hat, color: (COLORS[settings.color] || {}).hex }), lvl: progress.level, dev: input.device };
+  if (a.look) return { img: portrait(a.look), lvl: a.lvl, dev: a.dev }; // bots, and people in a party
   if (a.isRemote) { const o = (net && net.opp) || {}; return { img: portrait({ teamColor: TEAM_COLORS[1], outfit: 'enemy', hat: o.hat }), lvl: o.lvl || 1, dev: (net && net.oppDev) || o.dev || 'kbm' }; }
   if (a.look) return { img: portrait(a.look), lvl: a.lvl, dev: a.dev };
   return {};
@@ -370,6 +376,9 @@ const killcam = new Killcam();
 let spectate = null;       // ally actor we're watching after death
 let matchTime = 0;
 const isRange = () => !match || match.mode.range;
+const isSD = () => !!(match && match.mode.sniper); // Sniper Deathmatch
+// Capture the Flag: the flag's spot and who carries it (offline / the party host decides; see sdStep)
+const ctf = { site: null, home: null, holder: null };
 const inParkour = () => !!(match && match.mode.parkour && pk.lvl && map === pk.lvl);
 // parkour level with nothing handed to you: no weapon in hand, no shooting, swinging or abilities
 const pkUnarmed = () => inParkour() && !!pk.kit && !!PK_KITS[pk.kit].unarmed;
@@ -477,10 +486,11 @@ function hitscan(o, d, range, attacker = player) {
   const oa = [o.x, o.y, o.z], da = [d.x, d.y, d.z];
   const w = world.raycast(oa, da, range);
   let best = w ? { t: w.t, kind: 'world', normal: w.normal, box: w.box } : null;
+  const g = isSD() ? SD_HITBOX_GROW : 0; // Sniper Deathmatch: every hitbox a little bigger
   for (const dm of targetsFor(attacker)) {
     if (!dm.alive) continue;
     for (const hb of dm.hitboxes()) {
-      const t = rayAABB(oa, da, hb.min, hb.max, best ? best.t : range);
+      const t = g ? rayAABB(oa, da, [hb.min[0] - g, hb.min[1] - g, hb.min[2] - g], [hb.max[0] + g, hb.max[1] + g, hb.max[2] + g], best ? best.t : range) : rayAABB(oa, da, hb.min, hb.max, best ? best.t : range);
       if (t !== null && (!best || t < best.t)) best = { t, kind: 'dummy', dummy: dm, part: hb.part };
     }
   }
@@ -508,7 +518,8 @@ function dealDamage(dm, dmg, head, point, quiet, attacker = player, weapon = ws.
   }
   // Frozen solid: the ice soaks half of every hit. Online the shooter's side already halved it, so don't halve it again here.
   if (isFrozen(dm) && !(dm === player && attacker && attacker.isRemote)) dmg *= 0.5;
-  if (dm.isRemote && attacker === player) { if (weapon && weapon.light) { lightHit.dmg += dmg; lightHit.w = weapon.id; } else nsend('hit', { dmg, head, w: weapon && weapon.id }); }
+  if (dm.isRemote && net && net.party) { if (attacker === player || (attacker && attacker.isBot && !attacker.isRemote && net.host)) nsend('hit', { to: dm.netId, by: attacker.netId, dmg: +dmg.toFixed(2), head: !!head, w: weapon && weapon.id }); }
+  else if (dm.isRemote && attacker === player) { if (weapon && weapon.light) { lightHit.dmg += dmg; lightHit.w = weapon.id; } else nsend('hit', { dmg, head, w: weapon && weapon.id }); }
   if (point && point.isVector3) dm.lastHit = point.clone(); // (finishers can start from where the killing hit landed)
   const killed = dm.damage(dmg, weapon);
   if (dm === player && dmg > 0) ws.cancelChannel();
@@ -530,9 +541,14 @@ function dealDamage(dm, dmg, head, point, quiet, attacker = player, weapon = ws.
 function onKilled(victim, killer, weapon, head) {
   if (victim.isDummy) { victim.finished = true; if (killer === player) playFinisher(settings.finisher, victim.pos.clone(), victim.model.rotation.y, 0xd8433a, victim.model, victim.lastHit); return; }
   // online: tell the opponent first, so they count the kill before the host's round-over arrives
-  if (victim === player) nsend('dead', { by: killer && killer.isRemote ? 1 : 0, w: weapon && weapon.id, head: !!head });
+  if (net && net.party) { // party: you announce your own death; the host announces its bots'
+    if (victim === player) nsend('dead', { id: myId, by: killer ? killer.netId || null : null, w: weapon && weapon.id, head: !!head });
+    else if (net.host && victim.isBot && !victim.isRemote) nsend('dead', { id: victim.netId, by: killer ? killer.netId || null : null, w: weapon && weapon.id, head: !!head });
+  } else if (victim === player) nsend('dead', { by: killer && killer.isRemote ? 1 : 0, w: weapon && weapon.id, head: !!head });
   hud.feed(killer, victim, weapon, head);
-  const roundOver = match && !match.mode.range && (() => { match.onKill(victim, killer); return match.state === 'roundEnd'; })();
+  let counted = true;
+  const roundOver = match && !match.mode.range && (() => { counted = match.onKill(victim, killer, weapon) !== false; return match.state === 'roundEnd'; })();
+  if (isSD()) sdOnKill(victim, killer, weapon, counted);
   // finisher on the last kill of a round (or every kill in FFA)
   if (roundOver || (match && match.mode.ffa)) {
     const kind = killer === player ? settings.finisher : killer && killer.finisher;
@@ -956,7 +972,7 @@ const ws = new WeaponSystem(loadout, {
   onFireFx(def) { vm.shot(); sfx.fire(def); },
   onAbilityDenied() { sfx.dry(); },
   onAbility({ def, a }) { useAbility(def, a); },
-  canAbility(def, a) { return !inParkour() || pkUseCharge(a.key); },
+  canAbility(def, a) { if (isSD()) return false; /* Sniper Deathmatch: just the sniper and the knife */ return !inParkour() || pkUseCharge(a.key); },
   onAbilityHit({ def, a }) { abilityHit(def, a); },
   onProjectile({ def, dir }) {
     eyePos(_o);
@@ -1063,7 +1079,8 @@ function statsOf(w) {
 }
 const lockTag = (id) => (progress.has(id) ? '' : `<span class="lock">${icon('lock', { size: 12, stroke: 2.5 })} LV ${progress.levelFor(id)}</span>`);
 function renderModes() {
-  $('lmodes').innerHTML = Object.values(MODES).map((m) => `<button class="mcard ${settings.mode === m.id ? 'on' : ''}" data-m="${m.id}"><b>${m.name}</b><small>${m.desc}</small>${m.online ? '<span class="tag">ONLINE</span>' : m.parkour ? '<span class="tag">NEW</span>' : m.range ? '<span class="tag">FREE PLAY</span>' : m.teams && m.teams.length === 3 ? '<span class="tag">NEW</span>' : ''}</button>`).join('');
+  // (Sniper Deathmatch's card has a Longshot poking out of its corner)
+  $('lmodes').innerHTML = Object.values(MODES).map((m) => `<button class="mcard ${settings.mode === m.id ? 'on' : ''}${m.sniper ? ' sd' : ''}" data-m="${m.id}">${m.sniper ? `<img class="mc-gun" src="${THUMBS.longshot}" alt="" draggable="false">` : ''}<b>${m.name}</b><small>${m.desc}</small>${m.party ? '<span class="tag">ONLINE · NEW</span>' : m.online ? '<span class="tag">ONLINE</span>' : m.parkour ? '<span class="tag">NEW</span>' : m.range ? '<span class="tag">FREE PLAY</span>' : ''}</button>`).join('');
   $('ldiff').innerHTML = ['easy', 'normal', 'hard'].map((d) => `<button class="${settings.diff === d ? 'on' : ''}" data-d="${d}">${d}</button>`).join('');
   $('lmodes').querySelectorAll('button').forEach((b) => b.onclick = () => { settings.mode = b.dataset.m; applySettings(); sfx.ui(); renderModes(); });
   $('ldiff').querySelectorAll('button').forEach((b) => b.onclick = () => { settings.diff = b.dataset.d; applySettings(); sfx.ui(); renderModes(); });
@@ -1071,8 +1088,10 @@ function renderModes() {
   const labPlay = lab && rng; // in the lab, Practice Range means "enter the lab"; any other pick plays normally
   $('play').querySelector('span').textContent = labPlay ? 'Enter Ledge Lab' : 'Play';
   $('ldiffBox').style.visibility = rng || onl ? 'hidden' : 'visible';
-  // 1v1s don't pick a map here: both players vote on it once they're in. Bigger bot modes use the slider.
-  $('mapBlock').classList.toggle('off', !!rng || !!onl || settings.mode === 'duel');
+  // 1v1s and parties don't pick a map here: everyone votes on it once they're in. Bigger bot modes use the slider.
+  const pty = !!MODES[settings.mode].party;
+  $('mapBlock').classList.toggle('off', !!rng || !!onl || pty || settings.mode === 'duel');
+  $('joinBtn').classList.toggle('hidden', !pty); // parties: Play (find or make one) or Join (with a code)
   $('pkBlock').classList.toggle('off', !MODES[settings.mode].parkour);
   if (MODES[settings.mode].parkour) renderPk();
   layoutMaps();
@@ -1250,6 +1269,7 @@ function botShoot(bot, dirs) {
   });
   bot.shots = (bot.shots || 0) + 1; if (agg.has(player)) bot.hits = (bot.hits || 0) + 1; // stats for tuning
   for (const [t, a] of agg) dealDamage(t, a.dmg, a.head, a.point, true, bot, def);
+  if (net && net.party && net.host) nsend('shot', { w: def.id, o: v3(o), d: dirs.slice(0, 3).map(v3), by: bot.netId });
   for (const b of bots) if (b !== bot && (match.mode.ffa || b.team !== bot.team)) b.hear(bot.pos, matchTime, settings.diff);
   const dist = bot.pos.distanceTo(me.pos);
   sfx.enemyFire(def, Math.max(0, 1 - dist / 55) * 0.8, dist);
@@ -1271,7 +1291,7 @@ const botCtx = {
   },
   enemies: (b) => match.enemiesOf(b),
   los: (a, b) => clearLine(a, b) && !proj.smokeBlocks(a, b),
-  shoot: botShoot, throwFrag: botFrag,
+  shoot: botShoot, throwFrag: botFrag, melee: (b, t, def) => botMelee(b, t, def), objective: (b) => botObjective(b),
   onDot: (b, n) => dealDamage(b, n, false, chest(b), true, player, WEAPONS.signal),
   onFell: (b) => { botCtx.falls = (botCtx.falls || 0) + 1; (botCtx.fallLog = botCtx.fallLog || []).push({ at: b.lastGround && b.lastGround.toArray().map((n) => +n.toFixed(1)), vis: b.visible, path: !!(b.path && b.path.length), dashOrKnock: b.mover.dashT > 0 }); onKilled(b, null, null, false); },
 };
@@ -1279,9 +1299,9 @@ const botCtx = {
 function respawnActor(a, sp) {
   if (a === player) {
     me.spawn(sp.x, (sp.y || 0) + 0.01, sp.z); input.yaw = sp.yaw; input.pitch = 0;
-    player.hp = player.maxHp; player.alive = true; player.burnT = 0;
-    ws.setLoadout(loadout); vm.hidden = false; killcam.stop(); spectate = null; hud.killcam(null);
-  } else a.spawn(sp.x, sp.z, sp.yaw, sp.y || 0);
+    player.maxHp = isSD() ? SD_HP : 150; player.hp = player.maxHp; player.alive = true; player.burnT = 0;
+    ws.setLoadout(isSD() ? SD_LOADOUT : loadout); vm.hidden = false; killcam.stop(); spectate = null; hud.killcam(null);
+  } else { if (isSD()) a.maxHp = SD_HP; a.spawn(sp.x, sp.z, sp.yaw, sp.y || 0); }
 }
 
 function clearMatch() {
@@ -1290,12 +1310,16 @@ function clearMatch() {
   for (const b of bots) scene.remove(b.model);
   hud.intermission(null); $('pause').classList.add('hidden'); if (breakPick) closeBreakPick();
   bots = []; match = null; spectate = null; killcam.stop(); killcam.frames.length = 0; hud.killcam(null); hud.round(null);
+  sdCleanup();
   for (const s of [...shields]) { s.t = 0; } updateShields(0);
   bricks.clear();
 }
 
 function startMatch(modeId, { defer = false } = {}) {
   clearMatch();
+  const sdMode = !!MODES[modeId].sniper;
+  sniperRules(sdMode); // Sniper Deathmatch weapon numbers (Longshot 100 / 300, 0.5 s; Knife 50 / 100)
+  player.maxHp = sdMode ? SD_HP : 150;
   matchXP = { kills: 0, heads: 0, rounds: 0 };
   player.kills = 0; player.deaths = 0; player.dmgDealt = 0;
   botCtx.diff = settings.diff;
@@ -1309,7 +1333,7 @@ function startMatch(modeId, { defer = false } = {}) {
   if (!pkMode) { pk.lvl = null; pk.live = null; pkPickups(null); pkHud(); }
   match = new Match(modeId, {
     map, player,
-    makeBot: (team, colorIdx) => { const b = new Bot(scene, world, team, { colorIdx }); bots.push(b); return b; },
+    makeBot: (team, colorIdx) => { const b = new Bot(scene, world, team, { colorIdx, ...(sdMode ? SD_BOT : {}) }); if (sdMode) b.maxHp = b.hp = SD_HP; bots.push(b); return b; },
     respawnActor,
     emit: onMatchEvent, hold: roundHold,
   });
@@ -1321,7 +1345,11 @@ function startMatch(modeId, { defer = false } = {}) {
 }
 
 function onMatchEvent(type, d) {
-  if (net && net.host) {
+  if (net && net.host && net.party) { // party host: absolute teams
+    if (type === 'roundStart') nsend('rs', { round: d.round, sc: match.score, first: match.lastSpreadFirst });
+    if (type === 'roundEnd') { if (match.mode.ffa) nsend('pre', { win: d.team }); else nsend('re', { win: d.team, sc: match.score, final: d.final }); }
+    if (type === 'matchOver') nsend('over', { win: d.winner });
+  } else if (net && net.host) {
     if (type === 'roundStart') nsend('rs', { round: d.round, sc: sideScore() });
     if (type === 'roundEnd') nsend('re', { win: sideOf(d.team), sc: sideScore(), final: d.final });
     if (type === 'matchOver') nsend('over', { win: sideOf(d.winner) });
@@ -1329,7 +1357,7 @@ function onMatchEvent(type, d) {
   const escKey = document.body.classList.contains('pad') ? 'Start' : 'Esc';
   if (type === 'roundStart' && d.round === 1) botSay(['glhf', 'good luck', 'gl', "let's go"], 0.35);
   if (type === 'matchOver') botSay(['gg', 'gg wp', 'gg!'], 0.6);
-  if (type === 'roundStart') { bricks.clear(); endFlowUI(); hud.big(`ROUND ${d.round}`, match.mode.ffa ? 'First to ' + match.mode.goal : scoreLine()); sfx.countdown(false); if (match.between) hud.intermission(breakFor(match.mode), escKey); }
+  if (type === 'roundStart') { bricks.clear(); endFlowUI(); if (isSD()) hud.big((match.variantName || 'Sniper Deathmatch').toUpperCase(), SD_SUB[match.variant] || ''); else hud.big(`ROUND ${d.round}`, match.mode.ffa ? 'First to ' + match.mode.goal : scoreLine()); sfx.countdown(false); if (match.between) hud.intermission(breakFor(match.mode), escKey); }
   if (type === 'tick') {
     if (match.between) hud.intermission(d.n, escKey); else hud.intermission(null); // the break: a small timer with the Esc hint
     if (d.n <= 3) { hud.big(String(d.n), ''); sfx.countdown(false); }
@@ -1339,11 +1367,15 @@ function onMatchEvent(type, d) {
   if (type === 'roundEnd') {
     const won = d.team === player.team;
     if (won && !match.mode.ffa) matchXP.rounds++;
-    if (match.mode.ffa) hud.big(d.killer === player ? 'VICTORY' : 'DEFEAT', `${d.killer ? d.killer.name : '—'} reached ${match.mode.goal}`);
+    if (match.mode.ffa) {
+      const top = d.killer || match.ranking()[0];
+      hud.big(won ? 'VICTORY' : 'DEFEAT', match.timeLimit ? `${nameOf(top)} wins with ${match.points(top)}` : `${nameOf(top)} reached ${match.goal}`);
+      if (isSD()) showPodium();
+    }
     else hud.big(won ? 'ROUND WON' : d.team < 0 ? 'DRAW' : 'ROUND LOST', scoreLine());
     won ? sfx.roundWin() : sfx.roundLose();
   }
-  if (type === 'matchOver') showResults(d.winner === player.team);
+  if (type === 'matchOver') { hud.podium(null); showResults(d.winner === player.team); }
 }
 const scoreLine = () => match && match.score ? `${match.score[0]} – ${match.score[1]}` : '';
 
@@ -1357,15 +1389,16 @@ function showResults(won, note = '') {
   renderLevel();
   const unlockHtml = ups.map((u) => { if (!u.reward) return `<div class="unl"><b>LEVEL ${u.level}</b><span>Level up</span></div>`; const r = rewardInfo(u.reward); const nm = r.kind === 'w' ? WEAPONS[r.key].name : r.kind === 'fin' ? FINISHERS[r.key].name : r.name; return `<div class="unl"><b>LEVEL ${u.level}</b><span>Unlocked ${nm}</span></div>`; }).join('');
   if (ups.length) { setTimeout(() => sfx.levelUp(), 400); loadout = savedLoadout(); renderLobby(); }
-  const rows = [...match.actors].sort((a, b) => (b.kills || 0) - (a.kills || 0));
-  $('results').innerHTML = `<div class="rcard panel"><div class="rt ${won ? 'win' : 'lose'}">${won ? 'VICTORY' : 'DEFEAT'}</div><div class="rs">${match.mode.name}${match.mode.ffa ? '' : ' · ' + scoreLine()}${note ? ' · ' + note : ''}</div>
-    <table><tr><th>Player</th><th>Kills</th><th>Deaths</th><th>Damage</th></tr>${rows.map((a) => `<tr class="${a === player ? 'me' : ''}"><td><i style="background:#${(a.isPlayer ? TEAM_COLORS[0] : (match.mode.ffa ? TEAM_COLORS[a.team % 8] : TEAM_COLORS[a.team])).toString(16).padStart(6, '0')}"></i>${a.name}</td><td>${a.kills || 0}</td><td>${a.deaths || 0}</td><td>${Math.round(a.dmgDealt || 0)}</td></tr>`).join('')}</table>
+  const rows = match.ranking ? match.ranking() : [...match.actors].sort((a, b) => (b.kills || 0) - (a.kills || 0));
+  const flagCol = match.variant === 'ctf';
+  $('results').innerHTML = `<div class="rcard panel"><div class="rt ${won ? 'win' : 'lose'}">${won ? 'VICTORY' : 'DEFEAT'}</div><div class="rs">${match.mode.name}${match.variantName ? ' · ' + match.variantName : ''}${match.mode.ffa ? '' : ' · ' + scoreLine()}${note ? ' · ' + note : ''}</div>
+    <table><tr><th>Player</th>${flagCol ? '<th>Flag pts</th>' : ''}<th>Kills</th><th>Deaths</th><th>Damage</th></tr>${rows.map((a) => `<tr class="${a === player ? 'me' : ''}"><td><i style="background:#${(a.isPlayer ? TEAM_COLORS[0] : (match.mode.ffa ? TEAM_COLORS[a.team % 8] : TEAM_COLORS[a.team])).toString(16).padStart(6, '0')}"></i>${a.name}</td>${flagCol ? `<td>${match.points(a)}</td>` : ''}<td>${a.kills || 0}</td><td>${a.deaths || 0}</td><td>${Math.round(a.dmgDealt || 0)}</td></tr>`).join('')}</table>
     <div class="xp"><div class="xl">${lines.filter(([, v]) => v).map(([n, v]) => `<div><span>${n}</span><b>+${v}</b></div>`).join('')}<div class="tot"><span>Total</span><b>+${total} XP</b></div></div>
       <div class="xbar"><small>LV ${progress.level}${progress.level > startLevel ? ` (from ${startLevel})` : ''}</small><i><u style="width:${progress.level >= MAX_LEVEL ? 100 : (progress.xp / xpToNext(progress.level)) * 100}%"></u></i></div>${unlockHtml}</div>
     <div class="rb"><button id="rAgain" class="playbtn"><span>Play again</span></button><button id="rLobby" class="ghostbtn">Lobby</button></div></div>`;
   $('results').classList.remove('hidden');
   document.exitPointerLock && document.exitPointerLock();
-  $('rAgain').onclick = () => { $('results').classList.add('hidden'); if (match.mode.online) { clearMatch(); startMatch('range'); start.classList.remove('hidden'); startSearch('quick'); return; } offlineFlow(match.mode.id); };
+  $('rAgain').onclick = () => { $('results').classList.add('hidden'); if (match.mode.party) { const id = match.mode.id; clearMatch(); startMatch('range'); openParty(id); return; } if (match.mode.online) { clearMatch(); startMatch('range'); start.classList.remove('hidden'); startSearch('quick'); return; } offlineFlow(match.mode.id); };
   $('rLobby').onclick = () => { $('results').classList.add('hidden'); clearMatch(); startMatch('range'); start.classList.remove('hidden'); };
 }
 
@@ -1397,18 +1430,18 @@ function applyKillcamFrame(frame) {
 // ---------- pre-match flow: loading screen -> 10 s loadout pick -> round countdown
 const PICK_SECONDS = 10;
 const pickScreen = new PickScreen($('pick'), { thumbs: () => THUMBS, name: (w) => wname(w), has: (id) => progress.has('w:' + id), levelFor: (id) => progress.levelFor('w:' + id), sfx });
-const MODE_BADGE = { duel: '1V1 DUELS', '2v2': '2V2 DUELS', '1v1v1': '1V1V1 DUELS', '3v3': '3V3 DUELS', ffa: 'FREE FOR ALL', online: '1V1 ONLINE' };
+const MODE_BADGE = { duel: '1V1 DUELS', '2v2': '2V2 DUELS', '1v1v1': '1V1V1 DUELS', '3v3': '3V3 DUELS', ffa: 'FREE FOR ALL', online: '1V1 ONLINE', sniper: 'SNIPER DEATHMATCH', '2v2on': '2V2 ONLINE', '1v1v1on': '1V1V1 ONLINE' };
 
 // who is playing, from the match that was just built (names and levels for players, BOT badges for bots)
 function loadingInfo() {
   const m = match.mode, you = { name: settings.name, lvl: progress.level, you: true, color: TEAM_COLORS[0] };
-  const row = (a) => (a.isPlayer ? you : a.isRemote ? { name: a.name, lvl: (net && net.opp && net.opp.lvl) || 1, color: TEAM_COLORS[1] } : { name: a.name, bot: true, color: TEAM_COLORS[a.team] ?? 0x9aa3ad });
+  const row = (a) => (a.isPlayer ? you : a.look && a.isRemote ? { name: a.name, lvl: a.lvl || 1, bot: !!a.isBot, color: a.look.teamColor } : a.isRemote ? { name: a.name, lvl: (net && net.opp && net.opp.lvl) || 1, color: TEAM_COLORS[1] } : { name: a.name, bot: true, color: a.look ? a.look.teamColor : TEAM_COLORS[a.team] ?? 0x9aa3ad });
   let teams, grid = false;
-  if (m.ffa) { grid = true; teams = [{ title: 'FREE FOR ALL', color: TEAM_COLORS[2], rows: match.actors.map((a, i) => ({ ...row(a), color: TEAM_COLORS[i % 8] })) }]; }
+  if (m.ffa) { grid = true; teams = [{ title: m.sniper ? 'SNIPER DEATHMATCH' : 'FREE FOR ALL', color: TEAM_COLORS[2], rows: match.actors.map((a, i) => ({ ...row(a), color: a.isPlayer ? TEAM_COLORS[0] : a.look ? a.look.teamColor : TEAM_COLORS[i % 8] })) }]; }
   else { const solo = m.teams.every((n) => n === 1); teams = m.teams.map((_, t) => ({ title: solo ? `PLAYER ${t + 1}` : `TEAM ${t + 1}`, color: TEAM_COLORS[t], rows: match.actors.filter((a) => a.team === t).map(row) })); }
   return { modeName: MODE_BADGE[m.id] || m.name.toUpperCase(), mapName: map.name.toUpperCase(), teams, grid };
 }
-const pickOthers = () => match.actors.filter((a) => !a.isPlayer).slice(0, 5).map((a) => ({ name: a.name, bot: !!a.isBot, lvl: a.isRemote && net && net.opp ? net.opp.lvl : a.lvl || 1, color: TEAM_COLORS[a.isRemote ? 1 : a.team] ?? 0x9aa3ad, locked: !!a.isBot }));
+const pickOthers = () => match.actors.filter((a) => !a.isPlayer).slice(0, 5).map((a) => ({ name: a.name, bot: !!a.isBot, lvl: a.isRemote && !a.look && net && net.opp ? net.opp.lvl : a.lvl || 1, color: a.look ? a.look.teamColor : TEAM_COLORS[a.isRemote ? 1 : a.team] ?? 0x9aa3ad, locked: !!a.isBot }));
 
 function showPick(onLocked) {
   pickScreen.show({
@@ -1450,6 +1483,132 @@ function voteVsBot(opp, token) {
     setTimeout(() => { if (over) return; const ids = Object.keys(MAPS); theirs = ids[Math.floor(Math.random() * ids.length)]; mapVote.setVote('opp', theirs); if (mine) setTimeout(finish, 450); }, 1200 + Math.random() * 1600);
   });
 }
+// ---------- Sniper Deathmatch: 8-player free-for-all, Longshot + Knife, three voted variants (see modes/sniper.js)
+const SD_BOT = { weapon: 'longshot', scoped: true, reactMul: 1.6, noUtil: true }; // bots aim down the scope, a beat slower to fire
+const SD_SUB = { standard: 'First to 40 · the 40th kill has to be a knife kill', randomizer: '4 minutes · most kills wins · every kill rolls a new skin', ctf: 'Take the flag in the red circle · 5 minutes' };
+const SD_ICONS = { standard: 'crosshair', randomizer: 'shuffle', ctf: 'flag' };
+const SD_VOTE_SECONDS = 15;
+const nameOf = (a) => (a === player ? settings.name : a ? a.name : '—');
+const sdMapIds = () => Object.keys(MAPS);
+const partyVote = new PartyVote($('vote'), { items: () => sdMapIds().map((id) => ({ id, name: MAPS[id].name, img: mapShot(id) })), sfx });
+const pickOne = (list) => list[Math.floor(Math.random() * list.length)];
+let sdSkinRolled = false;
+
+// offline: you + 7 bots vote on the variant and the map; bots vote at random a few seconds in
+function sdVoteOffline(token) {
+  return new Promise((resolve) => {
+    let over = false;
+    const modes = Object.values(SD_VARIANTS).map((v) => ({ id: v.id, name: v.name, desc: v.desc, icon: SD_ICONS[v.id] }));
+    const voters = match.actors.map((a, i) => ({ id: a === player ? 'me' : 'b' + i, name: nameOf(a), color: TEAM_COLORS[i % 8], bot: !!a.isBot, me: a === player }));
+    const finish = async () => {
+      if (over) return; over = true;
+      const r = { mode: PartyVote.tally(partyVote.votes, 'mode', Object.keys(SD_VARIANTS)), map: PartyVote.tally(partyVote.votes, 'map', sdMapIds()) };
+      await partyVote.reveal({ ...r, modeName: SD_VARIANTS[r.mode].name, mapName: MAPS[r.map].name });
+      if (token !== flowToken) { resolve(null); return; }
+      partyVote.hide(); resolve({ variant: r.mode, map: r.map });
+    };
+    const check = () => { if (!over && partyVote.allIn()) setTimeout(finish, 500); };
+    partyVote.show({ seconds: SD_VOTE_SECONDS, modes, voters, onVote: check, onTimeout: finish, onLeave: () => { over = true; resolve(null); leaveFlow(); } });
+    for (const v of voters) if (v.bot) setTimeout(() => { if (over) return; partyVote.setVote(v.id, 'mode', pickOne(Object.keys(SD_VARIANTS))); partyVote.setVote(v.id, 'map', pickOne(sdMapIds())); check(); }, 1500 + Math.random() * 6000);
+  });
+}
+
+// once the variant and map are known
+function sdSetup() {
+  for (const a of match.actors) { a.flagScore = 0; a.flag = false; }
+  if (match.variant === 'ctf') { ctf.home = flagHome(); ctf.site = new FlagSite(scene, ctf.home); ctf.holder = null; }
+}
+function sdCleanup() {
+  sniperRules(false);
+  if (ctf.holder) setXray(ctf.holder.model, false);
+  if (ctf.site) ctf.site.dispose();
+  ctf.site = null; ctf.holder = null; ctf.home = null;
+  hud.flagCarrier(false); hud.sdHint(''); hud.podium(null);
+  player.maxHp = 150; player.flag = false; player.flagScore = 0;
+  if (sdSkinRolled) { sdSkinRolled = false; vm.setCosmetics({ wrap: settings.wrap, cuff: COLORS[settings.color].hex, skins: { ...settings.skins } }); }
+}
+
+// where the flag stands: the map's own flag spot, or the open floor nearest the middle of the spawns
+function flagHome() {
+  if (map.flag) return new THREE.Vector3(map.flag.x, map.flag.y || 0, map.flag.z);
+  const S = map.ffaSpawns, cx = S.reduce((s, p) => s + p.x, 0) / S.length, cz = S.reduce((s, p) => s + p.z, 0) / S.length;
+  const cand = nav.nodes.map((n) => ({ n, d: Math.hypot(n.x - cx, n.z - cz) + Math.abs(n.y) * 0.8 })).sort((a, b) => a.d - b.d);
+  for (const { n } of cand.slice(0, 400)) {
+    let open = !world.raycast([n.x, n.y + 0.4, n.z], [0, 1, 0], 3.2); // head room
+    for (let i = 0; i < 8 && open; i++) { const a = (i / 8) * Math.PI * 2; if (world.raycast([n.x, n.y + 0.9, n.z], [Math.cos(a), 0, Math.sin(a)], FLAG.r * 0.8)) open = false; }
+    if (open) return new THREE.Vector3(n.x, n.y, n.z);
+  }
+  const s = S[0]; return new THREE.Vector3(s.x, s.y || 0, s.z);
+}
+
+// every frame of a Sniper Deathmatch match
+function sdStep(dt) {
+  const V = match.variant;
+  hud.sdHint(V === 'standard' && match.live && player.alive && (player.kills || 0) === match.goal - 1 ? 'Final kill: knife only' : '');
+  if (V !== 'ctf' || !ctf.site || !match.live) return;
+  const h = ctf.holder;
+  if (h && h.alive) h.flagScore = (h.flagScore || 0) + dt; // a point a second while you hold it
+  if (!h && !match.ctx.passive) for (const a of match.actors) {
+    if (a.alive && Math.hypot(a.pos.x - ctf.home.x, a.pos.z - ctf.home.z) < FLAG.r && Math.abs(a.pos.y - ctf.home.y) < 2.5) { ctfSet(a); break; }
+  }
+}
+// the flag changes hands (null: back to its circle). Only the deciding side calls this; partyFlag tells the others.
+function ctfSet(a) { ctfApply(a); if (typeof partyFlag === 'function') partyFlag(a); }
+function ctfApply(a) {
+  if (ctf.holder && ctf.holder !== a) { ctf.holder.flag = false; setXray(ctf.holder.model, false); }
+  ctf.holder = a || null;
+  if (!a) { hud.announce('The flag is back', 'It returned to its circle', 'grey'); sfx.countdown(false); return; }
+  a.flag = true;
+  if (a === player) { player.maxHp = FLAG.hp; player.hp = FLAG.hp; }
+  else { if (!a.isRemote) { a.maxHp = FLAG.hp; a.hp = FLAG.hp; } setXray(a.model, true); } // (a person online sets their own health)
+  hud.announce(`${nameOf(a)} has captured the flag`, a === player ? 'That\'s you: 300 health, and everyone can see you' : '');
+  sfx.countdown(true);
+}
+
+function sdOnKill(victim, killer, weapon, counted) {
+  const goal = match.goal;
+  if (match.variant === 'standard' && goal) {
+    if (killer === player && !counted) hud.toast('ONLY A KNIFE KILL WINS IT');
+    if (killer === player && counted && player.kills === goal - 1) hud.announce('Match point', 'Finish it with a knife kill', 'gold');
+    for (const a of match.actors) if (a.isBot && a.setMelee) a.setMelee((a.kills || 0) >= goal - 1); // bots one kill away go for the knife
+  }
+  if (killer === player && counted && match.variant === 'randomizer') rollSniperSkin();
+  if (match.variant === 'ctf' && victim.flag && !match.ctx.passive) ctfSet(killer && killer !== victim && killer.alive ? killer : null); // killing the carrier hands you the flag
+}
+
+// Randomizer: each kill puts a random Longshot skin on for the rest of the match (the sniper skins come in a later update)
+function rollSniperSkin() {
+  const ids = Object.keys(SKINS.longshot || {}).filter((k) => k !== 'none');
+  if (!ids.length) return;
+  const pick = pickOne(ids);
+  vm.setCosmetics({ wrap: settings.wrap, cuff: COLORS[settings.color].hex, skins: { ...settings.skins, longshot: pick } });
+  sdSkinRolled = true; hud.toast('NEW SKIN: ' + String(SKINS.longshot[pick].name).toUpperCase());
+}
+
+// final standings (top 5) when a Sniper Deathmatch game ends
+function showPodium() {
+  const rows = match.ranking().slice(0, 5).map((a, i) => ({ place: i + 1, name: nameOf(a), pts: match.points(a), img: (hud.profileOf && hud.profileOf(a) || {}).img, me: a === player }));
+  hud.podium(rows, match.variant === 'ctf' ? 'POINTS' : 'KILLS');
+}
+
+// a bot's knife stab (Sniper Deathmatch final kill): 100 in the back, 50 elsewhere
+function botMelee(bot, T, def) {
+  if (bot.soldier) soldierShot(bot.soldier);
+  const d = bot.pos.distanceTo(me.pos); if (d < 16) sfx.swing(def);
+  if (typeof partySwing === 'function') partySwing(bot, def);
+  if (!T.alive || !clearLine(bot.eye(), chest(T))) return;
+  const yaw = T.yaw ?? 0, tf = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw)), to = bot.pos.clone().sub(T.pos).setY(0);
+  const behind = to.lengthSq() > 0.04 && tf.dot(to.normalize()) < (def.backstabDot ?? -0.25);
+  dealDamage(T, behind ? def.backstab || def.dmg : def.dmg, behind, chest(T), true, bot, def);
+  if (d < 16) sfx.meleeHit(def);
+}
+// where bots head when they can't see anyone: Capture the Flag pulls them to the flag, or to whoever has it
+function botObjective(b) {
+  if (!isSD() || match.variant !== 'ctf' || !ctf.home || !match.live) return null;
+  if (!ctf.holder) return ctf.home;
+  return ctf.holder === b ? null : ctf.holder.alive ? ctf.holder.pos.clone() : null;
+}
+
 // the round is starting: put the loading / pick screens away (locking in whatever is selected if the pick was still open)
 function endFlowUI() {
   if (!flowActive) return;
@@ -1470,9 +1629,16 @@ async function offlineFlow(modeId) {
     if (token !== flowToken || !r) return;
     if (r.map !== map.id) { loadMap(r.map); match.ctx.map = map; }
   }
+  if (MODES[modeId].sniper) { // Sniper Deathmatch: everyone votes on the mode and the map (you + 7 bots)
+    const r = await sdVoteOffline(token);
+    if (token !== flowToken || !r) return;
+    if (r.map !== map.id) { loadMap(r.map); match.ctx.map = map; }
+    match.setVariant(r.variant, SD_VARIANTS[r.variant]); sdSetup();
+  }
   const ok = await loading.run(loadingInfo(), { min: 2300 });
   if (token !== flowToken || !ok) return;
   loading.hide();
+  if (MODES[modeId].sniper) { match.startRound(); return; } // (fixed loadout: no pick)
   showPick(() => { if (match) match.startRound(); });
 }
 
@@ -1508,6 +1674,14 @@ let search = null, lastKind = 'quick';
 
 function leaveOnline() {
   if (!net) return;
+  if (net.party) { // a party game: leave the party too
+    const n = net, p = n.party;
+    if (match) for (const a of match.actors) if (a.isRemote) a.dispose(scene);
+    clearInterval(n.lrIv); clearTimeout(n.voteGuard);
+    p.leave(); if (party === p) party = null;
+    net = null; player.side = undefined; player.netId = undefined;
+    return;
+  }
   nsend('bye', {});
   if (net.ch) net.ch.leave();
   if (net.readyIv) clearInterval(net.readyIv);
@@ -1567,9 +1741,10 @@ function startOnlineMatch(mapId) {
   onlineFlow(n);
 }
 
-function onNetMsg(k, d) {
+function onNetMsg(k, d, from) {
   const n = net; if (!n) return;
-  const r = n.remote;
+  if (n.party && onPartyMsg(n, k, d, from)) return;
+  const r = n.party ? (d && d.by && n.byId.get(d.by)) || n.byId.get(from) : n.remote;
   switch (k) {
     case 'ready': if (n.host) { if (d && d.v !== undefined && !n.voteDone) { n.oppVote = d.v; mapVote.setVote('opp', d.v); hostMaybeResolve(); } if (n.startMsg) nsend('start', n.startMsg); } break;
     case 'mv': if (!n.voteDone) { n.oppVote = d.v; mapVote.setVote('opp', d.v); if (n.host) hostMaybeResolve(); } break;
@@ -1581,6 +1756,7 @@ function onNetMsg(k, d) {
     case 'po': n.rtt = performance.now() - d.t; break;
   }
   if (!n.started) return;
+  if (!r) return; // (party: someone not in this match)
   switch (k) {
     case 's': r.push(d); break;
     case 'shot': {
@@ -1607,8 +1783,8 @@ function onNetMsg(k, d) {
     case 'brkl': { const b = bricks.find(brickPeer(d.w), d.i); if (b) trowelLaunch(b, true); break; }
     case 'horn': sfx.horn(); hud.toast('ENEMY WAR HORN'); break;
     case 'chill': if (player.alive) player.chill(+d[0] || 1, +d[1] || 1.5); break;
-    case 'chat': if (n.remote) { hud.say(n.remote, String(d || '').slice(0, 80)); sfx.ui(); } break;
-    case 'dev': n.oppDev = d === 'pad' ? 'pad' : 'kbm'; break;
+    case 'chat': hud.say(r, String(d || '').slice(0, 80)); sfx.ui(); break;
+    case 'dev': n.oppDev = d === 'pad' ? 'pad' : 'kbm'; r.dev = n.oppDev; break;
     case 'frz': if (player.alive) { player.freeze(Math.min(3.2, +d || 1)); hud.toast('FROZEN'); } break;
     case 'dead': {
       if (!r.alive) break;
@@ -1639,6 +1815,7 @@ function onNetMsg(k, d) {
 
 function netStep(dt) {
   const n = net;
+  if (n.party) { partyStep(dt); return; }
   n.remote.update(dt);
   if (n.host && n.meLocked && !n.roundStarted) maybeStartRound();
   n.pgT += dt; if (n.pgT >= 1.5) { n.pgT = 0; nsend('pg', { t: performance.now() }); }
@@ -1662,6 +1839,358 @@ function opponentLeft() {
     setTimeout(() => { if (match && match.mode.online) showResults(true, 'opponent left'); }, 1800);
   }
 }
+
+// ---------- parties: Sniper Deathmatch, Online 2v2, Online 1v1v1 (online with friends or strangers; bots fill the rest)
+// The party screen gathers people (quick match into a public party, or a private one by code); the host's Start (or a
+// full party) sends 'go' with the roster: people in join order, then bots. Everyone votes (the host casts the bots'
+// votes), then plays. In the match each person owns their own health as in the 1v1 (shooter sends 'hit', victim
+// announces 'dead'); the host runs the bots (sending their poses in 'bs') and the round flow, the clock, the scores
+// and the flag ('pst' heartbeat, 'flag').
+const PARTY_HZ = 15;
+let party = null; // the Party while its screen is up and during its game
+const partyMeta = () => ({ name: settings.name, hat: settings.hat, lvl: progress.level, dev: input.device, fin: settings.finisher });
+const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+
+function openParty(modeId, { joinOnly = false } = {}) {
+  closeParty(false);
+  const nm = ($('homeName').value || settings.name || '').trim().slice(0, 16); if (nm) { settings.name = nm; applySettings(); }
+  const M = MODES[modeId];
+  const p = party = new Party(modeId, M.party, partyMeta(), { onChange: () => renderParty(), onMsg: (k, d, from) => partyLobbyMsg(p, k, d, from), onFull: () => setTimeout(() => { if (party === p && p.isHost && !p.started) partyGo(); }, 1200) });
+  p.state = joinOnly ? 'join' : 'search'; p.err = '';
+  const el = $('party');
+  el.innerHTML = `<div class="pt-card">
+    <button class="pt-x" id="ptClose" aria-label="Close">${icon('x', { size: 20, stroke: 2.4 })}</button>
+    <div class="pt-mode">${esc(M.name)}</div>
+    <div class="pt-found" id="ptFound"></div>
+    <div class="pt-slots" id="ptSlots"></div>
+    <div class="pt-code" id="ptCodeRow"></div>
+    <div class="pt-go" id="ptGo"></div>
+    <div class="pt-join"><span>Have a code?</span><input id="ptCode" placeholder="ENTER CODE" maxlength="6" spellcheck="false" autocomplete="off"><button id="ptJoin" class="ghostbtn">Join</button><button id="ptQuick" class="ghostbtn">Quick match</button><button id="ptNew" class="ghostbtn">Private party</button></div>
+    <div class="pt-err" id="ptErr"></div>
+    <small class="pt-note">${backend === 'supabase' ? '' : 'Local test mode: no server keys are set, so only other tabs of this browser can join.'}</small>
+  </div>`;
+  start.classList.add('hidden'); el.classList.remove('hidden');
+  $('ptClose').onclick = () => { sfx.ui(); closeParty(); };
+  const joinCode = () => { const c = cleanCode($('ptCode').value); if (c.length !== 6) { p.err = 'Codes are 6 characters.'; renderParty(); return; } sfx.ui(); partyConnect(modeId, (q) => q.join(c)); };
+  $('ptJoin').onclick = joinCode;
+  $('ptCode').onkeydown = (e) => { if (e.key === 'Enter') joinCode(); };
+  $('ptQuick').onclick = () => { sfx.ui(); partyConnect(modeId, (q) => q.quick()); };
+  $('ptNew').onclick = () => { sfx.ui(); partyConnect(modeId, (q) => q.create(true)); };
+  renderParty();
+  if (joinOnly) { setTimeout(() => $('ptCode') && $('ptCode').focus(), 50); return; }
+  partyConnect(modeId, (q) => q.quick(), p);
+}
+// (re)connect the party screen: a fresh Party for each attempt, so a failed join leaves nothing behind
+function partyConnect(modeId, how, reuse = null) {
+  let p = reuse;
+  if (!p) {
+    if (party) party.leave();
+    const M = MODES[modeId];
+    p = party = new Party(modeId, M.party, partyMeta(), { onChange: () => renderParty(), onMsg: (k, d, from) => partyLobbyMsg(p, k, d, from), onFull: () => setTimeout(() => { if (party === p && p.isHost && !p.started) partyGo(); }, 1200) });
+  }
+  p.state = 'search'; p.err = ''; renderParty();
+  how(p).then(() => { if (party !== p) return; p.state = 'in'; renderParty(); })
+    .catch((e) => { if (party !== p) return; p.state = 'join'; p.err = e.message || 'Could not connect.'; renderParty(); });
+}
+function closeParty(toLobby = true) {
+  if (party && !party.begun) { party.leave(); party = null; }
+  $('party').classList.add('hidden');
+  if (toLobby) start.classList.remove('hidden');
+}
+function renderParty() {
+  const p = party; if (!p || p.begun || !$('ptFound')) return;
+  const M = MODES[p.mode], n = p.members.length, size = p.size;
+  $('ptFound').innerHTML = p.state === 'search' ? `<b>${icon('loader', { size: 26, stroke: 2.6, cls: 'spin' })}</b><span>Looking for a party…</span>`
+    : p.state === 'join' ? '<span>Join a party with its code, or find one</span>'
+    : `<b>${n}</b><span>${n === 1 ? 'player' : 'players'} found</span><small>${n} / ${size}</small>`;
+  const slots = [];
+  for (let i = 0; i < size; i++) {
+    const m = p.state === 'in' ? p.members[i] : null;
+    const t = M.teams ? M.teams.flatMap((k, tt) => Array(k).fill(tt))[i] : null;
+    slots.push(m ? `<div class="pt-slot on${m.id === myId ? ' me' : ''}"${t != null ? ` data-t="${t}"` : ''}><b>${esc(m.name || 'Player')}</b><small>LV ${m.lvl || 1}${i === 0 ? ' · HOST' : ''}${m.id === myId ? ' · YOU' : ''}</small></div>`
+      : `<div class="pt-slot"${t != null ? ` data-t="${t}"` : ''}><b>Open</b><small>a bot if nobody joins</small></div>`);
+  }
+  $('ptSlots').innerHTML = slots.join('');
+  $('ptSlots').classList.toggle('teams', !!M.teams);
+  $('ptCodeRow').innerHTML = p.state === 'in' ? `<span>Party code</span><b id="ptCodeVal">${p.code}</b><button class="ghostbtn" id="ptCopy">${icon('copy', { size: 15 })} Copy</button>`
+    + (p.isHost ? `<label class="pt-priv"><input type="checkbox" id="ptPriv" ${p.priv ? 'checked' : ''}> Private (code only)</label>` : `<span class="pt-pub">${p.priv ? 'Private party' : 'Public party'}</span>`) : '';
+  if ($('ptCopy')) $('ptCopy').onclick = () => { try { navigator.clipboard.writeText(p.code); } catch (e) {} $('ptCopy').innerHTML = `${icon('check', { size: 15 })} Copied`; };
+  if ($('ptPriv')) $('ptPriv').onchange = (e) => { p.setPrivate(e.target.checked); sfx.ui(); };
+  const bots = size - n;
+  $('ptGo').innerHTML = p.state !== 'in' ? '' : p.isHost ? `<button id="ptStart" class="playbtn"><span>Start${bots ? ` with ${bots} bot${bots > 1 ? 's' : ''}` : ''}</span></button><small>${p.priv ? 'Send your friends the code.' : 'Others can find this party with Play.'} Starts by itself when full.</small>`
+    : `<div class="pt-wait">${icon('loader', { size: 18, stroke: 2.6, cls: 'spin' })} Waiting for ${esc((p.members[0] || {}).name || 'the host')} to start…</div>`;
+  if ($('ptStart')) $('ptStart').onclick = () => { sfx.ui(); partyGo(); };
+  $('ptErr').textContent = p.err || '';
+}
+
+// the host starts: roster = people in join order, then bots (teams: people fill the first team first)
+function partyGo() {
+  const p = party; if (!p || !p.isHost || p.begun || p.state !== 'in') return;
+  const M = MODES[p.mode];
+  const teamOf = M.teams ? M.teams.flatMap((k, t) => Array(k).fill(t)) : Array.from({ length: p.size }, (_, i) => i);
+  const used = new Set(p.members.map((m) => m.name));
+  const names = [...BOT_NAMES].sort(() => Math.random() - 0.5).filter((x) => !used.has(x));
+  const roster = teamOf.map((team, i) => {
+    const m = p.members[i];
+    if (m) return { id: m.id, name: (m.name || 'Player').slice(0, 16), lvl: m.lvl || 1, hat: m.hat, dev: m.dev, fin: m.fin, team };
+    return { id: 'b' + i, bot: 1, name: names[i % names.length], team, outfit: nextBotOutfit(), lvl: 3 + Math.floor(Math.random() * 40), dev: Math.random() < 0.3 ? 'pad' : 'kbm', fin: pickOne(['ghost', 'lightning', 'confetti', 'shatter', 'ember']) };
+  });
+  p.markStarted();
+  const go = { roster, mode: p.mode };
+  p.send('go', go); setTimeout(() => p.send('go', go), 350); setTimeout(() => p.send('go', go), 1000);
+  beginParty(go);
+}
+function partyLobbyMsg(p, k, d, from) {
+  if (k === 'go' && !p.begun && d && Array.isArray(d.roster) && from === p.hostId) {
+    if (!d.roster.some((r) => r.id === myId)) { p.leave(); party = null; p.err = ''; openParty(p.mode, { joinOnly: true }); party.err = 'That game started without you (it was full).'; renderParty(); return; }
+    p.markStarted(); beginParty(d);
+  }
+}
+
+// everyone: the vote, then the match
+function beginParty(go) {
+  const p = party; if (!p || p.begun) return;
+  p.begun = true; p.roster = go.roster;
+  $('party').classList.add('hidden');
+  clearMatch(); // (net is still null here, so the party stays)
+  const n = net = { party: p, ch: p.ch, host: p.isHost, roster: go.roster, byId: new Map(), started: false, snapT: 0, bsT: 0, stT: 0, pgT: 0, loaded: new Set([myId]), locked: new Set(), votes: {} };
+  p.cb.onMsg = (k, d, from) => { if (net === n) onNetMsg(k, d, from); };
+  // a hidden tab stops the game loop (no snapshots, no heartbeat): keep saying "still here" from a timer so the
+  // others don't drop us (or end the game when we host) while someone alt-tabs
+  n.kaIv = setInterval(() => { if (net !== n) { clearInterval(n.kaIv); return; } if (n.started && performance.now() - (n.stepAt || 0) > 1200) nsend('ka', {}); partyAbsent(n); }, 1000);
+  p.cb.onChange = () => { if (net === n) partyPeers(n); };
+  p.cb.onFull = null;
+  start.classList.add('hidden'); $('results').classList.add('hidden'); $('enter').classList.add('hidden');
+  flowActive = true; document.body.classList.add('flow');
+  const M = MODES[p.mode], myIdx = go.roster.findIndex((r) => r.id === myId);
+  const voters = go.roster.map((r, i) => ({ id: r.id, name: r.name, color: TEAM_COLORS[partyColor(go.roster, i, myIdx, M)], bot: !!r.bot, me: r.id === myId }));
+  const modes = M.sniper ? Object.values(SD_VARIANTS).map((v) => ({ id: v.id, name: v.name, desc: v.desc, icon: SD_ICONS[v.id] })) : null;
+  const check = () => { if (n.host && !n.voteDone && partyVote.allIn()) setTimeout(() => partyResolve(n), 500); };
+  n.checkVote = check;
+  partyVote.show({ seconds: SD_VOTE_SECONDS, modes, voters,
+    onVote: (kind, id) => { nsend('v', { voter: myId, kind, id }); check(); },
+    onTimeout: () => { if (n.host) partyResolve(n); },
+    onLeave: () => leaveFlow() });
+  if (n.host) for (const r of go.roster) if (r.bot) setTimeout(() => { if (net !== n || n.voteDone) return; const v = [];
+    if (modes) v.push(['mode', pickOne(Object.keys(SD_VARIANTS))]); v.push(['map', pickOne(sdMapIds())]);
+    for (const [kind, id] of v) { partyVote.setVote(r.id, kind, id); nsend('v', { voter: r.id, kind, id }); } check(); }, 1500 + Math.random() * 6000);
+  // safety: a guest that never hears the result gives up after a while
+  if (!n.host) n.voteGuard = setTimeout(() => { if (net === n && !n.started) partyHostGone(n); }, (SD_VOTE_SECONDS + 15) * 1000);
+}
+// colours: you are teal; free-for-all = one colour each, teams = your team teal, the others red / gold
+function partyColor(roster, i, myIdx, M) {
+  if (M.ffa) return i === myIdx ? 0 : i === 0 ? myIdx % 8 : i % 8;
+  const t = roster[i].team, mine = roster[myIdx].team;
+  return t === mine ? 0 : t === 0 ? mine : t;
+}
+function partyResolve(n) {
+  if (net !== n || !n.host || n.voteDone) return;
+  n.voteDone = true;
+  const M = MODES[n.party.mode];
+  const r = window.__forceVote || { mode: M.sniper ? PartyVote.tally(partyVote.votes, 'mode', Object.keys(SD_VARIANTS)) : null, map: PartyVote.tally(partyVote.votes, 'map', sdMapIds()) }; // (__forceVote: tests)
+  n.result = r;
+  for (const ms of [0, 400, 1200, 2500, 4000]) setTimeout(() => { if (net === n) nsend('vr', r); }, ms);
+  partyReveal(n, r);
+}
+async function partyReveal(n, r) {
+  if (n.revealing) return; n.revealing = true; n.voteDone = true; clearTimeout(n.voteGuard);
+  await partyVote.reveal({ mode: r.mode, map: r.map, modeName: r.mode ? SD_VARIANTS[r.mode].name : null, mapName: (MAPS[r.map] || { name: r.map }).name });
+  if (net !== n) return;
+  partyVote.hide();
+  startPartyMatch(n, r.map, r.mode);
+}
+
+function startPartyMatch(n, mapId, variant) {
+  if (n.started) return;
+  const M = MODES[n.party.mode], sdMode = !!M.sniper;
+  matchXP = { kills: 0, heads: 0, rounds: 0 };
+  player.kills = 0; player.deaths = 0; player.dmgDealt = 0; player.flag = false; player.flagScore = 0;
+  sniperRules(sdMode); player.maxHp = sdMode ? SD_HP : 150;
+  botCtx.diff = settings.diff;
+  ws.cdCap = Infinity; godMode = false;
+  loadMap(MAPS[mapId] ? mapId : 'crateyard');
+  for (const d of dummies) { d.model.visible = false; d.alive = false; }
+  pk.lvl = null; pk.live = null; pkPickups(null); pkHud();
+  const myIdx = n.roster.findIndex((r) => r.id === myId);
+  const actors = n.roster.map((r, i) => {
+    if (r.id === myId) { player.team = r.team; player.netId = myId; return player; }
+    const c = partyColor(n.roster, i, myIdx, M);
+    if (r.bot && n.host) {
+      const b = new Bot(scene, world, r.team, { colorIdx: c, name: r.name, outfit: r.outfit, lvl: r.lvl, finisher: r.fin, ...(sdMode ? SD_BOT : {}) });
+      b.dev = r.dev; b.netId = r.id; if (sdMode) b.maxHp = b.hp = SD_HP; bots.push(b); return b;
+    }
+    const rp = new RemotePlayer(scene, { name: r.name, hat: r.hat, finisher: r.fin }, { team: r.team, colorIdx: c, outfit: r.bot ? r.outfit : 'enemy' });
+    rp.netId = r.id; rp.lvl = r.lvl; rp.dev = r.dev; rp.isBot = !!r.bot; rp.isPuppet = !!r.bot;
+    rp.look = { teamColor: TEAM_COLORS[c], outfit: r.bot ? r.outfit : 'enemy', hat: r.hat };
+    if (sdMode) rp.maxHp = rp.hp = SD_HP;
+    // effects we cause on them are applied by whoever runs them (their own client, or the host for bots)
+    const to = r.id;
+    rp.knock = (v) => nsend('knock', { to, v: v3(v) }); rp.launch = (vy) => nsend('launch', { to, v: vy }); rp.burn = (dps, t) => nsend('burn', { to, v: [dps, t] });
+    rp.chill = (k, t) => { addChill(rp, k, t); nsend('chill', { to, v: [k, t] }); }; rp.freeze = (t) => { addFreeze(rp, t); nsend('frz', { to, v: t }); };
+    return rp;
+  });
+  match = new Match(n.party.mode, { map, player, actors, respawnActor, emit: onMatchEvent, passive: !n.host, hold: () => breakPick });
+  if (sdMode) { match.setVariant(variant || 'standard', SD_VARIANTS[variant || 'standard']); sdSetup(); }
+  n.byId = new Map(actors.map((a) => [a.netId, a]));
+  n.started = true; matchTime = 0; hud.feedClear(); n.meLocked = false; n.roundStarted = false;
+  partyFlow(n);
+}
+async function partyFlow(n) {
+  const token = ++flowToken; flowActive = true; document.body.classList.add('flow'); start.classList.add('hidden'); $('enter').classList.add('hidden');
+  n.lrIv = setInterval(() => nsend('lr', {}), 500); nsend('lr', {});
+  const people = n.roster.filter((r) => !r.bot).map((r) => r.id), t0 = performance.now();
+  const ok = await loading.run(loadingInfo(), { min: 2400, until: () => people.every((id) => n.loaded.has(id) || !n.byId.has(id)) || performance.now() - t0 > 15000 });
+  setTimeout(() => clearInterval(n.lrIv), 1500);
+  if (token !== flowToken || !ok || net !== n) return;
+  loading.hide();
+  if (MODES[n.party.mode].sniper) { // fixed loadout: straight in
+    if (n.host) setTimeout(() => { if (net === n && match && match.state === 'idle') match.startRound(); }, 300);
+    return;
+  }
+  n.pickDeadline = performance.now() + PICK_SECONDS * 1000;
+  showPick(() => { n.meLocked = true; const send = () => nsend('lo', {}); send(); setTimeout(send, 250); setTimeout(send, 700); partyMaybeStart(); });
+  for (const id of n.locked) partyMarkLocked(n, id);
+}
+function partyMarkLocked(n, id) { const i = match ? match.actors.filter((a) => !a.isPlayer).slice(0, 5).findIndex((a) => a.netId === id) : -1; if (i >= 0) pickScreen.setOther(i, true); }
+function partyMaybeStart() {
+  const n = net; if (!n || !n.party || !n.host || n.roundStarted || !match || !n.meLocked) return;
+  const waiting = n.roster.filter((r) => !r.bot && r.id !== myId && n.byId.has(r.id) && !n.locked.has(r.id));
+  if (!waiting.length || performance.now() > n.pickDeadline + 3000) { n.roundStarted = true; setTimeout(() => { if (net === n && match) match.startRound(); }, 400); }
+}
+
+// in-match messages for parties (true = handled here)
+function onPartyMsg(n, k, d, from) {
+  const by = (id) => n.byId.get(id);
+  const snd = by(from); if (snd && snd.isRemote) snd.lastMsg = performance.now() / 1000; // anything they send means they're still here
+  switch (k) {
+    case 'ka': return true;
+    case 'go': return true;
+    case 'v': if (!n.voteDone && d && d.voter) { partyVote.setVote(d.voter, d.kind, d.id); n.checkVote && n.checkVote(); } return true;
+    case 'vr': if (!n.host && d && d.map && !n.started) partyReveal(n, d); return true;
+    case 'lr': n.loaded.add(from); return true;
+    case 'lo': n.locked.add(from); partyMarkLocked(n, from); partyMaybeStart(); return true;
+    case 'pk': case 'ready': case 'mv': case 'start': return true;
+    case 'bye': partyGone(n, from); return true;
+  }
+  if (!n.started || !match) return ['s', 'bs', 'hit', 'dead', 'rs', 're', 'pre', 'over', 'pst', 'flag', 'knock', 'launch', 'burn', 'chill', 'frz'].includes(k);
+  switch (k) {
+    case 's': { // a person's pose (and whether they're alive: free-for-all people respawn themselves)
+      const r = by(from); if (!r || !r.isRemote) return true;
+      if (d.a && !r.alive) r.spawn(d.p[0], d.p[2], d.y, d.p[1]);
+      else if (!d.a && r.alive) { r.deadSnaps = (r.deadSnaps || 0) + 1; if (r.deadSnaps > 8) { r.alive = false; r.hp = 0; } } // (their 'dead' got lost)
+      if (d.a) r.deadSnaps = 0;
+      r.push(d); return true;
+    }
+    case 'bs': { // the host's bots
+      if (n.host) return true;
+      for (const b of d.b || []) {
+        const r = by(b[0]); if (!r || !r.isPuppet) continue;
+        if (b[9] && !r.alive) r.spawn(b[1], b[3], b[4], b[2]);
+        if (!b[9] && r.alive) { r.deadSnaps = (r.deadSnaps || 0) + 1; if (r.deadSnaps > 8) { r.alive = false; r.hp = 0; } } else r.deadSnaps = 0;
+        r.push({ t: d.t, p: [b[1], b[2], b[3]], y: b[4], pi: b[5], c: b[6], s: b[7], g: b[8], w: b[10] || 'longshot' });
+      }
+      return true;
+    }
+    case 'hit': {
+      const a = by(d.by || from) || null, w = WEAPONS[d.w] || (a && a.def);
+      if (d.to === myId) { if (player.alive && match.live) dealDamage(player, +d.dmg || 0, !!d.head, chest(player), true, a, w); }
+      else if (n.host) { const b = by(d.to); if (b && b.isBot && !b.isRemote && b.alive && match.live) dealDamage(b, +d.dmg || 0, !!d.head, chest(b), true, a, w); }
+      return true;
+    }
+    case 'dead': {
+      const v = by(d.id || from); if (!v || v === player || !v.alive) return true;
+      if (v.isRemote) v.die(); else { v.hp = 0; v.alive = false; v.deaths++; }
+      const k2 = d.by ? by(d.by) || null : null;
+      if (k2 === player) { sfx.kill(); hud.hit(!!d.head, true); stats.kills++; if (match.state === 'live') { matchXP.kills++; if (d.head) matchXP.heads++; } }
+      onKilled(v, k2, WEAPONS[d.w] || null, !!d.head);
+      return true;
+    }
+    case 'flag': if (!n.host) ctfApply(d.id ? by(d.id) || null : null); return true;
+    case 'knock': if (d.to === myId) { if (player.alive) me.vel.add(V(d.v)); } else if (n.host) { const b = by(d.to); if (b && !b.isRemote) b.knock(V(d.v)); } return true;
+    case 'launch': if (d.to === myId) { if (player.alive) me.launch(+d.v); } else if (n.host) { const b = by(d.to); if (b && !b.isRemote) b.launch(+d.v); } return true;
+    case 'burn': if (d.to === myId && player.alive) player.burn(d.v[0], d.v[1], by(from)); else if (n.host) { const b = by(d.to); if (b && !b.isRemote) b.burn(d.v[0], d.v[1]); } return true;
+    case 'chill': if (d.to === myId && player.alive) player.chill(+d.v[0] || 1, +d.v[1] || 1.5); else if (n.host) { const b = by(d.to); if (b && !b.isRemote) b.chill(+d.v[0] || 1, +d.v[1] || 1.5); } return true;
+    case 'frz': if (d.to === myId && player.alive) { player.freeze(Math.min(3.2, +d.v || 1)); hud.toast('FROZEN'); } else if (n.host) { const b = by(d.to); if (b && !b.isRemote) b.freeze(Math.min(3.2, +d.v || 1)); } return true;
+    case 'rs': if (!n.host) match.applyRoundStart(d.round, d.sc || {}, d.first); return true;
+    case 're': if (!n.host) match.applyRoundEnd(d.win, d.sc || {}, d.final); return true;
+    case 'pre': if (!n.host) match.applyFfaEnd(d.win); return true;
+    case 'over': if (!n.host && match.state !== 'over') match.applyOver(d.win); return true;
+    case 'pst': { // the host's heartbeat: round, clock, scores, flag
+      if (n.host) return true;
+      if (d.r > match.round && (d.s === 'countdown' || d.s === 'live')) match.applyRoundStart(d.r, d.sc || {}, d.first);
+      else if (d.s === 'over' && match.state !== 'over') match.applyOver(d.w);
+      if (match.state !== 'over') { if (d.sc) match.score = d.sc; if (d.c != null) match.clock = d.c; }
+      for (const [id, k3, de, f] of d.k || []) { const a = by(id); if (a) { a.kills = k3; a.deaths = de; a.flagScore = f; } }
+      if (isSD() && match.variant === 'ctf') { const h = d.f ? by(d.f) || null : null; if (h !== ctf.holder) ctfApply(h); }
+      return true;
+    }
+  }
+  return false;
+}
+
+// every step of a party match
+function partyStep(dt) {
+  const n = net, now = performance.now() / 1000;
+  n.stepAt = performance.now();
+  for (const a of match.actors) if (a.isRemote) { a.update(dt); tickStatus(a, dt); iceTint(a.model, a.alive ? iceLevel(a) : 0); }
+  if (n.host && n.meLocked && !n.roundStarted) partyMaybeStart();
+  n.pgT += dt; if (n.pgT >= 2) { n.pgT = 0; nsend('pg', { t: performance.now() }); }
+  n.stT += dt;
+  if (n.host && n.stT >= 1) {
+    n.stT = 0;
+    nsend('pst', { r: match.round, s: match.state, sc: match.score, c: +match.clock.toFixed(2), w: match.winner, first: match.lastSpreadFirst, f: ctf.holder ? ctf.holder.netId : null, k: match.actors.map((a) => [a.netId, a.kills || 0, a.deaths || 0, +(a.flagScore || 0).toFixed(2)]) });
+  }
+  n.snapT += dt;
+  if (n.snapT >= 1 / PARTY_HZ) {
+    n.snapT = 0;
+    nsend('s', { t: +now.toFixed(3), p: v3(me.pos), y: +input.yaw.toFixed(3), pi: +input.pitch.toFixed(3), c: me.crouched ? 1 : 0, s: +me.hSpeed.toFixed(1), g: me.onGround ? 1 : 0, w: ws.def.id, a: player.alive ? 1 : 0 });
+    if (n.host && bots.length) nsend('bs', { t: +now.toFixed(3), b: bots.map((b) => [b.netId, +b.pos.x.toFixed(2), +b.pos.y.toFixed(2), +b.pos.z.toFixed(2), +b.yaw.toFixed(3), +b.pitch.toFixed(3), b.mover.crouched ? 1 : 0, +b.mover.hSpeed.toFixed(1), b.mover.onGround ? 1 : 0, b.alive ? 1 : 0, b.held.id]) });
+  }
+  // someone silent for 15 s has gone (a hidden tab still sends keep-alives)
+  for (const a of match.actors) if (a.isRemote && !a.isPuppet && now - a.lastMsg > 15) partyGone(n, a.netId);
+  if (!n.host) { const h = n.byId.get(n.roster[0].id); if (!h || (h.isRemote && now - h.lastMsg > 15)) partyHostGone(n); }
+}
+// presence changed: anyone from the roster who isn't in the party any more has left
+// (presence can blink while a tab is busy loading a map: someone counts as gone after 8 s missing, or at once on 'bye')
+function partyPeers(n) {
+  const here = new Set(n.party.members.map((m) => m.id)), now = performance.now() / 1000;
+  n.absent = n.absent || {};
+  for (const r of n.roster) {
+    if (r.bot || r.id === myId) continue;
+    if (here.has(r.id)) delete n.absent[r.id]; else if (n.absent[r.id] == null) n.absent[r.id] = now;
+  }
+}
+function partyAbsent(n) {
+  const now = performance.now() / 1000;
+  for (const id in n.absent || {}) if (now - n.absent[id] > 8) { delete n.absent[id]; partyGone(n, id); }
+}
+function partyGone(n, id) {
+  if (net !== n || id === myId) return;
+  if (id === n.roster[0].id && !n.host) { partyHostGone(n); return; }
+  const a = n.byId.get(id); if (!a || !a.isRemote || a.isPuppet) return;
+  n.byId.delete(id);
+  if (!n.started || !match) return;
+  hud.toast(`${a.name.toUpperCase()} LEFT`);
+  if (ctf.holder === a && n.host) ctfSet(null);
+  a.alive = false; a.dispose(scene);
+  match.actors = match.actors.filter((x) => x !== a);
+  if (n.host && match.mode.rounds && match.state === 'live') { // their team may be out now
+    const teams = new Set(match.actors.filter((x) => x.alive).map((x) => x.team));
+    if (teams.size <= 1) match.endRound(teams.size ? [...teams][0] : -1, a, null);
+  }
+}
+function partyHostGone(n) {
+  if (net !== n || n.hostGone) return;
+  n.hostGone = true;
+  closeFlowUI();
+  if (!n.started || !match || match.state === 'over') { clearMatch(); startMatch('range'); openParty(n.party.mode, { joinOnly: true }); if (party) { party.err = 'The host left, so the game ended.'; renderParty(); } return; }
+  match.state = 'over';
+  hud.big('HOST LEFT', 'The match has ended');
+  setTimeout(() => { if (match && net === n) showResults(match.ranking ? match.ranking()[0] === player : false, 'the host left'); }, 1800);
+}
+// the host tells everyone when its bots swing a knife, and when the flag changes hands
+function partySwing(bot, def) { if (net && net.party && net.host) nsend('swing', { w: def.id, by: bot.netId }); }
+function partyFlag(a) { if (net && net.party && net.host) nsend('flag', { id: a ? a.netId : null }); }
 
 // ---- search panel
 let searchT0 = 0, waitIv = 0, searchInfo = { waiting: 1 };
@@ -1933,6 +2462,7 @@ const LOOP = {
     ws.cdCap = match && match.mode.range ? 1 : Infinity; // 1 s cooldowns only in the Practice Range, never in real modes
     godMode = !!(match && match.mode.range); // immortal only in the Practice Range, never in real modes
     if (match && !match.mode.range) match.update(dt);
+    if (isSD()) sdStep(dt);
     const frozen = match && match.frozen, canAct = player.alive && !frozen && !(match && match.state === 'over');
     const cmd = input.active && canAct && !chat.open ? input.command() : { ...IDLE_CMD, yaw: input.yaw };
     if (canAct && input.device === 'pad') aimAssist(dt, cmd);
@@ -1967,7 +2497,7 @@ const LOOP = {
     if (ws.frozen && me.onGround) { me.vel.x = 0; me.vel.z = 0; } // frozen solid: no sliding either
     if (pk.live && inParkour()) pk.live.pre(dt, me); // moving platforms carry you, wind, boost pads
     me.step(dt, cmd);
-    ws.infinite = isRange();
+    ws.infinite = isRange() || isSD(); // (Sniper Deathmatch: infinite ammo)
     ws.tick(dt, pkUnarmed() ? { ...cmd, ...NO_COMBAT } : cmd, me, input);
     input.adsSensMul = 1 + (ws.def.adsSens - 1) * ws.adsT;
     if (me.stepOffset) fcam.onStep(me.stepOffset);
@@ -2048,6 +2578,8 @@ const LOOP = {
     hud.ping(net && net.started && net.rtt != null ? net.rtt : null);
     hud.root.classList.toggle('dead', !player.alive);
     if (match && !match.mode.range) hud.round(match, player); else hud.round(null);
+    if (ctf.site) { ctf.site.update(dt, ctf.holder, ctf.holder === player); hud.flagCarrier(ctf.holder === player && player.alive); }
+    if (document.body.classList.contains('sdMode') !== isSD()) document.body.classList.toggle('sdMode', isSD());
     const hs = me.hSpeed;
     if (hs > peak || (peakT += dt) > 3) { peak = hs; peakT = 0; }
     hist[histI] = hs; histI = (histI + 1) % 220;
@@ -2086,7 +2618,9 @@ window.BDN = { THREE, sfx, renderer, scene, sun, PR, loop: LOOP_CTL,
   me, input, MOVE, respawn, ws, dummies, GLOW, dealDamage, hud, chat, WEAPONS, hitscan, debug, proj, vm, camera, impacts,
   get loadout() { return loadout; }, offlineFlow, startSearch, pickScreen, loading,
   get match() { return match; }, get net() { return net; }, fcam, progress, renderLevel, get bots() { return bots; }, player, startMatch, get nav() { return nav; }, killcam, settings, loadMap, get map() { return map; }, world,
-  set god(v) { godMode = v; }, botCtx, pk, pkLoad, // (parkour: pk.save.unlocked = 300; pkLoad(n))
+  set god(v) { godMode = v; }, botCtx, pk, pkLoad, ctf, partyVote,
+  // test: a Sniper Deathmatch game with no vote (variant, map)
+  sdTest(variant, mapId) { start.classList.add('hidden'); startMatch('sniper', { defer: true }); loadMap(mapId); match.ctx.map = map; match.setVariant(variant, SD_VARIANTS[variant]); sdSetup(); match.startRound(); }, // (parkour: pk.save.unlocked = 300; pkLoad(n))
   // headless: run the full game step for `sec` seconds of game time
   run(sec) { for (let i = 0; i < sec * 120; i++) LOOP.step(1 / 120); },
   // GPU-synced cost of one full frame (world + viewmodel), in ms

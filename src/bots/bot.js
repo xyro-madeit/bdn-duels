@@ -17,7 +17,7 @@ export const DIFF = {
 const rnd = (a, b) => a + Math.random() * (b - a);
 const BOT_GUNS = ['striker', 'triburst', 'wasp', 'breacher', 'longshot', 'sidekick', 'judge', 'hornet'];
 const IDEAL = { auto: 14, burst: 18, semi: 16, pump: 5, spin: 14 };
-const NAMES = ['Vex', 'Nova', 'Rook', 'Kilo', 'Juno', 'Bolt', 'Echo', 'Zed', 'Mako', 'Onyx', 'Rift', 'Taz', 'Grit', 'Sable', 'Pike'];
+export const NAMES = ['Vex', 'Nova', 'Rook', 'Kilo', 'Juno', 'Bolt', 'Echo', 'Zed', 'Mako', 'Onyx', 'Rift', 'Taz', 'Grit', 'Sable', 'Pike'];
 const D2R = Math.PI / 180;
 let nameI = Math.floor(Math.random() * NAMES.length);
 
@@ -47,9 +47,21 @@ export class Bot {
     this.marker = new THREE.Sprite(new THREE.SpriteMaterial({ map: markerTex, depthTest: false, transparent: true }));
     this.marker.scale.setScalar(0.35); this.marker.position.y = 2.25; this.marker.renderOrder = 10; this.marker.visible = false;
     this.model.add(this.marker);
+    // scoped: aims through the scope (Sniper Deathmatch), so shots land where the crosshair is, after a short settle
+    this.scoped = !!opts.scoped; this.reactMul = opts.reactMul || 1; this.noUtil = !!opts.noUtil;
+    this.melee = null; // a knife in hand (Sniper Deathmatch: going for the final knife kill)
     this.setWeapon(opts.weapon || BOT_GUNS[Math.floor(Math.random() * BOT_GUNS.length)]);
     this.reset();
   }
+
+  // knife out (true) or back to the gun (false)
+  setMelee(on) {
+    const want = on ? WEAPONS.knife : null;
+    if (want === this.melee) return;
+    this.melee = want; this.cd = Math.max(this.cd, 0.5); // (swapping takes the same 0.5 s as for players)
+    setSoldierGun(this.soldier, this.melee || this.def);
+  }
+  get held() { return this.melee || this.def; }
 
   setWeapon(id) { this.def = WEAPONS[id]; this.mag = this.def.mag; setSoldierGun(this.soldier, this.def); }
 
@@ -137,9 +149,13 @@ export class Bot {
       const wasVisible = this.visible;
       this.visible = !!best;
       if (best) {
-        if (best !== this.target || !wasVisible) { this.reactT = D.react * (0.8 + Math.random() * 0.5); this.errYaw = (Math.random() * 2 - 1) * D.err * 2.5 * D2R; this.errPitch = (Math.random() * 2 - 1) * D.err * 1.5 * D2R; }
+        if (best !== this.target || !wasVisible) { this.reactT = D.react * this.reactMul * (0.8 + Math.random() * 0.5); this.errYaw = (Math.random() * 2 - 1) * D.err * 2.5 * D2R; this.errPitch = (Math.random() * 2 - 1) * D.err * 1.5 * D2R; }
         this.target = best; this.lastSeen = best.pos.clone(); this.seenAt = ctx.time;
         this.aimHead = Math.random() < D.head;
+      } else if (ctx.objective && (this.obj = ctx.objective(this))) {
+        // a goal to go for (Capture the Flag: the flag, or whoever has it, seen through walls)
+        if (!this.roam || this.roam.distanceTo(this.obj) > 2.5) { const n = ctx.nav.nearest(this.obj.x, this.obj.y, this.obj.z); this.roam = n ? new THREE.Vector3(n.x, n.y, n.z) : this.obj.clone(); this.pathT = 0; }
+        this.lastSeen = this.roam; this.lookAt = null;
       } else if (ctx.time - this.seenAt > 4) {
         // lost track: no wallhack. Roam the map until they see or hear someone.
         this.roamT = (this.roamT || 0) - 0.17;
@@ -191,7 +207,11 @@ export class Bot {
     const aimErr = Math.abs(dyaw) + Math.abs(wantPitch - this.pitch);
 
     // ---- shoot
-    if (ctx.live && T && this.visible && this.reactT <= 0 && this.blindT <= 0 && this.reloadT <= 0) {
+    if (ctx.live && T && this.visible && this.reactT <= 0 && this.blindT <= 0 && this.melee) {
+      // knife: stab once they're in reach and roughly in front
+      const dist = T.pos.distanceTo(m.pos);
+      if (this.cd <= 0 && dist < this.melee.range + 0.35 && Math.abs(dyaw) < 0.6) { this.cd = this.melee.swing + 0.15; ctx.melee && ctx.melee(this, T, this.melee); }
+    } else if (ctx.live && T && this.visible && this.reactT <= 0 && this.blindT <= 0 && this.reloadT <= 0) {
       const dist = T.pos.distanceTo(m.pos);
       if (this.mag <= 0) this.reloadT = this.def.reload;
       else if (this.cd <= 0 && aimErr < D.cone * D2R && dist < (this.def.falloff ? this.def.falloff[1] * 1.6 : 60)) this.fire(ctx, D);
@@ -203,7 +223,7 @@ export class Bot {
       if (T && this.visible) {
         const to = T.pos.clone().sub(m.pos); to.y = 0;
         const dist = to.length(); to.normalize();
-        const ideal = IDEAL[this.def.kind] || 14;
+        const ideal = this.melee ? 0.8 : this.scoped ? 22 : IDEAL[this.def.kind] || 14;
         const fw = dist > ideal + 3 ? 1 : dist < ideal - 3 ? -0.7 : 0;
         if (this.strafeT <= 0) { this.strafeT = 0.45 + Math.random() * 0.9; this.strafe = Math.random() < 0.5 ? -1 : 1; if (Math.random() < 0.15) this.strafe = 0; }
         wx = to.x * fw - to.z * this.strafe; wz = to.z * fw + to.x * this.strafe;
@@ -218,7 +238,7 @@ export class Bot {
         if (Math.random() < D.tech * dt * 0.3 && m.hSpeed > 6) crouch = true;
       } else if (this.lastSeen) { wx = this.lastSeen.x - m.pos.x; wz = this.lastSeen.z - m.pos.z; }
       // utility: frag where they were last seen when we can't see them
-      if (!this.visible && this.lastSeen && this.fragCd <= 0 && ctx.time - this.seenAt < 3 && Math.random() < D.frag) {
+      if (!this.noUtil && !this.visible && this.lastSeen && this.fragCd <= 0 && ctx.time - this.seenAt < 3 && Math.random() < D.frag) {
         const d = Math.hypot(this.lastSeen.x - m.pos.x, this.lastSeen.z - m.pos.z);
         if (d > 6 && d < 20) { ctx.throwFrag(this, this.lastSeen); this.fragCd = 14 + Math.random() * 8; }
         else this.fragCd = 2;
@@ -266,7 +286,7 @@ export class Bot {
     const cp = Math.cos(this.pitch);
     const f = new THREE.Vector3(-Math.sin(this.yaw) * cp, Math.sin(this.pitch), -Math.cos(this.yaw) * cp);
     const r = new THREE.Vector3(Math.cos(this.yaw), 0, -Math.sin(this.yaw)), u = new THREE.Vector3().crossVectors(r, f);
-    const sp = (d.spreadHip * 0.55 + (this.mover.onGround ? 0 : 1)) * D2R;
+    const sp = ((this.scoped ? d.spreadAds || 0 : d.spreadHip * 0.55) + (this.mover.onGround ? 0 : 1)) * D2R;
     const dirs = [];
     for (let i = 0; i < (d.pellets || 1); i++) {
       const a = sp * Math.sqrt(Math.random()), th = Math.random() * Math.PI * 2;

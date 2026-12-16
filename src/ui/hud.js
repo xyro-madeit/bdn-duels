@@ -31,7 +31,12 @@ export class Hud {
       <div id="pkHud"><b></b><small></small><i></i></div>
       <div id="hurtRing"></div>
       <div id="vignette"></div>
-      <div id="kcLabel"></div>`);
+      <div id="kcLabel"></div>
+      <div id="announce"><b></b><small></small></div>
+      <div id="podium"></div>
+      <div id="flagOv"></div>
+      <div id="sdHint"></div>`);
+    this.annT = 0;
     this.bigT = 0; this.hurtT = 0; this.lastHp = 100; this.roundKey = ''; this.chats = new Map(); this.profileOf = null;
     this.xh = root.querySelector('#xh');
     this.hm = root.querySelector('#hm');
@@ -150,14 +155,23 @@ export class Hud {
     };
     let key, build;
     if (match.mode.ffa) {
-      const order = [...match.actors].sort((a, b) => (b.kills || 0) - (a.kills || 0));
-      key = 'ffa|' + match.mode.goal + '|' + order.map((a) => [a.name, a.kills || 0, a.alive, chatKey(a), prof(a).img ? 1 : 0].join(',')).join(';');
-      build = () => `<div class="ffa"><span>${match.mode.name}</span><b>${player.kills || 0}</b><small>/ ${match.mode.goal}</small></div>`
-        + `<div class="pfrow">${order.map((a) => `<div class="pfk">${pf(a)}<em>${a.kills || 0}</em></div>`).join('')}</div>`;
+      // like the team bar: you on the left (teal), the leader among the others on the right (red), the clock or the
+      // goal between, and every player's headshot and score in a row underneath
+      const pts = (a) => (match.points ? match.points(a) : a.kills || 0);
+      const order = match.ranking ? match.ranking() : [...match.actors].sort((a, b) => pts(b) - pts(a));
+      const rival = order.find((a) => a !== player) || player;
+      const left = match.timeLeft ? match.timeLeft() : null, goal = match.goal ?? match.mode.goal;
+      const clock = left != null ? `${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')}` : `FIRST TO ${goal}`;
+      const tag = (match.variantName || match.mode.name).toUpperCase();
+      key = 'ffa|' + clock + '|' + tag + '|' + order.map((a) => [a.name, pts(a), a.alive, a.flag ? 1 : 0, chatKey(a), prof(a).img ? 1 : 0].join(',')).join(';');
+      const big = (a, cls) => `<div class="bn ${cls}">${cls === 'ally' ? `<div class="tm">${pf(a)}</div><b>${pts(a)}</b>` : `<b>${pts(a)}</b><div class="tm">${pf(a)}</div>`}</div>`;
+      build = () => `<div class="ffa2">${big(player, 'ally')}<div class="clock"><small>${tag}</small><b>${clock}</b></div>${big(rival, 'enemy t1')}</div>`
+        + `<div class="pfrow">${order.map((a, i) => `<div class="pfk${a.flag ? ' flag' : ''}">${pf(a)}<em><small>#${i + 1}</small>${pts(a)}</em></div>`).join('')}</div>`;
     } else {
       const team = (t) => match.actors.filter((a) => a.team === t);
       key = 'tm|' + match.round + '|' + match.mode.goal + '|' + match.mode.teams.map((_, t) => match.score[t] + ':' + team(t).map((a) => [a.name, a.alive, chatKey(a), prof(a).img ? 1 : 0, prof(a).dev].join(',')).join(';')).join('|');
-      const banner = (t, left) => { const ps = `<div class="tm">${team(t).map(pf).join('')}</div>`, sc = `<b>${match.score[t]}</b>`; return `<div class="bn ${t === 0 ? 'ally' : 'enemy'} t${t}">${left ? ps + sc : sc + ps}</div>`; };
+      const mine = player.team ?? 0; // (online parties: your team can be any of them)
+      const banner = (t, left) => { const ps = `<div class="tm">${team(t).map(pf).join('')}</div>`, sc = `<b>${match.score[t]}</b>`; return `<div class="bn ${t === mine ? 'ally' : 'enemy'} t${t}">${left ? ps + sc : sc + ps}</div>`; };
       build = () => banner(0, true) + `<div class="clock"><small>ROUND ${match.round}</small><b>FIRST TO ${match.mode.goal}</b></div>` + match.mode.teams.map((_, t) => (t ? banner(t, false) : '')).join('');
     }
     if (key !== this.roundKey) { el.innerHTML = build(); this.roundKey = key; }
@@ -175,10 +189,30 @@ export class Hud {
     el.classList.add('on');
   }
 
+  // a headline under the scoreboard (Capture the Flag: "VEX HAS CAPTURED THE FLAG")
+  announce(text, sub = '', kind = 'red') {
+    const a = this.root.querySelector('#announce');
+    a.querySelector('b').textContent = text; a.querySelector('small').textContent = sub;
+    a.className = 'on ' + kind; this.annT = 2.6;
+    void a.offsetWidth; a.classList.add('pop');
+  }
+  // the final standings at the end of a free-for-all: rows = [{ place, name, pts, img, me }] (top 5)
+  podium(rows, unit = 'KILLS') {
+    const el = this.root.querySelector('#podium');
+    if (!rows) { el.className = ''; el.innerHTML = ''; return; }
+    const suf = (n) => (n === 1 ? 'ST' : n === 2 ? 'ND' : n === 3 ? 'RD' : 'TH');
+    el.innerHTML = `<div class="pd-h">FINAL STANDINGS</div>` + rows.map((r, i) => `<div class="pd-r p${r.place}${r.me ? ' me' : ''}" style="animation-delay:${0.15 + i * 0.22}s"><span class="pd-n">${r.place}<sup>${suf(r.place)}</sup></span><span class="pd-av">${r.img ? `<img src="${r.img}" alt="">` : ''}</span><b>${esc(r.name)}</b><em>${r.pts} <small>${unit}</small></em></div>`).join('');
+    el.className = 'on';
+  }
+  // you carry the flag: a red edge on the screen; a persistent hint line (Sniper Deathmatch: "knife kill to win")
+  flagCarrier(on) { const el = this.root.querySelector('#flagOv'); if (el.classList.contains('on') !== !!on) el.classList.toggle('on', !!on); }
+  sdHint(text) { const el = this.root.querySelector('#sdHint'); const t = text || ''; if (el.textContent !== t) { el.textContent = t; el.classList.toggle('on', !!t); } }
+
   toast(text) { const t = this.root.querySelector('#toast'); t.textContent = text; t.style.opacity = 1; this.toastT = 1.4; }
 
   update(dt, ws, camera) {
     this.clock += dt;
+    if (this.annT > 0) { this.annT -= dt; if (this.annT <= 0) this.root.querySelector('#announce').className = ''; }
     // crosshair: arms sit at the actual spread radius in pixels
     const d = ws.def;
     const vf = THREE.MathUtils.degToRad(camera.fov) / 2;

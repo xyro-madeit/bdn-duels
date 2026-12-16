@@ -2,7 +2,7 @@
 //  - Supabase Realtime (when VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY, or Vercel's NEXT_PUBLIC_SUPABASE_* names, are set): works across the internet.
 //  - Local (BroadcastChannel): tabs of the same browser on this machine. Used for testing without keys,
 //    or forced with ?net=local.
-// API: const ch = await joinChannel(name, meta); ch.send(type, data); ch.onMsg = (type, data, from) => {};
+// API: const ch = await joinChannel(name, meta); ch.send(type, data); ch.onMsg = (type, data, from) => {}; ch.update(meta);
 //      ch.onPeers = (peers) => {};  peers = [{ id, ...meta }] (includes you); ch.leave();
 // No database tables: broadcast + presence only.
 
@@ -41,6 +41,7 @@ async function joinSupabase(name, meta) {
     });
   });
   ch.send = (k, d) => c.send({ type: 'broadcast', event: 'm', payload: { k, d, f: myId } });
+  ch.update = (m) => c.track({ ...m }); // change what others see of you in presence
   ch.leave = () => { try { c.untrack(); sb.removeChannel(c); } catch (e) {} };
   return ch;
 }
@@ -63,6 +64,7 @@ function joinLocal(name, meta) {
     ch.onMsg && ch.onMsg(data.k, data.d, data.f);
   };
   const beat = () => bc.postMessage({ k: '_p', d: meta, f: myId });
+  ch.update = (m) => { meta = { ...m }; seen.set(myId, { id: myId, ...meta, at: Infinity }); beat(); ch.peers = []; sync(); };
   const iv = setInterval(() => { beat(); sync(); }, 500);
   const bye = () => { try { bc.postMessage({ k: '_bye', f: myId }); } catch (e) {} };
   addEventListener('pagehide', bye);
