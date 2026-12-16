@@ -29,6 +29,7 @@ import { Mover, MOVE } from './physics/move.js';
 import { buildMap } from './world/build.js';
 import { CRATE_YARD } from './world/maps/crateyard.js';
 import { parkourLevel, PARKOUR_COUNT, levelName, PK_KITS, PK_CHARGE } from './world/maps/parkour.js';
+import { ParkourLive } from './world/parkourLive.js';
 import { MAPS } from './world/maps/index.js';
 import { LEDGE_LAB } from './world/maps/ledgelab.js';
 import { FPSCamera } from './fps/camera.js';
@@ -175,7 +176,7 @@ function loadPk() {
   try { const s = JSON.parse(localStorage.getItem(PK_KEY)); if (s && s.unlocked) return { unlocked: Math.min(PARKOUR_COUNT, s.unlocked), cur: s.cur || 1, best: s.best || {} }; } catch (e) {}
   return { unlocked: 1, cur: 1, best: {} };
 }
-const pk = { save: loadPk(), lvl: null, ci: -1, t: 0, done: false, kit: null, charges: {}, picks: null };
+const pk = { save: loadPk(), lvl: null, ci: -1, t: 0, done: false, kit: null, charges: {}, picks: null, live: null }; // live: the level's moving parts and lava creatures
 const savePk = () => { try { localStorage.setItem(PK_KEY, JSON.stringify(pk.save)); } catch (e) {} };
 function respawn() {
   if (pk.lvl && map === pk.lvl) { pkRespawn(); return; }
@@ -370,6 +371,9 @@ let spectate = null;       // ally actor we're watching after death
 let matchTime = 0;
 const isRange = () => !match || match.mode.range;
 const inParkour = () => !!(match && match.mode.parkour && pk.lvl && map === pk.lvl);
+// parkour level with nothing handed to you: no weapon in hand, no shooting, swinging or abilities
+const pkUnarmed = () => inParkour() && !!pk.kit && !!PK_KITS[pk.kit].unarmed;
+const NO_COMBAT = { fireHeld: false, firePressed: false, adsHeld: false, ads: false, reloadPressed: false, inspectPressed: false, utilPressed: false, abilityPressed: false, slot: null, wheel: 0, lastPressed: false };
 // load parkour level n: its room, its weapons, you on the start platform
 // `done`: [title, time] for the level you just finished (the next one loads straight away)
 function pkLoad(n, done = null) {
@@ -378,6 +382,7 @@ function pkLoad(n, done = null) {
   pk.lvl = L; pk.ci = -1; pk.t = 0; pk.done = false; pk.kit = null;
   pk.save.cur = n; savePk();
   loadMap(L);
+  if (!pk.live || pk.live.map !== L) pk.live = new ParkourLive(L, world, mapGroup, { sound: (k) => sfx[k] && sfx[k]() });
   pkPickups(L);
   pkRespawn();
   if (done) hud.big(done[0], `${done[1]} · NEXT: ${n}. ${levelName(n).toUpperCase()}`);
@@ -405,6 +410,7 @@ function pkRespawn() {
   const L = pk.lvl, s = pk.ci >= 0 ? L.checks[pk.ci] : L.spawn;
   if (pk.kit !== s.kit) pkKit(s.kit); // back to the weapons you had at that checkpoint
   pkRefill(s.need);
+  if (pk.live) pk.live.reset();
   me.spawn(s.x, s.y + 0.01, s.z); me.vel.set(0, 0, 0);
   input.yaw = s.yaw || 0; input.pitch = 0;
   const hold = PK_KITS[pk.kit].hold;
@@ -427,7 +433,7 @@ function pkPickups(L) {
 function pkHud() {
   const el = document.getElementById('pkHud'); if (!el) return;
   const L = pk.lvl, on = !!(L && match && match.mode.parkour);
-  el.classList.toggle('on', on); if (!on) return;
+  el.classList.toggle('on', on); document.body.classList.toggle('pkUnarmed', on && pkUnarmed()); if (!on) return;
   el.querySelector('b').textContent = `${L.level}. ${levelName(L.level)}`;
   const ch = Object.keys(pk.charges).map((k) => ` · ${PK_CHARGE[k]} ${pk.charges[k]}`).join('');
   el.querySelector('small').textContent = `LEVEL ${L.level} / ${PARKOUR_COUNT} · ${fmtTime(pk.t)}${pk.ci >= 0 ? ` · CHECKPOINT ${pk.ci + 1}` : ''}${ch}`;
@@ -460,7 +466,7 @@ function pkStep(dt) {
 // Everything `attacker` can damage: enemy actors (+ dummies in the range)
 function targetsFor(attacker = player) {
   const out = [];
-  if (isRange()) { if (attacker === player) for (const d of dummies) if (d.alive) out.push(d); }
+  if (isRange()) { if (attacker === player) { for (const d of dummies) if (d.alive) out.push(d); if (pk.live && inParkour()) out.push(...pk.live.targets()); } }
   else for (const a of match.actors) if (a !== attacker && a.alive && (match.mode.ffa || a.team !== attacker.team)) out.push(a);
   return out;
 }
@@ -522,6 +528,7 @@ function dealDamage(dm, dmg, head, point, quiet, attacker = player, weapon = ws.
 }
 
 function onKilled(victim, killer, weapon, head) {
+  if (victim.isLava) { sfx.brickBreak(); return; } // a parkour lava creature: it sinks and comes back (parkourLive.js)
   if (victim.isDummy) { victim.finished = true; if (killer === player) playFinisher(settings.finisher, victim.pos.clone(), victim.model.rotation.y, 0xd8433a, victim.model, victim.lastHit); return; }
   // online: tell the opponent first, so they count the kill before the host's round-over arrives
   if (victim === player) nsend('dead', { by: killer && killer.isRemote ? 1 : 0, w: weapon && weapon.id, head: !!head });
@@ -1300,7 +1307,7 @@ function startMatch(modeId, { defer = false } = {}) {
   const ids = Object.keys(MAPS), pkMode = !!MODES[modeId].parkour;
   loadMap(pkMode ? parkourLevel(Math.min(pk.save.cur, pk.save.unlocked)) : range ? 'crateyard' : settings.map === 'random' ? ids[Math.floor(Math.random() * ids.length)] : settings.map);
   for (const d of dummies) { d.model.visible = range && !pkMode; d.alive = range && !pkMode; d.hp = d.maxHp; d.bar.draw(1); }
-  if (!pkMode) { pk.lvl = null; pkPickups(null); pkHud(); }
+  if (!pkMode) { pk.lvl = null; pk.live = null; pkPickups(null); pkHud(); }
   match = new Match(modeId, {
     map, player,
     makeBot: (team, colorIdx) => { const b = new Bot(scene, world, team, { colorIdx }); bots.push(b); return b; },
@@ -1959,9 +1966,10 @@ const LOOP = {
     if (!player.alive) { proj.update(dt); updateShields(dt); bricks.update(dt); return; }
     ws.slowMul = slowOf(player) || 1; ws.frozen = isFrozen(player);
     if (ws.frozen && me.onGround) { me.vel.x = 0; me.vel.z = 0; } // frozen solid: no sliding either
+    if (pk.live && inParkour()) pk.live.pre(dt, me); // moving platforms carry you, wind, boost pads
     me.step(dt, cmd);
     ws.infinite = isRange();
-    ws.tick(dt, cmd, me, input);
+    ws.tick(dt, pkUnarmed() ? { ...cmd, ...NO_COMBAT } : cmd, me, input);
     input.adsSensMul = 1 + (ws.def.adsSens - 1) * ws.adsT;
     if (me.stepOffset) fcam.onStep(me.stepOffset);
     // footsteps: one per stride while running on the ground (quiet when crouched, none while sliding)
@@ -1969,6 +1977,10 @@ const LOOP = {
     fcam.onEvents(me.events);
     for (const e of me.events) { if (e.type === 'land') sfx.land(e.v); if (e.type === 'slide') sfx.slide(); if (e.type === 'ledge') onLedgeSnap(e.v); }
     if (inParkour()) pkStep(dt);
+    if (pk.live && inParkour() && !pk.done) { // spinning bars, laser gates, lava creatures and their fireballs
+      const got = pk.live.post(dt, me);
+      if (got) { hud.toast(got === 'burn' ? 'BURNED!' : got === 'laser' ? 'ZAPPED!' : 'KNOCKED OFF!'); sfx.hurt(); fcam.shake(0.01, 0.2); respawn(); }
+    }
     if (!floaty && me.events.some((e) => e.type === 'fell')) { if (isRange()) respawn(); else { player.hp = 0; player.alive = false; player.deaths++; onKilled(player, null, null, false); } }
     // scythe dash: damages everything it passes through, once each
     if (dashHits) {
@@ -2029,7 +2041,7 @@ const LOOP = {
       hud.spectate(null);
     }
     vm.setWeapon(ws.def);
-    vm.hidden = thirdPerson || !player.alive || (!!ws.def.scope && ws.adsT > 0.85 && settings.aimAnim !== false); // scoped: the HUD scope replaces the gun
+    vm.hidden = thirdPerson || !player.alive || pkUnarmed() || (!!ws.def.scope && ws.adsT > 0.85 && settings.aimAnim !== false); // scoped: the HUD scope replaces the gun
     vm.update(dt, ws, me, fcam, input.takeLook());
     impacts.update(dt);
     hud.update(dt, ws, camera);
@@ -2075,7 +2087,7 @@ window.BDN = { THREE, sfx, renderer, scene, sun, PR, loop: LOOP_CTL,
   me, input, MOVE, respawn, ws, dummies, GLOW, dealDamage, hud, chat, WEAPONS, hitscan, debug, proj, vm, camera, impacts,
   get loadout() { return loadout; }, offlineFlow, startSearch, pickScreen, loading,
   get match() { return match; }, get net() { return net; }, fcam, progress, renderLevel, get bots() { return bots; }, player, startMatch, get nav() { return nav; }, killcam, settings, loadMap, get map() { return map; }, world,
-  set god(v) { godMode = v; }, botCtx,
+  set god(v) { godMode = v; }, botCtx, pk, pkLoad, // (parkour: pk.save.unlocked = 300; pkLoad(n))
   // headless: run the full game step for `sec` seconds of game time
   run(sec) { for (let i = 0; i < sec * 120; i++) LOOP.step(1 / 120); },
   // GPU-synced cost of one full frame (world + viewmodel), in ms

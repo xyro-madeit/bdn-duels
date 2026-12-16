@@ -14,7 +14,6 @@ export function buildMap(scene, world, map) {
   const group = new THREE.Group();
   group.userData.isMap = true;
   const buckets = {};
-  const col = new THREE.Color();
   // decor blocks render but don't collide (skylines, distant mountains)
   const all = map.blocks.map((b) => [...b, true]).concat((map.decor || []).map((b) => [...b, false]));
   // mesh maps (made from a model): collide with the sliced boxes, draw the model's own triangles
@@ -25,35 +24,8 @@ export function buildMap(scene, world, map) {
     // (paint: road lines, stripes, paths don't collide). Surface 'none': an invisible barrier that also eats projectiles
     if (solid && y1 - y0 > 0.03) world.add([x0, y0, z0], [x1, y1, z1], surf === 'none' ? { barrier: true } : {});
     if (key === 'ground' || surf === 'none') continue;
-    const rad = surf === 'soft' ? Math.min(0.35, (x1 - x0) / 2.2, (y1 - y0) / 2.2, (z1 - z0) / 2.2) : 0;
-    const g = rad > 0.02 ? new RoundedBoxGeometry(x1 - x0, y1 - y0, z1 - z0, 2, rad) : new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0);
-    g.translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
-    const pos = g.attributes.position, nor = g.attributes.normal, uv = g.attributes.uv;
-    const colors = new Float32Array(pos.count * 3);
-    col.set(map.palette[key] || '#888888');
-    const jitter = 0.94 + (Math.abs(Math.sin(x0 * 12.9 + z0 * 78.2 + y0 * 3.7)) * 0.12);
+    const g = blockGeometry(map, [x0, y0, z0, x1, y1, z1, key]);
     const toon = toonOf(surf);
-    const grid = surf === 'grid' || surf === 'gridwall';
-    const tile = toon ? toon.tile : surf === 'container' ? 2.6 : grid ? map.gridTile || GRID_TILE : surf.startsWith('img:') ? map.texTile || 2 : 2;
-    // grid tiles: every face is split into whole tiles, edge to edge (no cut-off tiles at the edges)
-    const fit = (v, lo, hi) => ((v - lo) / (hi - lo)) * Math.max(1, Math.round((hi - lo) / tile));
-    for (let i = 0; i < pos.count; i++) {
-      const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
-      const nx = Math.abs(nor.getX(i)), ny = Math.abs(nor.getY(i));
-      if (grid) {
-        if (ny > 0.5) uv.setXY(i, fit(x, x0, x1), fit(z, z0, z1));
-        else if (nx > 0.5) uv.setXY(i, fit(z, z0, z1), fit(y, y0, y1));
-        else uv.setXY(i, fit(x, x0, x1), fit(y, y0, y1));
-      }
-      // box projection: pick the plane facing the normal
-      else if (ny > 0.5) uv.setXY(i, x / tile, z / tile);
-      else if (nx > 0.5) uv.setXY(i, z / tile, y / tile);
-      else uv.setXY(i, x / tile, y / tile);
-      let k = jitter;
-      if (ny < 0.5 && y - y0 < 0.01) k *= 0.7; // contact shadow at the base
-      colors[i * 3] = col.r * k; colors[i * 3 + 1] = col.g * k; colors[i * 3 + 2] = col.b * k;
-    }
-    g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     if (toon && toon.side) { // cartoon kinds can dress the sides differently (grass on top, dirt down the sides)
       const [top, side] = splitTop(g);
       if (top) (buckets[surf] || (buckets[surf] = [])).push(top);
@@ -108,6 +80,45 @@ export function buildMap(scene, world, map) {
 
   scene.add(group);
   return group;
+}
+
+// One map block as a box geometry: world-scale UVs and the palette colour as vertex tint (with a contact shadow at the
+// base). `at` [x, y, z] builds it centred there instead of at the block's own place (parkour's moving platforms).
+export function surfaceOf(map, key) { return (map.surfaces && map.surfaces[key]) || SURFACE[key] || 'concrete'; }
+export function blockGeometry(map, [x0, y0, z0, x1, y1, z1, key], at = null) {
+  const surf = surfaceOf(map, key), col = new THREE.Color();
+  const R = surf === 'soft' ? 0.35 : (map.round && map.round[key]) || 0; // map.round: a corner radius per block key
+  const rad = R ? Math.min(R, (x1 - x0) / 2.2, (y1 - y0) / 2.2, (z1 - z0) / 2.2) : 0;
+  const g = rad > 0.02 ? new RoundedBoxGeometry(x1 - x0, y1 - y0, z1 - z0, surf === 'soft' ? 2 : 3, rad) : new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0);
+  g.translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
+  const pos = g.attributes.position, nor = g.attributes.normal, uv = g.attributes.uv;
+  const colors = new Float32Array(pos.count * 3);
+  col.set(map.palette[key] || '#888888');
+  const jitter = 0.94 + (Math.abs(Math.sin(x0 * 12.9 + z0 * 78.2 + y0 * 3.7)) * 0.12);
+  const toon = toonOf(surf);
+  const grid = surf === 'grid' || surf === 'gridwall';
+  const tile = toon ? toon.tile : surf === 'container' ? 2.6 : grid ? map.gridTile || GRID_TILE : surf.startsWith('img:') ? map.texTile || 2 : 2;
+  // grid tiles: every face is split into whole tiles, edge to edge (no cut-off tiles at the edges)
+  const fit = (v, lo, hi) => ((v - lo) / (hi - lo)) * Math.max(1, Math.round((hi - lo) / tile));
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    const nx = Math.abs(nor.getX(i)), ny = Math.abs(nor.getY(i));
+    if (grid) {
+      if (ny > 0.5) uv.setXY(i, fit(x, x0, x1), fit(z, z0, z1));
+      else if (nx > 0.5) uv.setXY(i, fit(z, z0, z1), fit(y, y0, y1));
+      else uv.setXY(i, fit(x, x0, x1), fit(y, y0, y1));
+    }
+    // box projection: pick the plane facing the normal
+    else if (ny > 0.5) uv.setXY(i, x / tile, z / tile);
+    else if (nx > 0.5) uv.setXY(i, z / tile, y / tile);
+    else uv.setXY(i, x / tile, y / tile);
+    let k = jitter;
+    if (ny < 0.5 && y - y0 < 0.01) k *= 0.7; // contact shadow at the base
+    colors[i * 3] = col.r * k; colors[i * 3 + 1] = col.g * k; colors[i * 3 + 2] = col.b * k;
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  if (at) g.translate(at[0] - (x0 + x1) / 2, at[1] - (y0 + y1) / 2, at[2] - (z0 + z1) / 2);
+  return g;
 }
 
 // A model's triangle soup -> one textured mesh. Triangles are grouped into faces (same plane,
@@ -271,7 +282,7 @@ function canvasTex(size, draw, srgb = true) {
 function noise(g, s, n, a, light = false) { for (let i = 0; i < n; i++) { const v = light ? 255 : 0; g.fillStyle = `rgba(${v},${v},${v},${Math.random() * a})`; const r = Math.random() * 2.5 + 0.5; g.fillRect(Math.random() * s, Math.random() * s, r, r); } }
 function stains(g, s, n) { for (let i = 0; i < n; i++) { const x = Math.random() * s, y = Math.random() * s, r = 20 + Math.random() * 60; const gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, `rgba(0,0,0,${0.04 + Math.random() * 0.06})`); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(x - r, y - r, r * 2, r * 2); } }
 
-function surfaceMaterial(kind) {
+export function surfaceMaterial(kind) {
   if (CACHE[kind]) return CACHE[kind].clone();
   let map, bump = null, rough = 0.85, metal = 0;
   const toon = toonOf(kind);

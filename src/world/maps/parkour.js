@@ -14,17 +14,19 @@
 // To add a hand-made level: append to LEVELS (they're numbered by position). Levels past those are generated from the
 // same tested segments (genLevel), with gaps kept inside the ranges the hand-made levels already use.
 
+// You only ever hold what a level hands you. 'base' levels are empty-handed: the hidden, inert Katana there only keeps
+// the run speed the courses were measured with (main.js hides it and drops every combat input; see pkUnarmed).
 export const PK_KITS = {
-  base:    { loadout: ['wasp', 'sidekick', 'katana', 'smoke'], hold: 2 },
-  daggers: { loadout: ['wasp', 'daggers', 'katana', 'smoke'], hold: 1 },
-  rpg:     { loadout: ['rpg', 'sidekick', 'katana', 'smoke'], hold: 0 },
-  fists:   { loadout: ['wasp', 'sidekick', 'fists', 'smoke'], hold: 2 },
-  quill:   { loadout: ['quill', 'sidekick', 'katana', 'smoke'], hold: 0 },
-  scythe:  { loadout: ['wasp', 'sidekick', 'scythe', 'smoke'], hold: 2 },
-  knife:   { loadout: ['wasp', 'sidekick', 'knife', 'smoke'], hold: 2 },
-  twin:    { loadout: ['twinfang', 'sidekick', 'katana', 'smoke'], hold: 0 },
-  mixA:    { loadout: ['rpg', 'daggers', 'scythe', 'smoke'], hold: 1 },
-  mixB:    { loadout: ['quill', 'daggers', 'fists', 'smoke'], hold: 2 },
+  base:    { loadout: ['katana'], hold: 0, unarmed: true },
+  daggers: { loadout: ['daggers'], hold: 0 },
+  rpg:     { loadout: ['rpg'], hold: 0 },
+  fists:   { loadout: ['fists'], hold: 0 },
+  quill:   { loadout: ['quill'], hold: 0 },
+  scythe:  { loadout: ['scythe'], hold: 0 },
+  knife:   { loadout: ['knife'], hold: 0 },
+  twin:    { loadout: ['twinfang'], hold: 0 },
+  mixA:    { loadout: ['rpg', 'daggers', 'scythe'], hold: 1 },
+  mixB:    { loadout: ['quill', 'daggers', 'fists'], hold: 2 },
 };
 // the weapon each kit is built around (shown floating over its pickup)
 export const PK_SIG = { daggers: 'daggers', rpg: 'rpg', fists: 'fists', quill: 'quill', scythe: 'scythe', knife: 'knife', twin: 'twinfang' };
@@ -38,8 +40,16 @@ const THEMES = [
   { p: ['#f97316', '#a3e635', '#38bdf8'], run: '#fafaf9', roof: '#e11d48', wall: '#3a2a22', sky: ['#2a1a12', '#46291b', '#6a3e27'], lava: '#ffb020' },
   { p: ['#c084fc', '#22d3ee', '#facc15'], run: '#f5f3ff', roof: '#f43f5e', wall: '#2a2140', sky: ['#1a1230', '#2b1e4d', '#40306e'], lava: '#ff3d7f' },
   { p: ['#f8fafc', '#fb7185', '#60a5fa'], run: '#e2e8f0', roof: '#f59e0b', wall: '#1f2430', sky: ['#0f131c', '#1c2333', '#2b3550'], lava: '#ff6a00' },
+  // (161 on: five more, so the 300 levels cycle through ten looks)
+  { p: ['#2dd4bf', '#f0abfc', '#fde047'], run: '#ecfeff', roof: '#7c3aed', wall: '#16302e', sky: ['#081c1a', '#0f3330', '#1a4d48'], lava: '#ff2e63' },
+  { p: ['#fb923c', '#4ade80', '#818cf8'], run: '#fff7ed', roof: '#0f766e', wall: '#33221a', sky: ['#24140c', '#3b2112', '#5c341c'], lava: '#ff7b00' },
+  { p: ['#e879f9', '#67e8f9', '#bef264'], run: '#fdf4ff', roof: '#be123c', wall: '#2a1531', sky: ['#160a1c', '#2a1236', '#431d55'], lava: '#ff4400' },
+  { p: ['#93c5fd', '#fca5a5', '#fcd34d'], run: '#f8fafc', roof: '#1d4ed8', wall: '#1b2638', sky: ['#0a1220', '#14223a', '#203457'], lava: '#ff5500' },
+  { p: ['#facc15', '#f87171', '#a78bfa'], run: '#fefce8', roof: '#111827', wall: '#2b2410', sky: ['#1a1505', '#2e260b', '#4a3d14'], lava: '#ff3300' },
 ];
 
+// the lists a corner swings round (everything placed in the world)
+const ROT_KEYS = ['blocks', 'decor', 'pads', 'teleports', 'checks', 'pickups', 'movers', 'crumbles', 'blinks', 'sweepers', 'lasers', 'winds', 'boosts', 'enemies'];
 const launchV = (h) => Math.sqrt((h - 0.073) * 54 + 2.56); // pad speed for an apex h m above the pad (move.js gravity)
 
 function rng(seed) { // mulberry32: the same level always comes out the same
@@ -55,6 +65,11 @@ class Course {
     this.kit = kit; this.sec = {};
     this.x = 0; this.y = 6; this.z = 0; this.w = 0; this.d = 0; this.pi = 0; this.lane0 = 0;
     this.lane = 0; this.lanes = []; // x extent of each teleporter lane's platforms
+    // moving parts (see parkourLive.js): platforms that slide, crumble or blink, spinning bars, laser gates, wind, boost
+    // pads and lava creatures
+    this.movers = []; this.crumbles = []; this.blinks = []; this.sweepers = []; this.lasers = []; this.winds = []; this.boosts = []; this.enemies = [];
+    this.gaps = [];               // every plain jump between two platforms (lava creatures leap across these)
+    this.turns = []; this.heading = 0; this.tpUsed = false;
   }
   use(key) { this.sec[key] = (this.sec[key] || 0) + 1; return this; } // this section needs one more of `key`
   rr(a, b) { return a + (b - a) * this.r(); }
@@ -69,11 +84,17 @@ class Course {
   }
   // next platform: `gap` m ahead of the cursor's front edge, dy up, dx sideways
   hop(gap, w, d = w, dy = 0, dx = 0, key) {
-    const cz = this.z - gap - d / 2;
-    this.x += dx; this.y += dy;
+    const cz = this.adv(gap, w, d, dy, dx);
     this.box(this.x, this.y, cz, w, d, key);
-    this.z = cz - d / 2; this.w = w; this.d = d;
     return this;
+  }
+  // move the cursor on to the next platform's place without building it (moving parts build their own); returns its z
+  adv(gap, w, d = w, dy = 0, dx = 0) {
+    const cz = this.z - gap - d / 2, px = this.x, py = this.y, pz = this.z, pw = this.w;
+    this.x += dx; this.y += dy;
+    if (gap >= 1.6 && gap <= 7 && Math.abs(dy) < 1.2) this.gaps.push({ x: (px + this.x) / 2, y: Math.max(py, this.y), z: pz - gap / 2, len: gap, w: Math.min(pw || w, w), tn: this.turns.length });
+    this.z = cz - d / 2; this.w = w; this.d = d;
+    return cz;
   }
   start() { this.box(0, this.y, -3.5, 7, 7, 'run'); this.z = -7; this.w = 7; this.d = 7; this.spawn = { x: 0, y: this.y, z: -2, yaw: 0, kit: this.kit, need: this.sec }; return this; }
   hops(n, { gap = [1.6, 2.6], size = [3, 4], dy = [0, 0], dx = [0, 0] } = {}) {
@@ -130,6 +151,8 @@ class Course {
   }
   // a teleporter: step on it and you're at the start of a new lane alongside
   tp() {
+    if (this.turns.length) return this.hops(2); // (lanes sit side by side in the unturned frame: they don't mix with turns)
+    this.tpUsed = true;
     this.hop(2, 4, 4);
     const a = [this.x, this.y, this.z + 2];
     this.lane0 = Math.max(this.lane0 + 30, this.lanes[this.lane].x1 + 18); this.lane++; this.x = this.lane0; this.z = 0; // (always well clear of this lane)
@@ -145,6 +168,132 @@ class Course {
     this.pickups.push({ x: this.x, y: this.y, z: this.z + 3, r: 1.8, kit, w: PK_SIG[kit] });
     this.blocks.push([this.x - 1.6, this.y + 0.005, this.z + 1.4, this.x + 1.6, this.y + 0.03, this.z + 4.6, 'pick']);
     this.kit = kit;
+    return this;
+  }
+  // ---- moving parts
+
+  // a corner: the course turns 90° left or right here (never doubling back on itself)
+  turn(dir = 0) {
+    if (this.tpUsed) return this;
+    if (this.heading) dir = -this.heading; else if (!dir) dir = this.r() < 0.5 ? -1 : 1;
+    this.hop(2.2, 6, 6, 0, 0, 'run');
+    this.turns.push({ mark: this.mark(), px: this.x, pz: this.z + 3, dir });
+    this.heading += dir;
+    return this;
+  }
+  // a slab riding back and forth across a long gap: ride it over
+  ferry(len = 12, w = 0.8) {
+    this.hop(2, 5, 5);
+    const top = this.y, z0 = this.z, s = 3.6, amp = (len - s - 0.8) / 2, mid = z0 - len / 2;
+    this.movers.push({ box: [this.x - s / 2, top - 0.6, mid - s / 2, this.x + s / 2, top, mid + s / 2, this.key()], dir: [0, 0, 1], amp, w, ph: Math.PI / 2 });
+    this.z = z0 - len;
+    return this.hop(0, 5, 5);
+  }
+  // a row of slabs sliding side to side: hop across as they line up
+  sliders(n = 3, amp = 2.8, w = 1.3) {
+    this.hop(2, 4, 4);
+    for (let i = 0; i < n; i++) {
+      const cz = this.adv(2.3, 3, 3);
+      this.movers.push({ box: [this.x - 1.5, this.y - 0.6, cz - 1.5, this.x + 1.5, this.y, cz + 1.5, this.key()], dir: [1, 0, 0], amp, w: w * (i % 2 ? -1 : 1), ph: i * 1.1 });
+    }
+    return this.hop(2.3, 4, 4);
+  }
+  // a lift going up and down: ride it to the high ledge
+  elevator(h = 5) {
+    this.hop(2, 5, 5);
+    const cz = this.adv(0.9, 3.6, 3.6);
+    this.movers.push({ box: [this.x - 1.8, this.y + h / 2 - 0.6, cz - 1.8, this.x + 1.8, this.y + h / 2, cz + 1.8, this.key()], dir: [0, 1, 0], amp: h / 2, w: 0.75, ph: -Math.PI / 2 });
+    return this.hop(0.9, 5, 5, h);
+  }
+  // platforms that crack and drop into the lava a moment after you land (they come back a few seconds later)
+  crumbleRun(n = 4, gap = 2.3, size = 3) {
+    for (let i = 0; i < n; i++) {
+      const cz = this.adv(gap, size, size, i % 3 === 2 ? 0.6 : 0, (i % 2 ? 1 : -1) * this.rr(0, 1.6));
+      this.crumbles.push({ box: [this.x - size / 2, this.y - 0.8, cz - size / 2, this.x + size / 2, this.y, cz + size / 2, 'crumble'] });
+    }
+    return this.hop(2.3, 4.5, 4.5);
+  }
+  // platforms that blink in and out, two sets taking turns (2.0 s on, 1.2 s off)
+  blinkRun(n = 4, gap = 2.4) {
+    for (let i = 0; i < n; i++) {
+      const cz = this.adv(gap, 3.2, 3.2);
+      this.blinks.push({ box: [this.x - 1.6, this.y - 0.7, cz - 1.6, this.x + 1.6, this.y, cz + 1.6, i % 2 ? 'blinkB' : 'blinkA'], period: 3.2, on: 2.0, ph: i % 2 ? 1.6 : 0 });
+    }
+    return this.hop(2.4, 4.5, 4.5);
+  }
+  // a big platform with a bar spinning round a post: jump the low bar, crouch or slide under the high one
+  sweeper(kind = 'low', w = 1.8) {
+    const S = 8;
+    this.hop(2.2, S, S);
+    const cz = this.z + S / 2, low = kind === 'low';
+    this.blocks.push([this.x - 0.35, this.y, cz - 0.35, this.x + 0.35, this.y + (low ? 0.95 : 1.75), cz + 0.35, 'roof']);
+    this.sweepers.push({ x: this.x, y: this.y, z: cz, R: S / 2 - 0.2, band: low ? [0.2, 0.7] : [1.2, 1.6], w: w * (this.r() < 0.5 ? -1 : 1), ph: this.rr(0, 6.28) });
+    return this;
+  }
+  // a runway crossed by laser curtains that switch on and off; each gate a beat after the one before
+  laserRun(n = 3, period = 2.4) {
+    const len = 3 + n * 4.6;
+    this.runway(len, 4);
+    for (let i = 0; i < n; i++) {
+      const zg = this.z + len - 3 - i * 4.6;
+      this.lasers.push({ box: [this.x - 2, this.y, zg - 0.08, this.x + 2, this.y + 2.8, zg + 0.08], period, on: period / 2, ph: -i * 0.62 });
+      for (const sx of [-1, 1]) this.blocks.push([this.x + sx * 2.18 - 0.18, this.y, zg - 0.22, this.x + sx * 2.18 + 0.18, this.y + 3, zg + 0.22, 'roof']);
+    }
+    return this;
+  }
+  // a narrow bridge in a crosswind that pushes you sideways (the wind turns round partway)
+  wind(len = 16, s = 3) {
+    this.runway(len, 2.4);
+    const parts = len > 18 ? 3 : 2, L = len / parts;
+    for (let k = 0; k < parts; k++) {
+      const z1 = this.z + len - k * L, z0 = z1 - L, sx = (k % 2 ? -1 : 1) * (this.r() < 0.5 ? -1 : 1);
+      this.winds.push({ box: [this.x - 7, this.y - 1, z0, this.x + 7, this.y + 6, z1], dir: [sx, 0, 0], s });
+    }
+    return this.hop(2, 4.5, 4.5);
+  }
+  // a boost pad at the end of a runway: it flings you across a gap far too wide to jump
+  boost(gap = 9) {
+    this.runway(8, 4);
+    this.boosts.push({ x: this.x, y: this.y, z: this.z + 2, r: 1.5, dir: [0, 0, -1], s: 18, vy: 11 }); // (simulated: ~13.7 m from the pad to the same height)
+    this.blocks.push([this.x - 1.5, this.y + 0.005, this.z + 0.5, this.x + 1.5, this.y + 0.03, this.z + 3.5, 'boost']);
+    return this.hop(gap, 6, 7);
+  }
+  // a chain of small islands with lava creatures leaping across every gap
+  lavaRun(n = 4) {
+    const g0 = this.gaps.length;
+    this.hops(n, { gap: [2.4, 3.0], size: [2.8, 3.2] });
+    for (const g of this.gaps.slice(g0)) this.leaper(g);
+    return this;
+  }
+  leaper(g, side = this.r() < 0.5 ? -1 : 1) {
+    if (g.used) return this; g.used = true;
+    const span = 6 + this.r() * 1.5;
+    this.enemies.push({ kind: 'leaper', from: [g.x - side * span, g.z], to: [g.x + side * span, g.z], apex: g.y + 1.1 + this.r() * 0.5, period: 3.2 + this.r() * 1.2, air: 1.15, ph: this.r() * 4, tn: g.tn });
+    return this;
+  }
+  spitter(x, z, y, tn = this.turns.length) { this.enemies.push({ kind: 'spitter', x, z, y, period: 2.6 + this.r() * 0.8, ph: this.r() * 2, tn }); return this; }
+
+  // ---- turns: the course is built straight, then everything after each corner is swung round it (last corner first)
+  mark() { const m = {}; for (const k of ROT_KEYS) m[k] = this[k].length; return m; }
+  applyTurns() {
+    for (let t = this.turns.length - 1; t >= 0; t--) {
+      const { mark, px, pz, dir } = this.turns[t];
+      const P = (x, z) => { const dx = x - px, dz = z - pz; return dir > 0 ? [px + dz, pz - dx] : [px - dz, pz + dx]; };
+      const V = (x, z) => (dir > 0 ? [z, -x] : [-z, x]);
+      const box = (b) => { const [ax, az] = P(b[0], b[2]), [bx, bz] = P(b[3], b[5]); b[0] = Math.min(ax, bx); b[3] = Math.max(ax, bx); b[2] = Math.min(az, bz); b[5] = Math.max(az, bz); };
+      const pt = (o) => { [o.x, o.z] = P(o.x, o.z); if (o.yaw != null) o.yaw += dir * Math.PI / 2; };
+      for (const k of ROT_KEYS) for (let i = k === 'enemies' ? 0 : mark[k]; i < this[k].length; i++) {
+        const o = this[k][i];
+        if (k === 'enemies' && !(t < o.tn)) continue; // (creatures go by the corners passed before their spot)
+        if (Array.isArray(o)) { box(o); continue; }
+        if (o.box) box(o.box);
+        if (o.x != null) pt(o);
+        if (o.dir) { const [vx, vz] = V(o.dir[0], o.dir[2]); o.dir[0] = vx; o.dir[2] = vz; }
+        if (o.from) { o.from = P(...o.from); o.to = P(...o.to); }
+        if (o.a) { const a = P(o.a[0], o.a[2]), b = P(o.b[0], o.b[2]); o.a = [a[0], o.a[1], a[1]]; o.b = [b[0], o.b[1], b[1]]; }
+      }
+      if (this.goal) pt(this.goal);
+    }
     return this;
   }
   check() {
@@ -301,8 +450,97 @@ function genLevel(n) {
   const tip = type === 'pick' ? `${TIPS.pick} ${TIPS[tool]}` : TIPS[type];
   return [name, kit, tip, build];
 }
-const levelDef = (n) => (n <= LEVELS.length ? LEVELS[n - 1] : genLevel(n));
-export const PARKOUR_COUNT = LEVELS.length + GEN_COUNT;
+// ---- levels 161-300: the moving-parts era. Every block of 10 brings in one new obstacle and keeps the older ones in the
+// mix: moving platforms, crumbling platforms, spinning bars, blinking platforms, laser gates, wind, boost pads, then corners
+// everywhere. Lava creatures leap across the gaps (more of them as you go). Levels 200, 250 and 300 are hand-made.
+const GEN2_FROM = LEVELS.length + GEN_COUNT + 1; // 161
+const GEN2_TO = 300;
+const FEATS = ['move', 'crumble', 'sweep', 'blink', 'laser', 'wind', 'boost', 'turn'];
+const FEAT_NAME = { move: 'Moving platforms', crumble: 'Crumbling platforms', sweep: 'Spinning bars', blink: 'Blinking platforms', laser: 'Laser gates', wind: 'Crosswinds', boost: 'Boost pads', turn: 'Corners' };
+const FEAT_TIP = {
+  move: 'Moving platforms: ride them, and jump when they line up.',
+  crumble: 'Crumbling platforms drop into the lava just after you land: keep moving.',
+  sweep: 'Spinning bars: jump the low ones, crouch or slide under the high ones.',
+  blink: 'Blinking platforms: two sets take turns. Jump as the next one appears.',
+  laser: 'Laser gates switch on and off: wait for the gap, then run.',
+  wind: 'Crosswinds push you sideways: lean into them.',
+  boost: 'Boost pads fling you across the big gaps: run straight over them.',
+  turn: 'The course turns corners: watch where it goes next.',
+};
+const FEAT_SEGS = {
+  move: [(c, d) => c.ferry(11 + d * 3, 0.75 + d * 0.2), (c, d) => c.sliders(3 + Math.round(d), 2.4 + d, 1.1 + d * 0.5), (c, d) => c.elevator(4.5 + d * 1.5)],
+  crumble: [(c, d) => c.crumbleRun(4 + Math.round(d * 3), 2.2 + d * 0.5, 3.2 - d * 0.6)],
+  sweep: [(c, d) => c.sweeper('low', 1.5 + d), (c, d) => c.sweeper('high', 1.5 + d), (c, d) => c.sweeper('low', 1.6 + d).sweeper('high', 1.6 + d)],
+  blink: [(c, d) => c.blinkRun(4 + Math.round(d * 3), 2.2 + d * 0.5)],
+  laser: [(c, d) => c.laserRun(3 + Math.round(d * 2), 2.6 - d * 0.5)],
+  wind: [(c, d) => c.wind(14 + d * 8, 2.4 + d * 1.6)],
+  boost: [(c, d) => c.boost(8 + d * 2)],
+  turn: [(c, d) => c.turn().hops(2 + Math.round(d), { gap: [2, 2.8], size: [2.6, 3.4] })],
+};
+const ADJ2 = ['Ashen', 'Blazing', 'Cinder', 'Drifting', 'Eclipse', 'Fractured', 'Glass', 'Hazard', 'Iron', 'Jagged', 'Kindled', 'Lava', 'Magma',
+  'Night', 'Obsidian', 'Phantom', 'Quaking', 'Radiant', 'Scorched', 'Thunder', 'Umbral', 'Volcanic', 'Warped'];
+const NOUN2 = ['Arcade', 'Bastion', 'Circuit', 'Drift', 'Engine', 'Forge', 'Gate', 'Hollow', 'Inferno', 'Jungle', 'Kiln', 'Labyrinth', 'Mill',
+  'Nest', 'Outpost', 'Pit', 'Reactor', 'Rift', 'Sanctum', 'Tower', 'Undercroft', 'Vortex', 'Wharf', 'Crucible', 'Yards', 'Zone', 'Spire'];
+function genLevel2(n) {
+  const i = n - GEN2_FROM, block = Math.floor(i / 10), slot = i % 10;
+  const d = Math.min(1, 0.25 + block * 0.055 + slot * 0.006);
+  const learned = FEATS.slice(0, Math.min(FEATS.length, block + 1));
+  const focus = block < FEATS.length ? FEATS[block] : null; // from 241 on: every level mixes what you've learned
+  const tool = TOOLS[(block * 3 + slot) % TOOLS.length], tool2 = TOOLS[(block * 3 + slot + 4) % TOOLS.length];
+  const type = slot < 3 ? 'base' : slot < 7 ? 'tool' : slot === 7 ? 'pick' : slot === 8 ? 'remix' : 'gauntlet';
+  const kit = type === 'tool' ? tool : 'base';
+  const name = type === 'gauntlet' ? `Gauntlet ${ROMAN(block + 16)}` : `${ADJ2[(n * 5) % ADJ2.length]} ${NOUN2[(n * 7) % NOUN2.length]}`;
+  const build = (c) => {
+    const pool = learned.filter((f) => f !== 'turn'); // (corners come from `turns` below)
+    const pickF = () => (focus && focus !== 'turn' && type !== 'remix' && c.r() < 0.6 ? focus : pool[Math.floor(c.r() * pool.length)]);
+    const feat = (f = pickF()) => { const L = FEAT_SEGS[f]; L[Math.floor(c.r() * L.length)](c, d); };
+    const base = () => BASE_SEGS[Math.floor(c.r() * BASE_SEGS.length)](c, d);
+    const sig = (t) => { const L = TOOL_SEGS[t]; L[Math.floor(c.r() * L.length)](c, d); };
+    const turns = focus === 'turn' ? 3 : block >= 1 && c.r() < 0.3 + block * 0.03 ? 1 + Math.floor(c.r() * 2) : 0;
+    const segs = (type === 'gauntlet' ? 8 : 6) + Math.round(d * 3);
+    const turnAt = new Set(Array.from({ length: turns }, () => 1 + Math.floor(c.r() * (segs - 1))));
+    const plan = [];
+    for (let j = 0; j < segs; j++) {
+      if (type === 'tool') plan.push(j % 3 === 1 ? 'sig' : j % 3 === 0 ? 'feat' : c.r() < 0.5 ? 'base' : 'feat');
+      else plan.push(j % 2 === 0 ? 'feat' : c.r() < 0.7 ? 'base' : 'feat');
+    }
+    if (type === 'tool' && !plan.includes('sig')) plan[1] = 'sig';
+    const picks = type === 'pick' ? { [Math.floor(segs / 2)]: tool } : type === 'gauntlet' ? { 2: tool, [segs - 3]: tool2 } : {};
+    let hold = null; // the tool in hand since its pickup
+    for (let j = 0; j < segs; j++) {
+      if (picks[j]) { if (j) c.check(); c.pickup(picks[j]); hold = picks[j]; sig(hold); continue; }
+      if (turnAt.has(j)) c.turn();
+      const p = plan[j];
+      if (p === 'sig') sig(kit); else if (p === 'feat') feat(); else if (hold && c.r() < 0.5) sig(hold); else base();
+      if (j % 3 === 2 && j < segs - 1 && !picks[j + 1]) c.check();
+    }
+    if (focus && focus !== 'turn') feat(focus); // always end on the block's new obstacle
+  };
+  const tip = [focus ? FEAT_TIP[focus] : 'Everything at once.', type === 'tool' ? TIPS[tool] : type === 'pick' || type === 'gauntlet' ? TIPS.pick : 'Watch out for lava creatures.'].join(' ');
+  return [name, kit, tip, build];
+}
+// hand-made milestones
+const SPECIAL = {
+  200: ['Molten Core', 'base', 'The lava fights back. Time every jump.', (c) => c.lavaRun(5).check().ferry(13, 0.9).sweeper('low', 2.2).check().crumbleRun(5, 2.4, 2.8).turn().lavaRun(4).check().elevator(6).blinkRun(5).check().sweeper('high', 2.4).lavaRun(4)],
+  250: ['Storm Spire', 'mixA', 'Wind, lasers and corners. RPG, Daggers and Scythe: switch with 1-3.', (c) => c.wind(18, 3.4).rocketWall(4.6).check().turn().laserRun(4, 2.2).dblGap(7.6).check().turn().wind(20, 3.8).dashGap(9.4).check().sliders(4, 3.2, 1.6).rocketGap(9, 1).check().turn().laserRun(5, 2.0).dblLedge(2.4)],
+  300: ['The Final Ascent', 'base', 'Level 300. Everything you have learned, one last time.', (c) => c.boost(10).sweeper('low', 2.4).check().pickup('quill').grapple(16, 2).turn().crumbleRun(5, 2.5, 2.6).check().pickup('daggers').dblGap(7.8).blinkRun(5, 2.6).check().turn().laserRun(5, 2.0).elevator(6).check().pickup('scythe').dashGap(9.5).wind(20, 4).check().turn().sliders(4, 3.4, 1.7).sweeper('high', 2.6).sweeper('low', 2.6).check().pickup('rpg').rocketWall(4.8).lavaRun(5).boost(10)],
+};
+// lava creatures: from level 51 on, a few leap across the gaps (more as you go); from 101 on, spitters lob fireballs too.
+// They come from their own random stream, so the courses themselves are the same as before.
+function addCreatures(c, n) {
+  if (n < 51) return;
+  const r = rng(n * 131 + 17), free = c.gaps.filter((g) => !g.used && g.len >= 1.8 && g.len <= 6.5);
+  const leapers = Math.min(free.length, n < 101 ? 1 + Math.floor(r() * 2) : n < 161 ? 2 + Math.floor(r() * 2) : 2 + Math.floor(r() * 2 + (n - 160) / 50));
+  for (let k = 0; k < leapers; k++) { const g = free.splice(Math.floor(r() * free.length), 1)[0]; c.leaper(g, r() < 0.5 ? -1 : 1); }
+  const spit = n < 101 ? 0 : n < 161 ? (r() < 0.5 ? 1 : 0) : 1 + Math.floor(r() * (1 + (n - 160) / 70));
+  const tops = c.blocks.map((b, i) => [b, c.turns.filter((t) => t.mark.blocks <= i).length]).filter(([b]) => b[6] && b[6][0] === 'p' && b[1] === 0 && b[2] < -12 && b[3] - b[0] >= 2.5);
+  for (let k = 0; k < spit && tops.length; k++) {
+    const [b, tn] = tops.splice(Math.floor(r() * tops.length), 1)[0], side = r() < 0.5 ? -1 : 1;
+    c.spitter((side > 0 ? b[3] : b[0]) + side * 5.5, (b[2] + b[5]) / 2, b[4], tn);
+  }
+}
+const levelDef = (n) => (n <= LEVELS.length ? LEVELS[n - 1] : SPECIAL[n] || (n < GEN2_FROM ? genLevel(n) : genLevel2(n)));
+export const PARKOUR_COUNT = GEN2_TO;
 export const levelName = (n) => levelDef(n)[0];
 
 const CACHE = {};
@@ -310,13 +548,19 @@ const CACHE = {};
 export function parkourLevel(n) {
   if (CACHE[n]) return CACHE[n];
   const [name, kit, tip, build] = levelDef(n);
-  const T = THEMES[Math.floor((n - 1) / 10) % THEMES.length];
+  const T = THEMES[n < GEN2_FROM ? Math.floor((n - 1) / 10) % 5 : 5 + Math.floor((n - GEN2_FROM) / 10) % 5];
   const c = new Course(n * 7919, kit).start();
   build(c);
   c.finish();
+  addCreatures(c, n);
+  c.applyTurns();
   // the room: walls, ceiling and a lava floor around the whole course
   let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9, top = 0;
-  for (const b of c.blocks) { x0 = Math.min(x0, b[0]); x1 = Math.max(x1, b[3]); z0 = Math.min(z0, b[2]); z1 = Math.max(z1, b[5]); top = Math.max(top, b[4]); }
+  const grow = (b) => { x0 = Math.min(x0, b[0]); x1 = Math.max(x1, b[3]); z0 = Math.min(z0, b[2]); z1 = Math.max(z1, b[5]); top = Math.max(top, b[4]); };
+  c.blocks.forEach(grow);
+  for (const m of c.movers) { const b = m.box, [dx, dy, dz] = m.dir.map((v) => v * m.amp); grow([b[0] - Math.abs(dx), b[1], b[2] - Math.abs(dz), b[3] + Math.abs(dx), b[4] + Math.abs(dy), b[5] + Math.abs(dz)]); }
+  for (const k of ['crumbles', 'blinks']) for (const o of c[k]) grow(o.box);
+  for (const e of c.enemies) for (const [x, z] of e.from ? [e.from, e.to] : [[e.x, e.z]]) grow([x - 2, 0, z - 2, x + 2, 0, z + 2]);
   x0 -= 8; x1 += 8; z0 -= 8; z1 += 8;
   const H = top + 14, t = 1;
   const room = [
@@ -341,8 +585,9 @@ export function parkourLevel(n) {
   const m = {
     id: 'pk' + n, name: `${n}. ${name}`, parkour: true, size, noGround: true, killY: -6,
     bounds: { x0, x1, z0, z1 },
-    palette: { p0: T.p[0], p1: T.p[1], p2: T.p[2], run: T.run, roof: T.roof, wall: '#7a7c92', floor: '#1a1a1a', fin: '#5dff9a', finb: '#5dff9a', cp: '#ffe066', pad: '#ff4fd8', tp: '#5ad1ff', tpb: '#5ad1ff', pick: '#ffb84d' },
-    surfaces: { p0: 'img:stud', p1: 'img:stud', p2: 'img:stud', run: 'img:stud', roof: 'img:stud', wall: 'gridwall', floor: 'ceiling', inv: 'none', fin: 'glow', cp: 'glow', pad: 'glow', tp: 'glow', pick: 'glow', finb: 'beam', tpb: 'beam' },
+    palette: { p0: T.p[0], p1: T.p[1], p2: T.p[2], run: T.run, roof: T.roof, wall: '#7a7c92', floor: '#1a1a1a', fin: '#5dff9a', finb: '#5dff9a', cp: '#ffe066', pad: '#ff4fd8', tp: '#5ad1ff', tpb: '#5ad1ff', pick: '#ffb84d', boost: '#3dff8b', crumble: '#c9a27a', blinkA: '#4de1ff', blinkB: '#ff5ad1' },
+    surfaces: { p0: 'img:stud', p1: 'img:stud', p2: 'img:stud', run: 'img:stud', roof: 'img:stud', wall: 'gridwall', floor: 'ceiling', inv: 'none', fin: 'glow', cp: 'glow', pad: 'glow', tp: 'glow', pick: 'glow', finb: 'beam', tpb: 'beam', boost: 'glow', crumble: 'img:stud', blinkA: 'img:stud', blinkB: 'img:stud' },
+    round: { p0: 0.3, p1: 0.3, p2: 0.3, run: 0.3, roof: 0.3, crumble: 0.3, blinkA: 0.3, blinkB: 0.3 }, // rounded corners (build.js)
     texTile: 2.24, gridTile: 2, // walls and ceiling: the Arena's grey tiles, 2 m each
     liquid: { kind: 'lava', y: 0.5, color: T.lava, size: size + 20 },
     env: { sky: T.sky, fog: 0x000000, fogNear: 200, fogFar: 400, sun: 1.9, sunPos: [16, 22, 12], shadows: size < 140, hemi: 0.75, hemiGround: 0xff7a3a },
@@ -352,6 +597,17 @@ export function parkourLevel(n) {
     pads: c.pads.map(mp), teleports: c.teleports.map((t) => ({ ...t, a: ma(t.a), b: ma(t.b) })),
     // parkour data
     level: n, tip, ...PK_KITS[kit], kit, spawn: sp, goal: mp(c.goal), checks: c.checks.map(mp), pickups: c.pickups.map(mp),
+    // moving parts, run by parkourLive.js
+    live: {
+      movers: c.movers.map((o) => ({ ...o, box: mv(o.box) })),
+      crumbles: c.crumbles.map((o) => ({ ...o, box: mv(o.box) })),
+      blinks: c.blinks.map((o) => ({ ...o, box: mv(o.box) })),
+      sweepers: c.sweepers.map(mp),
+      lasers: c.lasers.map((o) => ({ ...o, box: mv([...o.box, 'laser']) })),
+      winds: c.winds.map((o) => ({ ...o, box: mv([...o.box, 'wind']) })),
+      boosts: c.boosts.map(mp),
+      enemies: c.enemies.map((e) => (e.from ? { ...e, from: [e.from[0] - cx, e.from[1] - cz], to: [e.to[0] - cx, e.to[1] - cz] } : mp(e))),
+    },
   };
   return (CACHE[n] = m);
 }
