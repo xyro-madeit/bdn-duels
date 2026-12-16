@@ -74,6 +74,7 @@ export const sfx = {
       case 'quill': tone(220, 0.12, 0.25, 'triangle', 0.5); noise(0.08, 1500, 3, 0.3); break;
       case 'rpg': noise(0.4, 300, 0.7, 0.9, 'lowpass'); tone(60, 0.3, 0.5, 'sine', 0.5); break;
       case 'signal': noise(0.25, 1800, 0.5, 0.5); tone(500, 0.2, 0.15, 'sawtooth', 2); break;
+      case 'pulsar': tone(1500, 0.13, 0.22, 'square', 0.28); tone(760, 0.16, 0.18, 'sine', 0.4); noise(0.06, 3000, 1.2, 0.18); break; // a bright falling 'pew'
       case 'permafrost': noise(0.05, 4400, 0.8, 0.35); tone(1100, 0.05, 0.12, 'triangle', 0.7); tone(420, 0.09, 0.18, 'sine', 0.5); break;
       case 'gunblade': noise(0.1, 2200, 0.7, 0.6); noise(0.22, 300, 0.7, 0.75, 'lowpass'); tone(150, 0.1, 0.3, 'square', 0.5); tone(1800, 0.05, 0.1, 'triangle', 0.5); break;
       case 'judge': noise(0.25, 900, 0.6, 0.7, 'lowpass'); noise(0.06, 3000, 0.8, 0.5); tone(110, 0.15, 0.35, 'square', 0.4); break;
@@ -98,6 +99,9 @@ export const sfx = {
   zap() { if (sample('zap', 1)) return; noise(0.6, 3000, 0.5, 0.8, 'highpass'); noise(0.9, 120, 0.5, 0.9, 'lowpass'); },
   pop() { if (sample('pop', 1, jit(0.08))) return; tone(500, 0.08, 0.2, 'square', 2); noise(0.15, 2500, 1, 0.3); },
   shatter() { if (sample('shatter', 1, jit(0.05))) return; noise(0.4, 3500, 0.6, 0.5, 'highpass'); },
+  // Pulsar: a soft electric pop where an orb bursts (quieter far away), and the reload's two-step recharge whine
+  orbHit(d = 0) { const v = Math.max(0.15, 1 - d / 40); noise(0.14, 1600, 0.7, 0.35 * v); tone(420, 0.16, 0.22 * v, 'sine', 0.35); tone(1200, 0.06, 0.08 * v, 'square', 0.5); },
+  recharge(step) { if (step === 'out') { tone(300, 0.2, 0.12, 'sawtooth', 2.8); noise(0.05, 2400, 2, 0.2); } else { tone(900, 0.12, 0.16, 'square', 1.8); tone(1800, 0.18, 0.08, 'sine', 1.2, 0.04); noise(0.04, 4000, 3, 0.25); } },
   hurt() { if (sample('hurt', 1, jit(0.06))) return; noise(0.12, 600, 0.8, 0.45, 'lowpass'); tone(160, 0.12, 0.2, 'sawtooth', 0.6); },
   // enemy shots: quieter and duller with distance (d in metres)
   enemyFire(def, vol, d = 10) { if (!master || vol < 0.03) return; sfx.fire(def, vol, Math.max(1200, 16000 - d * 320)); },

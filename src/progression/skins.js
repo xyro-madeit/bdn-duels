@@ -42,6 +42,14 @@ export const SKINS = {
     stellar: { name: 'Stellar Katana', desc: 'Midnight blue and starlight, with white wings at the guard.', model: 'kt_stellar' },
     arch: { name: 'Arch Katana', desc: 'Obsidian and jade with feathered wings. Shrouded in green smoke.', model: 'kt_arch', fx: 'arch' },
   },
+  // Pulsar skins: recoloured copies of its model (tools/pulsar_glb.py VARIANTS), so they keep every move. orb: the colour of
+  // the shots, their trail and their burst (anyone who sees you fire sees it too).
+  pulsar: {
+    none: { name: 'Pulsar', desc: 'Standard issue. Mint orbs.', orb: 0x3dffd0 },
+    solar: { name: 'Solar Pulsar', desc: 'Ivory and gold. Fires little suns.', model: 'pl_solar', orb: 0xffae2e },
+    abyss: { name: 'Abyss Pulsar', desc: 'Black and violet. Its orbs hum.', model: 'pl_abyss', orb: 0xc06bff },
+    toxic: { name: 'Toxic Pulsar', desc: 'Olive and hazard yellow. Acid-green orbs.', model: 'pl_toxic', orb: 0x8cff3a },
+  },
   // scythe skins: the user's own models (public/models/sc_<id>.glb); they keep the Scythe's hold, equip and swings, and its
   // inspect unless `moves` names their own keyed moves in viewmodel.js (KEYED) with `inspect` timing them
   scythe: {

@@ -23,12 +23,13 @@ export class Projectiles {
   shoot(def, origin, dir, extra = {}) {
     if (extra.boom) return this.boomerang(def, origin, dir, extra);
     const p = extra.proj || def.proj;
-    const obj = buildProjectile(p.model);
+    const color = extra.color ?? p.color; // (a Pulsar skin brings its own orb colour)
+    const obj = buildProjectile(p.model, color);
     obj.position.copy(origin);
     this.scene.add(obj);
-    const glow = p.model === 'flare' ? this.light(0xff8a2a, 3, 8) : p.model === 'rocket' ? this.light(0xff8a2a, 5, 12) : p.model === 'frost' ? this.light(0x6fd0ff, 3, 9) : null;
+    const glow = p.model === 'flare' ? this.light(0xff8a2a, 3, 8) : p.model === 'rocket' ? this.light(0xff8a2a, 5, 12) : p.model === 'frost' ? this.light(0x6fd0ff, 3, 9) : p.model === 'orb' ? this.light(color, 2.5, 6) : null;
     if (glow) glow.position.copy(origin);
-    this.list.push({ type: 'proj', def, obj, pos: origin.clone(), vel: dir.clone().multiplyScalar(p.speed), g: p.gravity, life: 4, ...(p.spin ? { spin: p.spin } : {}), ...extra, cfg: p, glow });
+    this.list.push({ type: 'proj', def, obj, pos: origin.clone(), from: origin.clone(), vel: dir.clone().multiplyScalar(p.speed), g: p.gravity, life: 4, ...(p.spin ? { spin: p.spin } : {}), ...extra, color, cfg: p, glow });
   }
 
   // a free light from the pool (null when all are lit: that glow is skipped); free it with unlight()
@@ -102,7 +103,7 @@ export class Projectiles {
     for (const s of this.smokes) s.t = s.life;
     for (const f of this.fires || []) f.t = f.life;
     this.update(0);
-    for (const f of this.fx) this.scene.remove(f.obj);
+    for (const f of this.fx) { this.scene.remove(f.obj); if (f.done) f.done(); }
     this.fx.length = 0;
   }
 
@@ -141,7 +142,8 @@ export class Projectiles {
     if (hit) {
       const point = p.pos.clone().addScaledVector(dir, hit.t);
       this.cb.onHit(p, hit, point, dir);
-      if (p.cfg.splash && !(hit.box && hit.box.barrier)) this.explosion(point, 0xff8a3d, p.cfg.splash.r, p.cfg.splash.core); // (barrier: it just vanishes)
+      if (p.cfg.orb && !(hit.box && hit.box.barrier)) this.burst(point, p.color ?? 0x3dffd0, p.cfg.splash ? p.cfg.splash.r : 1);
+      else if (p.cfg.splash && !(hit.box && hit.box.barrier)) this.explosion(point, 0xff8a3d, p.cfg.splash.r, p.cfg.splash.core); // (barrier: it just vanishes)
       return true;
     }
     p.pos.addScaledVector(p.vel, dt);
@@ -157,9 +159,56 @@ export class Projectiles {
     p.obj.lookAt(p.pos.clone().add(p.vel));
     }
     if (p.cfg.model === 'flare') this.flareTrail(p, dt);
+    if (p.cfg.orb) this.orbTrail(p, dt);
     if (p.spin) { p.spinA = (p.spinA || 0) + dt * p.spin; p.obj.rotateX(p.spinA); }
     if (p.life <= 0 && this.cb.onExpire) this.cb.onExpire(p);
     return p.life <= 0;
+  }
+
+  // Pulsar orb: the halo shimmers and it sheds small fading motes of its colour
+  orbTrail(p, dt) {
+    const h = p.obj.userData.halo; p.age2 = (p.age2 || 0) + dt;
+    if (h) h.scale.setScalar(1 + 0.18 * Math.sin(p.age2 * 55));
+    p.trailT = (p.trailT || 0) - dt;
+    if (p.trailT > 0) return;
+    p.trailT = 0.025;
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.dotTex(), color: p.color ?? 0x3dffd0, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, toneMapped: false }));
+    sp.position.copy(p.obj.position).add(new THREE.Vector3((Math.random() - 0.5) * 0.06, (Math.random() - 0.5) * 0.06, (Math.random() - 0.5) * 0.06));
+    const sz = 0.12 + Math.random() * 0.06; sp.scale.setScalar(sz); this.scene.add(sp);
+    this.fx.push({ obj: sp, t: 0, step: (t) => { const k = t / 0.28; sp.scale.setScalar(sz * (1 - 0.7 * k)); sp.material.opacity = 1 - k; if (k >= 1) sp.material.dispose(); return k >= 1; } });
+  }
+  dotTex() {
+    if (this._dot) return this._dot;
+    const c = document.createElement('canvas'); c.width = c.height = 32; const g = c.getContext('2d');
+    const gr = g.createRadialGradient(16, 16, 0, 16, 16, 16); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.4, 'rgba(255,255,255,0.6)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, 32, 32);
+    return (this._dot = new THREE.CanvasTexture(c));
+  }
+  // Pulsar impact: a quick white flash, a coloured shell that swells to the splash radius and fades, a ring of motes
+  // thrown outward and a short burst of light
+  burst(pos, color, r) {
+    const c = new THREE.Color(color), obj = new THREE.Group(); obj.position.copy(pos);
+    const flash = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 12), new THREE.MeshBasicMaterial({ color: c.clone().lerp(new THREE.Color(0xffffff), 0.7), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
+    const shell = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 16), new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
+    obj.add(flash, shell);
+    const motes = [];
+    for (let i = 0; i < 10; i++) {
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.dotTex(), color: c, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, toneMapped: false }));
+      motes.push({ sp, v: new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.3, Math.random() - 0.5).normalize().multiplyScalar(r * (0.5 + Math.random() * 0.5)) });
+      obj.add(sp);
+    }
+    this.scene.add(obj);
+    const light = this.light(color, 6, r * 2.5); if (light) light.position.copy(pos);
+    const done = () => { this.unlight(light); obj.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); }); };
+    this.fx.push({ obj, t: 0, done, step: (t) => {
+      const k = Math.min(1, t / 0.32);
+      flash.scale.setScalar(0.15 + r * 0.3 * Math.sqrt(Math.min(1, t / 0.08))); flash.material.opacity = Math.max(0, 1 - t / 0.12);
+      shell.scale.setScalar(0.2 + r * 0.6 * (1 - Math.pow(1 - k, 3))); // (drawn smaller than the real splash: a full-size bubble hides too much) shell.material.opacity = 0.5 * (1 - k);
+      if (light) light.intensity = 6 * (1 - k);
+      for (const m of motes) { m.sp.position.copy(m.v).multiplyScalar(1 - Math.pow(1 - k, 2)); m.sp.scale.setScalar(0.16 * (1 - k)); m.sp.material.opacity = 1 - k; }
+      if (k >= 1) done();
+      return k >= 1;
+    } });
   }
 
   // sparks and a thin smoke trail behind a flying flare, so you can see (and dodge) the arc

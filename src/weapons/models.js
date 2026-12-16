@@ -299,6 +299,11 @@ const BUILDERS = {
     o.muzzle.set(0, 0.055, -0.62);
     o.left = [V(-0.03, -0.045, -0.24), V(-0.2, -0.24, 0.26)];
   },
+  // Pulsar: the real model is public/models/pulsar.glb (tools/pulsar_glb.py); these are only its anchors until it loads
+  pulsar(g, o) {
+    o.muzzle.set(0, 0.046, -0.216);
+    o.left = [V(-0.028, -0.07, 0.004), V(-0.2, -0.24, 0.24)];
+  },
   signal(g, o) {
     part(g, 0.06, 0.06, 0.22, P.accent, 0, 0.045, -0.12);
     part(g, 0.07, 0.07, 0.03, P.mag, 0, 0.045, -0.23);
@@ -535,7 +540,7 @@ export function buildArm(hand, elbow, cuff = P.cuff, thick = false) {
 }
 
 // Small world-space models for projectiles / thrown utilities.
-export function buildProjectile(kind) {
+export function buildProjectile(kind, color) {
   const g = new THREE.Group();
   if (kind === 'bolt') { part(g, 0.02, 0.02, 0.5, P.steel, 0, 0, 0); part(g, 0.05, 0.05, 0.06, P.pink, 0, 0, 0.22, 0, { outline: false }); }
   else if (kind === 'ball') part(g, 0.14, 0.14, 0.14, P.accent, 0, 0, 0);
@@ -554,6 +559,15 @@ export function buildProjectile(kind) {
     const halo = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.008, len, 8, 1, true), new THREE.MeshBasicMaterial({ color: 0xdff4ff, transparent: true, opacity: 0.3, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
     for (const m of [core, halo]) { m.rotation.x = Math.PI / 2; m.position.z = -len / 2; m.castShadow = false; g.add(m); } // wide end at the point, thin tail behind
     const tip = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false })); g.add(tip);
+  }
+  else if (kind === 'orb') { // Pulsar shot: a white-hot core in a coloured halo, with a fading tail
+    const c = new THREE.Color(color ?? 0x3dffd0);
+    const core = new THREE.Mesh(new THREE.SphereGeometry(0.055, 12, 8), new THREE.MeshBasicMaterial({ color: c.clone().lerp(new THREE.Color(0xffffff), 0.65), toneMapped: false }));
+    const halo = new THREE.Mesh(new THREE.SphereGeometry(0.11, 14, 10), new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.45, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
+    const tail = new THREE.Mesh(new THREE.ConeGeometry(0.075, 0.5, 12, 1, true), new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.3, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
+    tail.rotation.x = -Math.PI / 2; tail.position.z = -0.27; // (lookAt turns +z along the flight, so the tail trails at -z)
+    for (const m of [core, halo, tail]) { m.castShadow = false; g.add(m); }
+    g.userData.halo = halo;
   }
   else if (kind === 'flare') { part(g, 0.08, 0.08, 0.08, 0xffe066, 0, 0, 0, 0, { mat: { emissive: 0xff7a1a, emissiveIntensity: 3 } }); }
   else { const glb = cloneModel(kind); if (glb) g.add(glb.group); else { const b = BUILDERS[kind]; if (b) b(g, { muzzle: new THREE.Vector3() }); } g.scale.setScalar(1.6); } // thrown utilities use their Blender model when it's loaded

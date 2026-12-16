@@ -744,7 +744,7 @@ const v3 = (v) => [+v.x.toFixed(3), +v.y.toFixed(3), +v.z.toFixed(3)];
 let flashSide = -1;
 function shootP(def, o, d, extra = {}) {
   proj.shoot(def, o, d, extra);
-  nsend('proj', { w: def.id, o: v3(o), d: v3(d), x: { proj: extra.proj, spin: extra.spin, axe: extra.axe ? 1 : 0, boom: extra.boom ? 1 : 0, model: extra.model } });
+  nsend('proj', { w: def.id, o: v3(o), d: v3(d), x: { proj: extra.proj, spin: extra.spin, axe: extra.axe ? 1 : 0, boom: extra.boom ? 1 : 0, model: extra.model, color: extra.color } });
 }
 function throwP(def, o, v, fuse) {
   proj.throw(def, o, v, fuse);
@@ -860,6 +860,7 @@ const proj = new Projectiles(scene, world, {
     if (p.ghost) { // the opponent's projectile: visuals only (their client sends the damage)
       if (hit.kind === 'world') impacts.puff(point, hit.normal, def.proj && def.proj.model === 'flare' ? 0xff8a2a : undefined);
       if (def.proj && def.proj.zone) flareLand(point, def, null, true);
+      if (def.proj && def.proj.orb) { sfx.orbHit(point.distanceTo(me.pos)); return; } // (the burst itself is drawn by the projectile)
       if (def.proj && def.proj.splash) { proj.explosion(point, 0xff8a3d, def.proj.splash.r * 0.5, (def.proj.splash.core || 0) * 0.5); sfx.boom(def.proj.splash.r > 2.5 ? 1 : 0.5); }
       if (def.proj && def.proj.freeze) { proj.explosion(point, 0x7fd8ff, def.proj.freeze.r * 0.6, 0); sfx.boom(0.6); }
       return;
@@ -871,14 +872,18 @@ const proj = new Projectiles(scene, world, {
       return;
     }
     if (p.axe) { if (hit.kind === 'dummy') { dealDamage(hit.dummy, p.axe, false, point); sfx.meleeHit(def); } else sfx.bounce(); return; }
-    if (hit.kind === 'world') { impacts.hole(point, hit.normal); impacts.puff(point, hit.normal, def.proj.model === 'flare' ? 0xff8a2a : undefined); }
+    if (hit.kind === 'world') { if (!def.proj.orb) { impacts.hole(point, hit.normal); impacts.puff(point, hit.normal, def.proj.model === 'flare' ? 0xff8a2a : undefined); } }
     else {
       const head = hit.part === 'head';
-      dealDamage(hit.dummy, def.dmg * (head ? def.head : 1), head, point);
+      dealDamage(hit.dummy, def.dmg * (head ? def.head : 1) * (def.proj.rangeFalloff ? falloff(def, point.distanceTo(p.from)) : 1), head, point);
       if (def.proj.burn) { hit.dummy.burn(def.proj.burn.dps, def.proj.burn.time); hit.dummy.mark(def.proj.burn.time); sfx.burn(); }
     }
     if (def.proj.zone) flareLand(point, def, hit.kind === 'dummy' ? hit.dummy : null, false);
     if (def.proj.freeze) freezeBurst(point, def, p.frost ?? 1, p.ammo ?? def.mag);
+    if (def.proj.orb) { // Pulsar: splash to everyone else in the blast (not you), weaker with the orb's travel like the direct hit
+      const sp = def.proj.splash; splash(point, sp.r, sp.dmg * falloff(def, point.distanceTo(p.from)), hit.kind === 'dummy' ? hit.dummy : null, player, def, sp.self || 0);
+      sfx.orbHit(point.distanceTo(me.pos)); return;
+    }
     if (def.proj.splash) { const sp = def.proj.splash; splash(point, sp.core || sp.r, sp.dmg, hit.kind === 'dummy' ? hit.dummy : null, player, def, 0); if (sp.kb) blast(point, sp.r, sp.kb); sfx.boom(sp.r > 2.5 ? 1 : 0.5); }
   },
   onExplode(kind, point, def, p) {
@@ -982,7 +987,8 @@ const ws = new WeaponSystem(loadout, {
       const side = (flashSide = -flashSide);
       vis = new THREE.Vector3(side * 0.2, -0.17, 0).applyQuaternion(camera.quaternion);
     }
-    shootP(def, _o.clone().addScaledVector(dir, 0.5), dir, vis ? { vis } : {});
+    const sk = def.proj && def.proj.orb ? skinOf(def.id, settings.skins) : null; // a Pulsar skin's orb colour
+    shootP(def, _o.clone().addScaledVector(dir, 0.5), dir, { ...(vis ? { vis } : {}), ...(sk && sk.orb ? { color: sk.orb } : {}) });
     vm.shot(); sfx.fire(def); fcam.shake(def.shake, 0.06);
   },
   onPump() { sfx.pump(); },
@@ -1001,7 +1007,7 @@ const ws = new WeaponSystem(loadout, {
   onEquip() { sfx.equip(); },
   onDry() { sfx.dry(); },
   onItemGone(def) { hud.toast(def.kind === 'util' ? `OUT OF ${wname(def).toUpperCase()}` : `${wname(def).toUpperCase()} EMPTY`); sfx.dry(); },
-  onReloadStep(step) { step === 'shell' ? sfx.shell() : step === 'out' ? sfx.magOut() : sfx.magIn(); },
+  onReloadStep(step, d) { if (d && d.proj && d.proj.orb) { sfx.recharge(step); return; } step === 'shell' ? sfx.shell() : step === 'out' ? sfx.magOut() : sfx.magIn(); },
 });
 const stats = { kills: 0 };
 const debug = { ads: false, strafe: false }; // automation-only overrides (window.BDN.debug)
@@ -1816,7 +1822,7 @@ function onNetMsg(k, d, from) {
       onKilled(r, mine ? player : null, WEAPONS[d.w] || null, !!d.head);
       break;
     }
-    case 'proj': { const def = WEAPONS[d.w]; if (def && r.soldier) soldierShot(r.soldier); if (def) proj.shoot(def, V(d.o), V(d.d), { ...(d.x.proj ? { proj: d.x.proj } : {}), spin: d.x.spin, axe: d.x.axe || undefined, boom: d.x.boom || undefined, model: d.x.model || undefined, ghost: true }); break; }
+    case 'proj': { const def = WEAPONS[d.w]; if (def && r.soldier) soldierShot(r.soldier); if (def) proj.shoot(def, V(d.o), V(d.d), { ...(d.x.proj ? { proj: d.x.proj } : {}), spin: d.x.spin, axe: d.x.axe || undefined, boom: d.x.boom || undefined, model: d.x.model || undefined, color: d.x.color ?? undefined, ghost: true }); break; }
     case 'nade': { const def = WEAPONS[d.w]; if (def) proj.throw(def, V(d.o), V(d.v), d.f, { ghost: true, owner: r }); break; }
     case 'fx': proj.explosion(V(d.p), d.c, d.s); break;
     case 'shield': addShield(d.min, d.max, d.dur); break;

@@ -8,7 +8,8 @@ import { fileURLToPath } from 'node:url';
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 export const OUT = path.join(ROOT, '.checks'); // gitignored: baseline, latest run, clips
 export const URL = process.env.BDN_URL || 'http://localhost:5173/';
-const CHROME = process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const MAC = process.platform === 'darwin';
+const CHROME = process.env.CHROME || (MAC ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' : '/opt/pw-browsers/chromium'); // (Linux: the cloud box's Chromium)
 
 // slot index in the loadout for each weapon slot
 const SLOT_INDEX = { primary: 0, secondary: 1, melee: 2, utility: 3 };
@@ -23,7 +24,7 @@ export function arg(name, def) { // --name value  or  --flag
 // Launch Chrome on the game. { w, h }: viewport. clock: install Playwright's fake clock before the page loads,
 // so time only moves when you call page.clock.runFor(ms) (used for frame-exact clips).
 export async function launch({ w = 480, h = 480, clock = false } = {}) {
-  const browser = await chromium.launch({ executablePath: CHROME, args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] });
+  const browser = await chromium.launch({ executablePath: CHROME, args: MAC ? ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] : ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
   const page = await browser.newPage({ viewport: { width: w, height: h } });
   const errors = [];
   page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
@@ -39,7 +40,7 @@ export async function launch({ w = 480, h = 480, clock = false } = {}) {
   if (clock) { // let the game boot on the fake clock
     for (let i = 0; i < 300; i++) { await page.clock.runFor(100); if (await page.evaluate(() => !!(window.BDN && BDN.startMatch))) break; await page.waitForTimeout(20); }
     await page.clock.runFor(2500);
-    await page.clock.pauseAt(await page.evaluate(() => Date.now() + 10)); // from here on time moves only on runFor (a screenshot would otherwise let it run)
+    await page.clock.pauseAt(await page.evaluate((ms) => Date.now() + ms, MAC ? 10 : 1000)); // from here on time moves only on runFor (a screenshot would otherwise let it run)
   } else {
     await page.waitForFunction(() => window.BDN && BDN.startMatch, null, { timeout: 30000 });
     await page.waitForTimeout(1500);

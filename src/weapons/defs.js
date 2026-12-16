@@ -156,6 +156,19 @@ export const WEAPONS = {
     vm: { hip: [0.11, -0.11, -0.27], adsZ: -0.2, sightY: 0.07 },
     anim: 'akimbo', inspect: { style: 'akimbo', dur: 5, lead: 0.086 },
   }),
+  pulsar: gun({
+    id: 'pulsar', name: 'Pulsar', slot: 'secondary', kind: 'proj', auto: true,
+    desc: 'Energy blaster. Hold to fire fast glowing orbs that burst on contact: 20 direct (40 on the head) plus 10 splash to anyone nearby, so shots at feet and walls still chip. A Katana can\'t deflect them.',
+    // the user's Rivals targets: 0.28 s per shot, 6/28 ammo, 0.65 s reload, 0.70 s equip, 0.628° spread, 6.28-stud splash,
+    // damage falls to 20% from 60 to 280 studs of travel
+    dmg: 20, head: 2, rate: 0.28, mag: 6, reserve: 28, reload: 0.65, reloadEmpty: 0.65, magOutAt: 0.18, magInAt: 0.55, equip: 0.7,
+    falloff: [60 * STUD, 280 * STUD, 0.2], range: 300, pierceDeflect: true,
+    proj: { speed: 80, gravity: 0, model: 'orb', color: 0x3dffd0, rangeFalloff: true, orb: true, splash: { r: 6.28 * STUD, dmg: 10, self: 0 } },
+    spreadHip: 0.628, spreadAds: 0, spreadMove: 0.4, spreadAir: 1.2, bloomPer: 0, adsZoom: 1.15, adsTime: 0.18,
+    recoil: { up: [0.9], side: 0.12, recover: 14 }, kick: 0.035, kickRot: 0.09, shake: 0.004,
+    vm: { hip: [0.1, -0.105, -0.27], adsZ: -0.21, sightY: 0.112 }, anim: 'pulsar',
+    inspect: { style: 'pulsar', dur: 4.6, lead: 0.1 },
+  }),
   daggers: gun({
     id: 'daggers', name: 'Daggers', slot: 'secondary', kind: 'proj', desc: 'A pair of throwing daggers: one click throws both, 20 each (40 on the head). They drop over distance and slip past a Katana deflect. While held: +10% speed and a double jump.',
     dmg: 20, head: 2, rate: 0.1, burst: 2, burstDelay: 0.6, mag: 2, reserve: 60, reload: 0.15, reloadEmpty: 0.15, autoReload: true, equip: 0.6,
@@ -242,7 +255,7 @@ const WEIGHT = {
   longshot: [0.80, 0.94], quill: [1.05, 0.97], buzzsaw: [0.75, 0.86], glasscannon: [1.0, 0.98],
   sidekick: [1.0, 1], judge: [0.95, 1], hornet: [1.0, 1], rpg: [0.85, 0.95], signal: [1.1, 1], daggers: [1.1, 1],
   permafrost: [1.0, 1], gunblade: [1.0, 1], gunblade_blade: [1.0, 1], fists: [1.05, 1], knife: [1.10, 1], butterfly: [1.10, 1], shard: [1.10, 1], axe: [0.90, 1],
-  hammer: [0.92, 0.97], scythe: [1.0, 1], trowel: [1.10, 1], energy: [1.0, 1], medkit: [0.90, 1], warhorn: [1.0, 1],
+  pulsar: [1.0, 1], hammer: [0.92, 0.97], scythe: [1.0, 1], trowel: [1.10, 1], energy: [1.0, 1], medkit: [0.90, 1], warhorn: [1.0, 1],
 };
 for (const w of Object.values(WEAPONS)) { const k = WEIGHT[w.id] || [1, 1]; w.moveMul = k[0]; w.jumpMul = k[1]; }
 
