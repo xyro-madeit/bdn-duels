@@ -4,8 +4,8 @@
 //   pre(dt, me)  before the player's move step: moves platforms (carrying whoever stands on them), wind, boost pads
 //   post(dt, me) after it: returns what got you ('bar' | 'laser') or null
 import * as THREE from 'three';
-import { blockGeometry, surfaceMaterial, surfaceOf } from './build.js';
-import { hullBox, OUTLINE_MAT } from './pillars.js';
+import { blockGeometry, paintBlock, surfaceMaterial, surfaceOf } from './build.js';
+import { hullBox, hullOf, OUTLINE_MAT } from './pillars.js';
 
 const OFF = -1e4; // a switched-off collider is parked far below the world
 
@@ -54,57 +54,135 @@ const near = (me, b, pad = 0) => me.pos.x + me.r > b[0] - pad && me.pos.x - me.r
 const standing = (me, b) => me.onGround && Math.abs(me.pos.y - b[4]) < 0.08 && near(me, b);
 const inside = (me, b) => near(me, b) && me.pos.y < b[4] - 0.05 && me.pos.y + 1.8 > b[1]; // (their body is in the box)
 
-// Crumbling platforms are tiles: each piece has its own collider, shakes, then drops (so the platform shrinks piece by
-// piece), tumbles off in a random direction and splashes into the lava; then they all rise back out of the lava
-// together and fade in, snapping into place. Everything is a function of the time since the crumble began, so a
-// timed platform does the same thing every cycle.
-const SHAKE = 0.3, RISE = 0.5, G = 14;
+// Crumbling and timed platforms look like one platform until they go. Cracks spread over the top, then it breaks
+// along them into jagged chunks. Each chunk has its own collider (the platform shrinks chunk by chunk), tumbles off
+// in a random direction and splashes into the lava; then they all rise back out of the lava and fade in together.
+// Everything is a function of the time since the crumble began, so a timed platform does the same thing every cycle.
+const CRACK = 1.0, SHAKE = 0.2, RISE = 0.6, G = 14, BEV = 0.06;
 function seeded(seed) { let s = Math.abs(Math.floor(seed)) % 233280 || 7; return () => ((s = (s * 9301 + 49297) % 233280) / 233280); }
-class Pieces {
-  constructor(live, box, step) {
-    const [x0, y0, z0, x1, y1, z1, key] = box, w = x1 - x0, d = z1 - z0, gap = 0.05;
-    const nx = Math.max(2, Math.round(w / 1.7)), nz = Math.max(2, Math.round(d / 1.7)), r = seeded(x0 * 131 + z0 * 71 + y1 * 13); // (about 1.6 m tiles)
-    this.live = live; this.box = box; this.list = [];
-    for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) {
-      const b = [x0 + (i * w) / nx + gap / 2, y0, z0 + (j * d) / nz + gap / 2, x0 + ((i + 1) * w) / nx - gap / 2, y1, z0 + ((j + 1) * d) / nz - gap / 2, key];
-      const mesh = live.blockMesh(b), a = r() * Math.PI * 2;
-      this.list.push({ b, mesh, home: mesh.position.clone(), col: live.world.add(b.slice(0, 3), b.slice(3, 6)), solid: true, splashed: false,
-        vx: Math.cos(a) * (1 + r() * 1.6), vz: Math.sin(a) * (1 + r() * 1.6), vy: 0.6 + r() * 1.4, ax: r() - 0.5, az: r() - 0.5, spin: 3 + r() * 5 });
-    }
-    for (let i = this.list.length - 1; i > 0; i--) { const k = Math.floor(r() * (i + 1)); [this.list[i], this.list[k]] = [this.list[k], this.list[i]]; } // the order they go in
-    this.step = step = step ?? Math.min(0.35, 1.4 / this.list.length); // timed ones: all gone ~1.4 s after the first shakes
-    this.lastDrop = SHAKE + (this.list.length - 1) * step;
+// the crack network: a grid of corners (inner ones nudged), every inner edge a zigzag shared by the two chunks it parts
+function crackNet(box, rad, r) {
+  const [x0, , z0, x1, , z1] = box, w = x1 - x0, d = z1 - z0;
+  const nx = Math.max(2, Math.round(w / 1.1)), nz = Math.max(2, Math.round(d / 1.1)), cw = w / nx, cd = d / nz;
+  const C = [];
+  for (let i = 0; i <= nx; i++) { C.push([]); for (let j = 0; j <= nz; j++) C[i].push([x0 + i * cw + (i > 0 && i < nx ? (r() - 0.5) * 0.3 * cw : 0), z0 + j * cd + (j > 0 && j < nz ? (r() - 0.5) * 0.3 * cd : 0)]); }
+  const zig = (a, b, inner) => {
+    if (!inner) return [a, b];
+    const dx = b[0] - a[0], dz = b[1] - a[1], L = Math.hypot(dx, dz), out = [a];
+    for (let k = 1; k <= 3; k++) { const t = k / 4 + (r() - 0.5) * 0.08, o = (r() - 0.5) * 0.24; out.push([a[0] + dx * t - (dz / L) * o, a[1] + dz * t + (dx / L) * o]); }
+    out.push(b); return out;
+  };
+  const H = [], V = []; // H[i][j]: corner (i,j) -> (i+1,j); V[i][j]: corner (i,j) -> (i,j+1)
+  for (let i = 0; i < nx; i++) { H.push([]); for (let j = 0; j <= nz; j++) H[i].push(zig(C[i][j], C[i + 1][j], j > 0 && j < nz)); }
+  for (let i = 0; i <= nx; i++) { V.push([]); for (let j = 0; j < nz; j++) V[i].push(zig(C[i][j], C[i][j + 1], i > 0 && i < nx)); }
+  // the platform's rounded corners stay rounded
+  const corner = (p, prev, next) => {
+    const sx = p[0] === x0 ? 1 : -1, sz = p[1] === z0 ? 1 : -1, o = [p[0] + sx * rad, p[1] + sz * rad];
+    const towards = (q) => { const L = Math.hypot(q[0] - p[0], q[1] - p[1]); return [p[0] + ((q[0] - p[0]) / L) * rad, p[1] + ((q[1] - p[1]) / L) * rad]; };
+    const a = towards(prev), b = towards(next), a0 = Math.atan2(a[1] - o[1], a[0] - o[0]);
+    let da = Math.atan2(b[1] - o[1], b[0] - o[0]) - a0; da = ((da + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;
+    return Array.from({ length: 5 }, (_, k) => [o[0] + Math.cos(a0 + (da * k) / 4) * rad, o[1] + Math.sin(a0 + (da * k) / 4) * rad]);
+  };
+  const cells = [];
+  for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) {
+    let poly = [...H[i][j].slice(0, -1), ...V[i + 1][j].slice(0, -1), ...H[i][j + 1].slice().reverse().slice(0, -1), ...V[i][j].slice().reverse().slice(0, -1)];
+    if (rad > 0.02) poly = poly.flatMap((p, k) => ((p[0] === x0 || p[0] === x1) && (p[1] === z0 || p[1] === z1) ? corner(p, poly[(k + poly.length - 1) % poly.length], poly[(k + 1) % poly.length]) : [p]));
+    cells.push({ poly, b: [x0 + i * cw, z0 + j * cd, x0 + (i + 1) * cw, z0 + (j + 1) * cd] });
   }
-  // tau: seconds since the crumble began (< 0: whole); rise: seconds into rising back (null: not rising)
+  const cracks = [];
+  for (let i = 0; i < nx; i++) for (let j = 1; j < nz; j++) cracks.push(H[i][j]);
+  for (let i = 1; i < nx; i++) for (let j = 0; j < nz; j++) cracks.push(V[i][j]);
+  return { cells, cracks };
+}
+// a chunk: its outline pushed up into a slab with softened top and bottom edges, painted like the platform
+function chunkGeometry(map, box, poly) {
+  const [, y0, , , y1] = box, shape = new THREE.Shape(poly.map(([x, z]) => new THREE.Vector2(x, -z)));
+  const g = new THREE.ExtrudeGeometry(shape, { depth: y1 - y0 - 2 * BEV, bevelEnabled: true, bevelThickness: BEV, bevelSize: BEV, bevelOffset: -BEV, bevelSegments: 2, curveSegments: 1 });
+  g.rotateX(-Math.PI / 2); g.translate(0, y0 + BEV, 0); g.computeVertexNormals();
+  paintBlock(map, g, box);
+  return g;
+}
+// black ribbons along the cracks, draped over the platform's top; nearest the middle first, so they spread outward
+function crackGeometry(box, rad, cracks) {
+  const [x0, y0, z0, x1, y1, z1] = box, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, cz = (z0 + z1) / 2, segs = [];
+  const top = (x, z) => { const e = Math.min(x - x0, x1 - x, z - z0, z1 - z); return e >= rad ? y1 : y1 - rad + Math.sqrt(Math.max(0, rad * rad - (rad - e) ** 2)); };
+  for (const line of cracks) for (let k = 0; k < line.length - 1; k++) segs.push([line[k], line[k + 1]]);
+  segs.sort((a, b) => Math.hypot(a[0][0] + a[1][0] - 2 * cx, a[0][1] + a[1][1] - 2 * cz) - Math.hypot(b[0][0] + b[1][0] - 2 * cx, b[0][1] + b[1][1] - 2 * cz));
+  const P = [];
+  for (const [a, b] of segs) {
+    const dx = b[0] - a[0], dz = b[1] - a[1], L = Math.hypot(dx, dz) || 1, w = 0.035, px = (-dz / L) * w, pz = (dx / L) * w;
+    const v = [[a[0] + px, a[1] + pz], [a[0] - px, a[1] - pz], [b[0] - px, b[1] - pz], [b[0] + px, b[1] + pz]].map(([x, z]) => [x - cx, top(x, z) + 0.012 - cy, z - cz]);
+    P.push(...v[0], ...v[2], ...v[1], ...v[0], ...v[3], ...v[2]);
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+  return { g, n: segs.length };
+}
+const CRACK_MAT = new THREE.MeshBasicMaterial({ color: 0x111111, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+class Pieces {
+  // timed: chunks go `span` s after the cracks; crumbling: one every `step` s, and the one you landed on goes last
+  constructor(live, box, { step = null, span = 1.0 } = {}) {
+    const [x0, y0, z0, x1, y1, z1, key] = box, map = live.map;
+    const R = (map.round && map.round[key]) || 0, rad = Math.min(R, (x1 - x0) / 2.2, (y1 - y0) / 2.2, (z1 - z0) / 2.2);
+    const r = seeded(x0 * 131 + z0 * 71 + y1 * 13), net = crackNet(box, rad, r);
+    this.live = live; this.box = box; this.c = [(x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2];
+    this.whole = live.blockMesh(box); // the platform as it looks until it cracks
+    const ck = crackGeometry(box, rad, net.cracks); this.cracks = new THREE.Mesh(ck.g, CRACK_MAT); this.crackN = ck.n; this.cracks.visible = false; this.whole.add(this.cracks);
+    this.mat = surfaceMaterial(surfaceOf(map, key));
+    this.list = net.cells.map(({ poly, b: [bx0, bz0, bx1, bz1] }) => {
+      const g = chunkGeometry(map, box, poly), at = new THREE.Vector3((bx0 + bx1) / 2, (y0 + y1) / 2, (bz0 + bz1) / 2);
+      g.translate(-at.x, -at.y, -at.z);
+      const mesh = new THREE.Mesh(g, this.mat); mesh.position.copy(at); mesh.castShadow = mesh.receiveShadow = true; mesh.visible = false; live.group.add(mesh);
+      if (map.outlines) { const o = new THREE.Mesh(hullOf(g), OUTLINE_MAT); o.userData.outline = true; mesh.add(o); mesh.userData.outlineMesh = o; }
+      const b = [bx0, y0, bz0, bx1, y1, bz1, key], a = r() * Math.PI * 2;
+      return { b, mesh, home: at, col: live.world.add(b.slice(0, 3), b.slice(3, 6)), solid: true,
+        vx: Math.cos(a) * (1 + r() * 1.6), vz: Math.sin(a) * (1 + r() * 1.6), vy: 0.6 + r() * 1.4, ax: r() - 0.5, az: r() - 0.5, spin: 3 + r() * 5 };
+    });
+    for (let i = this.list.length - 1; i > 0; i--) { const k = Math.floor(r() * (i + 1)); [this.list[i], this.list[k]] = [this.list[k], this.list[i]]; } // the order they go in
+    this.step = step ?? span / Math.max(1, this.list.length - 1);
+    this.lastDrop = CRACK + (this.list.length - 1) * this.step;
+  }
+  lastFor(me) { // crumbling: whatever you're standing on goes last
+    const k = this.list.findIndex((p) => near(me, p.b, -0.05)), i = k >= 0 ? k : this.list.findIndex((p) => near(me, p.b));
+    if (i >= 0) this.list.push(...this.list.splice(i, 1));
+  }
+  // tau: seconds since the cracks began (< 0: whole); rise: seconds into rising back (null: not rising)
   pose(tau, rise, me) {
-    const lavaY = this.live.lavaY;
+    const lavaY = this.live.lavaY, mat = this.mat, w = this.whole;
+    const loud = Math.hypot(this.c[0] - me.pos.x, this.c[2] - me.pos.z) < 14; // only the ones near you make a sound
+    const intact = rise == null && tau < CRACK; // the one-piece platform is showing
+    w.visible = intact; w.position.set(this.c[0], this.c[1], this.c[2]);
+    if (intact && tau >= 0) { // cracking: the lines spread from the middle and it trembles more and more
+      const f = tau / CRACK, j = 0.012 + f * 0.035;
+      this.cracks.visible = true; this.cracks.geometry.setDrawRange(0, 6 * Math.ceil(this.crackN * Math.min(1, f / 0.75)));
+      w.position.x += (Math.random() - 0.5) * j; w.position.z += (Math.random() - 0.5) * j;
+      if (!this.creaked) { this.creaked = true; if (loud) this.live.sound('burn'); }
+    } else { this.cracks.visible = false; if (tau < 0) this.creaked = false; }
+    let opacity = 1;
     this.list.forEach((p, k) => {
-      const m = p.mesh, mat = m.material, t0 = k * this.step;
-      let solid = true, opacity = 1;
-      m.rotation.set(0, 0, 0); m.position.copy(p.home); m.visible = true;
+      const m = p.mesh, t0 = CRACK + k * this.step;
+      let solid = true;
+      m.rotation.set(0, 0, 0); m.position.copy(p.home); m.visible = !intact;
       if (rise != null) { // up out of the lava, a little staggered, fading in as they come together
-        const u = Math.min(1, Math.max(0, (rise - (k % 4) * 0.04) / (RISE - 0.12))), e = 1 - Math.pow(1 - u, 3);
-        m.position.y = lavaY - 1.2 + (p.home.y - lavaY + 1.2) * e; opacity = u; solid = false; p.splashed = false;
-      } else if (tau >= t0 && tau < t0 + SHAKE) { // shaking: about to go
-        m.position.x += (Math.random() - 0.5) * 0.1; m.position.z += (Math.random() - 0.5) * 0.1; m.rotation.z = (Math.random() - 0.5) * 0.06;
-        if (!p.shook) { p.shook = true; this.live.sound('burn'); }
-      } else if (tau >= t0 + SHAKE) { // falling: off in its own direction, tumbling, into the lava
-        const f = tau - t0 - SHAKE; solid = false;
-        if (!p.dropped) { p.dropped = true; this.live.sound('brickBreak'); }
+        const u = Math.min(1, Math.max(0, (rise - (k % 4) * 0.05) / (RISE - 0.15))), e = 1 - Math.pow(1 - u, 3);
+        m.position.y = lavaY - 1.2 + (p.home.y - lavaY + 1.2) * e; opacity = Math.min(1, rise / RISE); solid = false; p.splashed = p.dropped = false;
+      } else if (tau >= t0 - SHAKE && tau < t0) { // about to go: a last wobble
+        m.position.x += (Math.random() - 0.5) * 0.08; m.position.z += (Math.random() - 0.5) * 0.08; m.rotation.z = (Math.random() - 0.5) * 0.06;
+      } else if (tau >= t0) { // falling: off in its own direction, tumbling, into the lava
+        const f = tau - t0; solid = false;
+        if (!p.dropped) { p.dropped = true; if (loud && k % 2 === 0) this.live.sound('brickBreak'); }
         m.position.set(p.home.x + p.vx * f, p.home.y + p.vy * f - 0.5 * G * f * f, p.home.z + p.vz * f);
         m.rotation.set(p.ax * p.spin * f, 0, p.az * p.spin * f);
         if (m.position.y < lavaY) { if (!p.splashed) { p.splashed = true; this.live.splashAt(m.position.x, m.position.z, 0.5); } m.visible = false; }
-      } else { p.shook = p.dropped = false; p.splashed = false; }
-      // the collider follows, but a piece never closes up around someone standing in its place
+      } else p.dropped = p.splashed = false;
+      // the collider follows, but a chunk never closes up around someone standing in its place
       if (solid && !p.solid && !inside(me, p.b)) { p.solid = true; setBox(p.col, p.b); }
       else if (!solid && p.solid) { p.solid = false; offBox(p.col); }
-      const fade = opacity < 1;
-      if (mat.transparent !== fade) { mat.transparent = fade; mat.needsUpdate = true; }
-      mat.opacity = opacity; mat.depthWrite = opacity > 0.6;
       if (m.userData.outlineMesh) m.userData.outlineMesh.visible = opacity > 0.75;
     });
+    const fade = opacity < 1;
+    if (mat.transparent !== fade) { mat.transparent = fade; mat.needsUpdate = true; }
+    mat.opacity = opacity; mat.depthWrite = opacity > 0.6;
   }
-  whole() { return this.list.every((p) => p.solid); }
 }
 const setBox = (col, b) => { col.min[0] = b[0]; col.min[1] = b[1]; col.min[2] = b[2]; col.max[0] = b[3]; col.max[1] = b[4]; col.max[2] = b[5]; };
 const offBox = (col) => { col.min[1] = OFF - 1; col.max[1] = OFF; };
@@ -125,8 +203,8 @@ export class ParkourLive {
     };
     this.movers = (L.movers || []).map((o) => ({ ...o, home: o.box.slice(), cur: o.box.slice(), mesh: blockMesh(o.box), col: world.add(o.box.slice(0, 3), o.box.slice(3, 6)) }));
     // crumbling (stand on it and it goes) and timed (it goes on a fixed beat) platforms: both break up piece by piece
-    this.crumbles = (L.crumbles || []).map((o) => ({ ...o, pc: new Pieces(this, o.box, 0.18), st: 'idle', st_t: 0 }));
-    this.blinks = (L.blinks || []).map((o) => ({ ...o, pc: new Pieces(this, o.box) }));
+    this.crumbles = (L.crumbles || []).map((o) => ({ ...o, pc: new Pieces(this, o.box, { step: 0.3 }), st: 'idle', st_t: 0 }));
+    this.blinks = (L.blinks || []).map((o) => ({ ...o, pc: new Pieces(this, o.box, { span: o.span ?? 1.0 }) }));
     this.sweepers = (L.sweepers || []).map((o) => { const mesh = makeSweeperBar(o.R, o.band); mesh.position.set(o.x, o.y, o.z); this.group.add(mesh); return { ...o, mesh, a: o.ph }; });
     this.lasers = (L.lasers || []).map((o) => {
       const b = o.box, wx = b[3] - b[0], wz = b[5] - b[2], mesh = makeLaser(Math.max(wx, wz), b[4] - b[1]);
@@ -160,7 +238,7 @@ export class ParkourLive {
     // crumbling platforms: stand on one and it breaks up piece by piece; 2 s after the last piece it rises back
     for (const c of this.crumbles) {
       c.st_t += dt;
-      if (c.st === 'idle') { if (c.pc.list.some((p) => standing(me, p.b))) { c.st = 'go'; c.st_t = 0; } else continue; }
+      if (c.st === 'idle') { if (c.pc.list.some((p) => standing(me, p.b))) { c.st = 'go'; c.st_t = 0; c.pc.lastFor(me); } else continue; }
       if (c.st === 'go' && c.st_t > c.pc.lastDrop + 2 && !near(me, c.box, 0.2)) { c.st = 'rise'; c.st_t = 0; }
       if (c.st === 'rise' && c.st_t >= RISE) { c.st = 'idle'; c.st_t = 0; c.pc.pose(-1, null, me); continue; }
       c.pc.pose(c.st === 'go' ? c.st_t : 0, c.st === 'rise' ? c.st_t : null, me);
@@ -209,8 +287,9 @@ export class ParkourLive {
         // hit: flung hard the way the bar is sweeping (and up), instead of eliminated
         if (Math.hypot(rx - ux * k, rz - uz * k) < me.r + 0.15 && !(s.cool > 0)) {
           const sg = Math.sign(k * s.w) || 1, tx = -uz * sg, tz = ux * sg, rl = Math.hypot(rx, rz) || 1;
-          me.vel.x = (tx * 0.85 + (rx / rl) * 0.35) * 24; me.vel.z = (tz * 0.85 + (rz / rl) * 0.35) * 24; me.vel.y = Math.max(me.vel.y, 9);
-          me.onGround = false; s.cool = 0.35; this.sound('slam');
+          // a hard knock: way past running speed, kept all the way down (WASD only nudges it)
+          me.knock((tx * 0.85 + (rx / rl) * 0.35) * 34, Math.max(me.vel.y, 11), (tz * 0.85 + (rz / rl) * 0.35) * 34, 1.6);
+          s.cool = 0.35; this.sound('slam');
         }
       }
     }

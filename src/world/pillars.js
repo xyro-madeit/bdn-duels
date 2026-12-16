@@ -136,6 +136,14 @@ export function hullBox([x0, y0, z0, x1, y1, z1, key], map, at = null) {
   for (const k of Object.keys(g.attributes)) if (k !== 'position') g.deleteAttribute(k);
   return g.index ? g.toNonIndexed() : g;
 }
+// the outline for any small solid (a crumbling platform's chunk): its shape stretched by the outline width each way
+export function hullOf(g) {
+  const h = new THREE.BufferGeometry(), t = D.outline, s = new THREE.Vector3(), c = new THREE.Vector3();
+  h.setAttribute('position', g.attributes.position.clone()); if (g.index) h.setIndex(g.index.clone());
+  h.computeBoundingBox(); h.boundingBox.getSize(s); h.boundingBox.getCenter(c);
+  h.translate(-c.x, -c.y, -c.z); h.scale((s.x + 2 * t) / s.x, (s.y + 2 * t) / s.y, (s.z + 2 * t) / s.z); h.translate(c.x, c.y, c.z);
+  return h;
+}
 // one merged mesh of stone and one of outline for the whole map
 export function pillarMeshes(stoneGeos, lineGeos, stoneMat) {
   const out = [];

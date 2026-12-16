@@ -215,7 +215,7 @@ class Course {
   blinkRun(n = 4, gap = 2.4) {
     for (let i = 0; i < n; i++) {
       const cz = this.adv(gap, 3.2, 3.2);
-      this.blinks.push({ box: [this.x - 1.6, this.y - 0.7, cz - 1.6, this.x + 1.6, this.y, cz + 1.6, i % 2 ? 'blinkB' : 'blinkA'], period: 5, on: 2.2, ph: i % 2 ? 2.5 : 0 }); // (crumble piece by piece after `on` s, rise back before the next period)
+      this.blinks.push({ box: [this.x - 1.6, this.y - 0.7, cz - 1.6, this.x + 1.6, this.y, cz + 1.6, i % 2 ? 'blinkB' : 'blinkA'], period: 6.5, on: 3, ph: i % 2 ? 3.25 : 0 }); // (whole for `on` s, cracks for 1 s, crumbles over 1 s, rises back before the next period)
     }
     return this.hop(2.4, 4.5, 4.5);
   }
@@ -440,12 +440,12 @@ function genLevel(n) {
 const GEN2_FROM = LEVELS.length + GEN_COUNT + 1; // 161
 const GEN2_TO = 300;
 const FEATS = ['move', 'crumble', 'sweep', 'blink', 'laser', 'wind', 'boost', 'turn'];
-const FEAT_NAME = { move: 'Moving platforms', crumble: 'Crumbling platforms', sweep: 'Spinning bars', blink: 'Blinking platforms', laser: 'Laser gates', wind: 'Crosswinds', boost: 'Boost pads', turn: 'Corners' };
+const FEAT_NAME = { move: 'Moving platforms', crumble: 'Crumbling platforms', sweep: 'Spinning bars', blink: 'Timed platforms', laser: 'Laser gates', wind: 'Crosswinds', boost: 'Boost pads', turn: 'Corners' };
 const FEAT_TIP = {
   move: 'Moving platforms: ride them, and jump when they line up.',
   crumble: 'Crumbling platforms drop into the lava just after you land: keep moving.',
   sweep: 'Spinning bars: jump the low ones, crouch or slide under the high ones.',
-  blink: 'Blinking platforms: two sets take turns. Jump as the next one appears.',
+  blink: 'Timed platforms crack, crumble into the lava and rise again. Two sets take turns: cross on the whole ones.',
   laser: 'Laser gates switch on and off: wait for the gap, then run.',
   wind: 'Crosswinds push you sideways: lean into them.',
   boost: 'Boost pads fling you across the big gaps: run straight over them.',

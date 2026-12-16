@@ -102,11 +102,19 @@ export function buildMap(scene, world, map) {
 // base). `at` [x, y, z] builds it centred there instead of at the block's own place (parkour's moving platforms).
 export function surfaceOf(map, key) { return (map.surfaces && map.surfaces[key]) || SURFACE[key] || 'concrete'; }
 export function blockGeometry(map, [x0, y0, z0, x1, y1, z1, key], at = null) {
-  const surf = surfaceOf(map, key), col = new THREE.Color();
+  const surf = surfaceOf(map, key);
   const R = surf === 'soft' ? 0.35 : (map.round && map.round[key]) || 0; // map.round: a corner radius per block key
   const rad = R ? Math.min(R, (x1 - x0) / 2.2, (y1 - y0) / 2.2, (z1 - z0) / 2.2) : 0;
   const g = rad > 0.02 ? new RoundedBoxGeometry(x1 - x0, y1 - y0, z1 - z0, surf === 'soft' ? 2 : 3, rad) : new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0);
   g.translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
+  paintBlock(map, g, [x0, y0, z0, x1, y1, z1, key]);
+  if (at) g.translate(at[0] - (x0 + x1) / 2, at[1] - (y0 + y1) / 2, at[2] - (z0 + z1) / 2);
+  return g;
+}
+// texture coordinates and vertex colours for a block's geometry (in world space), as blockGeometry does them; also used
+// for the jagged chunks a crumbling platform breaks into (parkourLive.js)
+export function paintBlock(map, g, [x0, y0, z0, x1, y1, z1, key]) {
+  const surf = surfaceOf(map, key), col = new THREE.Color();
   const pos = g.attributes.position, nor = g.attributes.normal, uv = g.attributes.uv;
   const colors = new Float32Array(pos.count * 3);
   col.set(map.palette[key] || '#888888');
@@ -133,8 +141,6 @@ export function blockGeometry(map, [x0, y0, z0, x1, y1, z1, key], at = null) {
     colors[i * 3] = col.r * k; colors[i * 3 + 1] = col.g * k; colors[i * 3 + 2] = col.b * k;
   }
   g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-  if (at) g.translate(at[0] - (x0 + x1) / 2, at[1] - (y0 + y1) / 2, at[2] - (z0 + z1) / 2);
-  return g;
 }
 
 // A model's triangle soup -> one textured mesh. Triangles are grouped into faces (same plane,

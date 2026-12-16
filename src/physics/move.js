@@ -18,6 +18,7 @@ export const MOVE = {
   airSteer: 10,                                     // rad/s: extra mid-air speed (slide-jump, bhop) turns toward where you steer
   airControl: 9,                                    // 1/s: in the air you can still go left, right and back almost like on the ground
   maxSpeed: 18,
+  knockSteer: 4,                                    // m/s²: how much WASD bends a knockback (barely)
   bhopWindow: 0.08, bhopLoss: 0.02,
   stepUp: 0.55,
   mapJump: 1,                                       // set per map (map.jump): the classic ROBLOX level wants a higher jump
@@ -52,6 +53,12 @@ export class Mover {
     this.events = []; // {type:'land'|'jump'|'slide'|'slidejump'|'fell', v}
     this.speedMul = 1;
     this.dashT = 0; this.dashDir = new THREE.Vector3(); this.dashSpeed = 0; this.dashExit = 9;
+    this.knockT = 0; this.knockAge = 0; // knocked flying (parkour's spinning bars): speed is kept, steering is weak
+  }
+
+  knock(vx, vy, vz, t = 1.5) {
+    this.vel.set(vx, vy, vz); this.onGround = false; this.knockT = t; this.knockAge = 0;
+    if (this.sliding) this.endSlide();
   }
 
   spawn(x, y, z) {
@@ -87,6 +94,8 @@ export class Mover {
     const wl = Math.hypot(wx, wz);
     if (wl > 0) { wx /= wl; wz /= wl; }
 
+    if (this.knockT > 0) { this.knockT -= dt; this.knockAge += dt; if (this.onGround && this.knockAge > 0.12) this.knockT = 0; } // ends when you land
+    const knocked = this.knockT > 0;
     let hs = this.hSpeed;
     const boxes = this.world.near(this.pos.x, this.pos.y, this.pos.z, 3 + hs * dt);
 
@@ -174,6 +183,9 @@ export class Mover {
         if (this.groundTime >= M.bhopWindow) this.applyFriction(dt);
         const wish = c.ads ? M.ads : this.crouched ? M.crouch : M.run;
         this.accelerate(wx, wz, wl > 0 ? wish * this.speedMul * Math.min(1, wl) : 0, M.accel, dt); // analog stick: partial tilt = slower
+      } else if (knocked) {
+        // knocked flying: WASD only nudges you (no air control, no mid-air slide)
+        if (wl > 0) { this.vel.x += wx * M.knockSteer * dt; this.vel.z += wz * M.knockSteer * dt; }
       } else if (!this.onGround && c.crouchPressed && !this.airSlid) {
         // mid-air slide: an instant burst of speed toward where you steer; the tucked hitbox comes with the crouch
         const k = hs > 0.5 ? 1 / hs : 0;
@@ -204,14 +216,14 @@ export class Mover {
     }
 
     // speed above running speed bleeds off slowly in the air, so slides (not jump-and-turn chains) are the fast way to move
-    if (!this.onGround && !this.sliding) {
+    if (!this.onGround && !this.sliding && !knocked) {
       const h = this.hSpeed, run = M.run * this.speedMul;
       if (h > run + 0.3) { const ns = run + (h - run) * Math.exp(-M.airExcessDecay * dt); this.vel.x *= ns / h; this.vel.z *= ns / h; }
     }
 
     // horizontal speed cap
     hs = this.hSpeed;
-    if (hs > M.maxSpeed) { this.vel.x *= M.maxSpeed / hs; this.vel.z *= M.maxSpeed / hs; }
+    if (hs > M.maxSpeed && !knocked) { this.vel.x *= M.maxSpeed / hs; this.vel.z *= M.maxSpeed / hs; }
 
     // ---- crouch height
     const wantCrouch = c.crouchHeld || this.sliding;
