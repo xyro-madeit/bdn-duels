@@ -12,7 +12,7 @@ export function hitFlash(root, strength = 1) {
   let f = LIVE.get(root);
   if (!f) {
     const mat = new THREE.MeshBasicMaterial({ color: 0xff2418, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: true, toneMapped: false });
-    const meshes = []; root.traverse((o) => { if (o.isMesh && o.geometry && !o.userData.hitov) meshes.push(o); });
+    const meshes = []; root.traverse((o) => { if (o.isMesh && o.geometry && !o.userData.hitov && !o.userData.noFx && !o.userData.isXray) meshes.push(o); });
     const ov = meshes.map((o) => { const m = new THREE.Mesh(o.geometry, mat); m.userData.hitov = true; m.renderOrder = 6; m.castShadow = m.receiveShadow = false; m.visible = false; o.add(m); return m; });
     f = { mat, ov, t: 0, str: 1, ox: 0, oz: 0, on: false };
     LIVE.set(root, f);
@@ -53,7 +53,7 @@ export function iceTint(root, level) {
   if (!f) {
     if (level <= 0) return;
     const mat = new THREE.MeshBasicMaterial({ color: 0x6fd0ff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
-    const meshes = []; root.traverse((o) => { if (o.isMesh && o.geometry && !o.userData.hitov && !o.userData.iceov) meshes.push(o); });
+    const meshes = []; root.traverse((o) => { if (o.isMesh && o.geometry && !o.userData.hitov && !o.userData.iceov && !o.userData.noFx && !o.userData.isXray) meshes.push(o); });
     const ov = meshes.map((o) => { const m = new THREE.Mesh(o.geometry, mat); m.userData.iceov = true; m.renderOrder = 5; m.castShadow = m.receiveShadow = false; m.visible = false; o.add(m); return m; });
     f = { mat, ov, lv: 0 }; ICE.set(root, f);
   }

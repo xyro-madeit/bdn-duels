@@ -398,6 +398,7 @@ body.pkUnarmed #ammoBox, body.pkUnarmed #slots, body.pkUnarmed #keyHints, body.p
 @media (max-width: 760px) { .pv-modes { grid-template-columns: 1fr; } }
 #roundBar:has(.ffa2) .pfk .pf .lv, #roundBar:has(.ffa2) .pfk .pf .dv { display: none; }
 body.sdMode #abil, body.sdMode #keyHints { display: none !important; } /* Sniper Deathmatch: no abilities or utility */
+body.sdShield::after { content: ''; position: fixed; inset: 0; pointer-events: none; z-index: 5; box-shadow: inset 0 0 90px 18px rgba(111, 216, 255, 0.45); border: 2px solid rgba(111, 216, 255, 0.5); } /* spawn protection */
 
 /* ---- Sniper Deathmatch mode card: the Longshot pokes out past the card's corner */
 .mcard.sd { position: relative; overflow: visible; padding-right: 64px; }

@@ -40,7 +40,7 @@ const Snd = {
 };
 function fadeGroup(g,a){g.traverse(c=>{if(c.material){const ms=Array.isArray(c.material)?c.material:[c.material];ms.forEach(m=>{if(m.userData.shared)return;m.transparent=true;if(m.userData.baseOp===undefined)m.userData.baseOp=m.opacity;m.opacity=m.userData.baseOp*clamp(a,0,1);});}});}
 // (the hit-flash / ice / flag-carrier overlays are left out: they're flat colour, and the ember finisher's emissive tint would break them)
-function cloneModel(model,matFn){const c=model.clone(true);const sprites=[];c.traverse(o=>{if(o.userData.hitov||o.userData.iceov||o.userData.isXray){sprites.push(o);return;}if(o.isMesh){o.geometry.userData.shared=true;o.material=matFn(o.material);}if(o.isSprite)sprites.push(o);});sprites.forEach(s=>s.parent&&s.parent.remove(s));return c;}
+function cloneModel(model,matFn){const c=model.clone(true);const sprites=[];c.traverse(o=>{if(o.userData.hitov||o.userData.iceov||o.userData.isXray||o.userData.noFx){sprites.push(o);return;}if(o.isMesh){o.geometry.userData.shared=true;o.material=matFn(o.material);}if(o.isSprite)sprites.push(o);});sprites.forEach(s=>s.parent&&s.parent.remove(s));return c;}
 function makeCoffin(){
  const out=[[-1.1,-.26],[-.55,-.45],[1.1,-.24],[1.1,.24],[-.55,.45],[-1.1,.26]];
  const shape=(sx=1,sy=1)=>{const s=new THREE.Shape();out.forEach(([x,y],i)=>i?s.lineTo(x*sx,y*sy):s.moveTo(x*sx,y*sy));s.closePath();return s;};

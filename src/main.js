@@ -38,8 +38,8 @@ import { renderThumbs } from './ui/thumbs.js';
 import { HoverPreview } from './ui/hoverpreview.js';
 import { Turntable } from './ui/turntable.js';
 import { LoadingScreen, PickScreen, MapVote, PartyVote } from './ui/flow.js';
-import { sniperRules, SD_LOADOUT, SD_HP, SD_HITBOX_GROW, SD_VARIANTS, FLAG } from './modes/sniper.js';
-import { FlagSite, setXray } from './modes/ctf.js';
+import { sniperRules, SD_LOADOUT, SD_HP, SD_HITBOX_GROW, SD_VARIANTS, FLAG, SD_SHIELD } from './modes/sniper.js';
+import { FlagSite, setXray, setOutline, setShieldFx } from './modes/ctf.js';
 import { finImg } from './ui/finIcons.js';
 import { tickCosmetics } from './progression/cosmetics.js';
 import { prepareGlass, releaseGlass } from './fx/glass.js';
@@ -511,6 +511,7 @@ function clearLine(a, b) { const d = b.clone().sub(a); const len = d.length(); c
 // All damage goes through here. attacker/weapon drive the killfeed, stats and finishers.
 function dealDamage(dm, dmg, head, point, quiet, attacker = player, weapon = ws.def) {
   if (!dm.alive) return false;
+  if (dm.shieldT > 0 && isSD()) { if (attacker === player) sfx.ui(); return false; } // spawn protection: no damage at all
   // Katana deflect: gunfire (not rockets, blasts or blades) bounces back at whoever shot it
   if (dm === player && ws.buffs.deflect > 0 && attacker && attacker !== player && attacker.alive && weapon && ['auto', 'semi', 'burst', 'pump', 'spin'].includes(weapon.kind)) {
     sfx.deflect(); hud.toast('REFLECTED');
@@ -642,8 +643,7 @@ function predictBackstab(def) {
 }
 function meleeTargets(def, opts) {
   eyePos(_o);
-  const f = lookDir();
-  const half = (def.arc / 2) * Math.PI / 180;
+  // melee reaches all the way round (360°), not just the way you face; the arc only decides whether a swing cleaves
   const range = (opts.range || def.range) + (opts.reach || 0);
   const hits = [];
   for (const dm of targetsFor(player)) {
@@ -651,8 +651,6 @@ function meleeTargets(def, opts) {
     const c = chest(dm), v = c.clone().sub(_o);
     const dist = Math.max(0, v.length() - 0.45);
     if (dist > range) continue;
-    const ang = Math.acos(Math.max(-1, Math.min(1, f.dot(v.clone().normalize()))));
-    if (!opts.all && ang > half && dist > 0.6) continue;
     // point-blank (pressed together in a corner) the eye-to-chest line can graze the corner walls: try the head too
     if (!clearLine(_o, c) && !(dist < 0.9 && clearLine(_o, c.clone().setY(c.y + 0.35)))) continue;
     hits.push({ dm, dist, c });
@@ -1517,7 +1515,8 @@ function sdVoteOffline(token) {
 
 // once the variant and map are known
 function sdSetup() {
-  for (const a of match.actors) { a.flagScore = 0; a.flag = false; }
+  for (const a of match.actors) { a.flagScore = 0; a.flag = false; a.shieldT = 0; a.sdAlive = undefined; if (a !== player) setOutline(a.model, true); }
+  sdWasLive = false;
   if (match.variant === 'ctf') { ctf.home = flagHome(); ctf.site = new FlagSite(scene, ctf.home); ctf.holder = null; }
 }
 function sdCleanup() {
@@ -1525,7 +1524,7 @@ function sdCleanup() {
   if (ctf.holder) setXray(ctf.holder.model, false);
   if (ctf.site) ctf.site.dispose();
   ctf.site = null; ctf.holder = null; ctf.home = null;
-  hud.flagCarrier(false); hud.sdHint(''); hud.podium(null);
+  hud.flagCarrier(false); hud.sdHint(''); hud.podium(null); document.body.classList.remove('sdShield');
   player.maxHp = 150; player.flag = false; player.flagScore = 0;
   if (sdSkinRolled) { sdSkinRolled = false; vm.setCosmetics({ wrap: settings.wrap, cuff: COLORS[settings.color].hex, skins: { ...settings.skins } }); }
 }
@@ -1544,9 +1543,25 @@ function flagHome() {
 }
 
 // every frame of a Sniper Deathmatch match
+let sdWasLive = false;
 function sdStep(dt) {
   const V = match.variant;
   hud.sdHint(V === 'standard' && match.live && player.alive && (player.kills || 0) === match.goal - 1 ? 'Final kill: knife only' : '');
+  // spawn protection: 1 s when the match goes live, and 1 s after every respawn
+  if (match.live && !sdWasLive) for (const a of match.actors) if (a.alive) a.shieldT = SD_SHIELD;
+  sdWasLive = match.live;
+  for (const a of match.actors) {
+    if (a.alive && a.sdAlive === false) a.shieldT = SD_SHIELD;
+    a.sdAlive = a.alive;
+    if (a.shieldT > 0) a.shieldT -= dt;
+    const on = a.alive && a.shieldT > 0;
+    if (a === player) document.body.classList.toggle('sdShield', on); else setShieldFx(a.model, on);
+  }
+  // Standard, one kill from the goal: the sniper is gone, only the knife can finish it
+  if (V === 'standard' && match.goal && (player.kills || 0) >= match.goal - 1) {
+    const si = ws.slots.findIndex((s) => s.def.id === 'longshot');
+    if (si >= 0 && !ws.slots[si].gone) { ws.slots[si].gone = true; if (ws.cur === si) ws.switchTo(ws.slots.findIndex((s) => !s.gone), true); }
+  }
   if (V !== 'ctf' || !ctf.site || !match.live) return;
   const h = ctf.holder;
   if (h && h.alive) h.flagScore = (h.flagScore || 0) + dt; // a point a second while you hold it

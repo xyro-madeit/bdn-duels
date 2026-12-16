@@ -85,10 +85,51 @@ export function setXray(model, on) {
   if (!model) return;
   if (on && !model.userData.xray) {
     const twins = [];
-    model.traverse((o) => { if (o.isMesh && !o.userData.isXray && !o.isSprite) twins.push(o); });
+    model.traverse((o) => { if (o.isMesh && !o.userData.isXray && !o.userData.noFx && !o.isSprite) twins.push(o); });
     model.userData.xray = twins.map((o) => { const t = new THREE.Mesh(o.geometry, XRAY); t.userData.isXray = true; t.renderOrder = 998; o.add(t); return t; });
   } else if (!on && model.userData.xray) {
     for (const t of model.userData.xray) t.parent && t.parent.remove(t);
     model.userData.xray = null;
   }
+}
+
+// Sniper Deathmatch: a thin red outline around every other player, only where you can see them (not through walls).
+// Inverted hull: a back-face copy of each part, grown by the same few cm on every side, drawn in flat red.
+const OUTLINE = new THREE.MeshBasicMaterial({ color: 0xff2638, side: THREE.BackSide });
+export function setOutline(model, on, w = 0.035) {
+  if (!model) return;
+  if (on && !model.userData.outline) {
+    model.updateMatrixWorld(true);
+    const parts = [];
+    model.traverse((o) => { if (o.isMesh && !o.isSprite && !o.userData.isXray && !o.userData.noFx && !o.userData.hitov && !o.userData.iceov && !(o.material && o.material.transparent)) parts.push(o); });
+    model.userData.outline = [];
+    const sz = new THREE.Vector3(), c = new THREE.Vector3(), ws = new THREE.Vector3();
+    for (const o of parts) {
+      const g = o.geometry; if (!g.boundingBox) g.computeBoundingBox();
+      g.boundingBox.getSize(sz); g.boundingBox.getCenter(c); o.getWorldScale(ws);
+      if (Math.min(sz.x * ws.x, sz.y * ws.y, sz.z * ws.z) < 0.02) continue; // flat decals: no outline
+      const t = new THREE.Mesh(g, OUTLINE);
+      t.scale.set(1 + (2 * w) / (sz.x * ws.x), 1 + (2 * w) / (sz.y * ws.y), 1 + (2 * w) / (sz.z * ws.z));
+      t.position.set(c.x * (1 - t.scale.x), c.y * (1 - t.scale.y), c.z * (1 - t.scale.z)); // grow around the part's centre
+      t.userData.noFx = true; t.castShadow = t.receiveShadow = false; t.raycast = () => {};
+      o.add(t); model.userData.outline.push(t);
+    }
+  } else if (!on && model.userData.outline) {
+    for (const t of model.userData.outline) t.parent && t.parent.remove(t);
+    model.userData.outline = null;
+  }
+}
+
+// spawn protection: a soft blue bubble around someone for their first second
+const SHIELD_GEO = new THREE.IcosahedronGeometry(1, 2);
+const SHIELD_MAT = new THREE.MeshBasicMaterial({ color: 0x6fd8ff, transparent: true, opacity: 0.22, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+export function setShieldFx(model, on) {
+  if (!model) return;
+  let b = model.userData.shieldFx;
+  if (on && !b) {
+    b = new THREE.Mesh(SHIELD_GEO, SHIELD_MAT); b.scale.set(0.85, 1.15, 0.85); b.position.y = 1.0;
+    b.userData.noFx = true; b.castShadow = false; b.raycast = () => {}; b.renderOrder = 5;
+    model.add(b); model.userData.shieldFx = b;
+  }
+  if (b) b.visible = !!on;
 }
