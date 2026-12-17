@@ -27,6 +27,7 @@ Browser arena shooter (Vite + Three.js), live at https://bdn-duels.vercel.app. V
   - Actions: ability, fire, swing, inspect, reload, equip, idle, jump, run, slide, runjump (movement, for the arm sway). Options: `--skin id`, `--dur s`, `--fps n`, `--hud`.
   - Writes `.checks/clips/<name>.mp4` and a `_sheet.png` contact sheet.
   - Use it to judge timing and game feel, and to compare against the user's reference clips.
+- `node tools/check/parkour_bot.mjs` (needs the dev server) has a bot play every parkour piece in the real game; `… 400 500` plays whole levels. Run it after changing parkour pieces, gaps or movement.
 - `tools/check/lib.mjs` is the shared harness: `launch`, `openRange`, `equip`, `reset`, `sync`, `freeze`, `settle`. Build one-off scripts on it rather than from scratch.
 - `.checks/` is gitignored.
 

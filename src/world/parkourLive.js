@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { blockGeometry, paintBlock, surfaceMaterial, surfaceOf } from './build.js';
 import { hullBox, hullOf, OUTLINE_MAT } from './pillars.js';
+import { PkMech } from './parkourPhys.js';
 
 const OFF = -1e4; // a switched-off collider is parked far below the world
 
@@ -46,6 +47,44 @@ export function makeLaser(w, h) {
   for (let k = 0; k < 6; k++) { const l = new THREE.Mesh(new THREE.BoxGeometry(w, 0.04, 0.04), new THREE.MeshBasicMaterial({ color: 0xffb0bc })); l.position.y = -h / 2 + 0.25 + k * (h - 0.5) / 5; lines.add(l); }
   m.add(lines); m.userData.lines = lines;
   return m;
+}
+
+// the bullseye on a shoot-target
+let bullTex = null;
+function bullseyeTexture() {
+  if (bullTex) return bullTex;
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const g = c.getContext('2d');
+  ['#ffffff', '#ff3b3b', '#ffffff', '#ff3b3b', '#ffffff'].forEach((col, i) => { g.fillStyle = col; g.beginPath(); g.arc(64, 64, 62 - i * 12.5, 0, Math.PI * 2); g.fill(); });
+  bullTex = new THREE.CanvasTexture(c); bullTex.colorSpace = THREE.SRGBColorSpace;
+  return bullTex;
+}
+export function makeTarget(size = 1.6) {
+  const m = new THREE.Mesh(new THREE.CircleGeometry(size / 2, 40), new THREE.MeshBasicMaterial({ map: bullseyeTexture(), color: 0xffffff }));
+  return m;
+}
+export function makeRing(R = 1.6) {
+  const m = new THREE.Mesh(new THREE.TorusGeometry(R, 0.16, 12, 48), new THREE.MeshStandardMaterial({ color: 0xffd23f, emissive: 0xffa800, emissiveIntensity: 0.9, roughness: 0.3, metalness: 0.4 }));
+  return m;
+}
+// a launch pad's arrow: a tilted plate with chevrons pointing where it throws you
+export function makeLauncher() {
+  const g = new THREE.Group();
+  const plate = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.16, 2.2), new THREE.MeshStandardMaterial({ color: 0x2b2f3a, metalness: 0.5, roughness: 0.4 }));
+  plate.rotation.x = -0.35; plate.position.y = 0.35; g.add(plate);
+  const ch = makeBoostChevrons(2.2); ch.material.color.set(0xffde3d); ch.rotation.x = -Math.PI / 2 - 0.35; ch.position.y = 0.45; g.add(ch);
+  const strut = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.5, 0.3), plate.material); strut.position.set(0, 0.2, 0.75); g.add(strut);
+  g.userData.chev = ch;
+  return g;
+}
+// the ice shoes floating over their pad: two clear blue blocks
+export function makeIceShoes() {
+  const g = new THREE.Group(), mat = new THREE.MeshStandardMaterial({ color: 0xbfefff, emissive: 0x2a8cff, emissiveIntensity: 0.35, roughness: 0.1, metalness: 0.1, transparent: true, opacity: 0.8 });
+  for (const sx of [-0.32, 0.32]) {
+    const b = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.34, 0.8), mat); b.position.set(sx, 0, 0); g.add(b);
+    const toe = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.5, 0.36), mat); toe.position.set(sx, 0.4, 0.22); g.add(toe);
+  }
+  return g;
 }
 
 // ---------- runtime
@@ -218,18 +257,92 @@ export class ParkourLive {
       return { ...o, im, seeds, dummy: new THREE.Object3D(), b };
     });
     this.boosts = (L.boosts || []).map((o) => { const mesh = makeBoostChevrons(3); mesh.position.set(o.x, o.y + 0.04, o.z); mesh.rotation.z = Math.atan2(-o.dir[0], -o.dir[2]); this.group.add(mesh); return { ...o, mesh, cool: 0 }; });
+    // ---- 301 on: the mechanics in parkourPhys.js, and how they look
+    this.mech = new PkMech(L, world, { sound: (n) => this.sound(n), toast: (t) => hooks.toast && hooks.toast(t) });
+    const yawOf = (d) => Math.atan2(-d[0], -d[2]);
+    this.beltFx = (L.belts || []).map((o) => {
+      const b = o.box, w = b[3] - b[0], d = b[5] - b[2], along = o.dir[0] ? w : d, across = o.dir[0] ? d : w;
+      const m = makeBoostChevrons(1); m.geometry.dispose(); m.geometry = new THREE.PlaneGeometry(across * 0.8, along); m.material.color.set(0x9aa4b8); m.material.opacity = 0.5;
+      m.material.map.repeat.set(1, along / 1.6); m.position.set((b[0] + b[3]) / 2, b[4] + 0.02, (b[2] + b[5]) / 2); m.rotation.z = yawOf(o.dir);
+      this.group.add(m); return { m, s: o.s, along };
+    });
+    this.launchFx = (L.launchers || []).map((o) => { const g = makeLauncher(); g.position.set(o.x, o.y, o.z); g.rotation.y = yawOf(o.dir); this.group.add(g); return g; });
+    this.gearFx = (L.gear || []).map((o) => {
+      if (!o.gear) return null;
+      const g = makeIceShoes(); g.position.set(o.x, o.y + 1.3, o.z); g.scale.setScalar(1.5); this.group.add(g); return { g, o };
+    }).filter(Boolean);
+    this.ringFx = (L.rings || []).map((o) => { const m = makeRing(o.R); m.position.set(o.x, o.y, o.z); m.rotation.y = yawOf(o.dir); this.group.add(m); return { m, o }; });
+    this.zoneFx = (L.zones || []).map((o) => {
+      const b = o.box, m = new THREE.Mesh(new THREE.BoxGeometry(b[3] - b[0], b[4] - b[1], b[5] - b[2]), new THREE.MeshBasicMaterial({ color: 0xb36bff, transparent: true, opacity: 0.08, depthWrite: false, side: THREE.DoubleSide }));
+      m.position.set((b[0] + b[3]) / 2, (b[1] + b[4]) / 2, (b[2] + b[5]) / 2); this.group.add(m);
+      const N = 60, im = new THREE.InstancedMesh(new THREE.SphereGeometry(0.07, 6, 4), new THREE.MeshBasicMaterial({ color: 0xe2c6ff }), N); im.frustumCulled = false; this.group.add(im);
+      return { b, im, N, seeds: Array.from({ length: N }, (_, i) => [Math.abs(Math.sin(i * 12.9898)) % 1, Math.abs(Math.sin(i * 78.233)) % 1, Math.abs(Math.sin(i * 37.719)) % 1]), dummy: new THREE.Object3D() };
+    });
+    const cableMat = new THREE.MeshStandardMaterial({ color: 0x2b2f3a, metalness: 0.7, roughness: 0.35 });
+    for (const z of L.zips || []) {
+      const a = new THREE.Vector3(...z.a), b = new THREE.Vector3(...z.b), len = a.distanceTo(b);
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, len, 6), cableMat); m.position.copy(a).add(b).multiplyScalar(0.5);
+      m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize()); this.group.add(m);
+      for (const p of [a, b]) { const post = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.3, 0.3), new THREE.MeshStandardMaterial({ color: 0xffd23f, emissive: 0x664400 })); post.position.copy(p); this.group.add(post); }
+    }
+    this.handle = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.06, 8, 16), new THREE.MeshStandardMaterial({ color: 0xffd23f, emissive: 0x664400 })); this.handle.visible = false; this.group.add(this.handle);
+    // ghost platforms: see-through until switched on; they flicker in their last second
+    this.ghostFx = this.mech.ghosts.map((g) => {
+      const m = blockMesh(g.box); m.material = m.material.clone(); m.material.transparent = true; m.material.color.set(0x7cf3ff); return { g, m };
+    });
+    this.plateFx = (L.plates || []).map((o) => {
+      const b = o.box, m = new THREE.Mesh(new THREE.BoxGeometry(b[3] - b[0], 0.08, b[5] - b[2]), new THREE.MeshStandardMaterial({ color: 0xff4040, emissive: 0x991010, roughness: 0.4 }));
+      m.position.set((b[0] + b[3]) / 2, b[4] + 0.04, (b[2] + b[5]) / 2); this.group.add(m); return { o, m };
+    });
+    this.targetFx = this.mech.targets.map((tg) => {
+      const b = tg.box, m = makeTarget(1.6);
+      m.position.set((b[0] + b[3]) / 2, (b[1] + b[4]) / 2, (b[2] + b[5]) / 2 + tg.dir[2] * 0.07); m.position.x += tg.dir[0] * 0.07;
+      m.rotation.y = Math.atan2(tg.dir[0], tg.dir[2]); this.group.add(m); return { tg, m };
+    });
   }
 
-  reset() { // back to a checkpoint: crumbled platforms back in place
+  // drawn state of the 301-on mechanics
+  tickFx(dt, me) {
+    const t = this.t, M = this.mech;
+    for (const f of this.beltFx) f.m.material.map.offset.y = -t * f.s / 1.6 * 0.66;
+    for (const g of this.launchFx) g.userData.chev.material.map.offset.y = -t * 1.6;
+    for (const { g, o } of this.gearFx) { g.visible = M.gear !== o.gear; g.rotation.y += dt * 1.4; g.position.y = o.y + 1.3 + Math.sin(t * 2.4) * 0.15; }
+    for (const { m, o } of this.ringFx) { const f = Math.max(0, o.flash || 0); m.scale.setScalar(1 + f * 0.6); m.material.emissiveIntensity = 0.9 + f * 3; }
+    for (const z of this.zoneFx) { // slow motes drifting up
+      const b = z.b;
+      for (let i = 0; i < z.N; i++) { const [a, c, d] = z.seeds[i]; z.dummy.position.set(b[0] + a * (b[3] - b[0]), b[1] + ((d + t * 0.05) % 1) * (b[4] - b[1]), b[2] + c * (b[5] - b[2])); z.dummy.updateMatrix(); z.im.setMatrixAt(i, z.dummy.matrix); }
+      z.im.instanceMatrix.needsUpdate = true;
+    }
+    for (const { g, m } of this.ghostFx) {
+      const left = M.on[g.id] || 0, on = g.solid;
+      m.material.opacity = on ? (left < 1 ? (Math.sin(t * 30) > 0 ? 0.95 : 0.35) : 0.95) : 0.3 + Math.sin(t * 3) * 0.06; // (off: a faint shimmer so you can see where it will be)
+      m.material.depthWrite = on;
+      if (m.userData.outlineMesh) m.userData.outlineMesh.visible = on;
+    }
+    for (const { o, m } of this.plateFx) { const on = (M.on[o.id] || 0) > 0; m.material.color.set(on ? 0x3dff6b : 0xff4040); m.material.emissive.set(on ? 0x0b6620 : 0x991010); }
+    for (const { tg, m } of this.targetFx) m.material.color.set(tg.hitT > 0 ? 0x5dff7a : 0xffffff);
+    const Z = M.zip; this.handle.visible = !!Z;
+    if (Z) { this.handle.position.set(me.pos.x, me.pos.y + 2.05, me.pos.z); this.handle.rotation.y = Math.atan2(Z.d[0], Z.d[2]) + Math.PI / 2; }
+  }
+
+  reset(gear = null) { // back to a checkpoint: crumbled platforms back in place, switches off, the gear you had there
     for (const c of this.crumbles) { c.st = 'idle'; c.st_t = 0; c.pc.pose(-1, null, { pos: { x: 1e9, y: 1e9, z: 1e9 }, r: 0 }); }
+    this.mech.reset(gear);
   }
 
-  pre(dt, me) {
+  pre(dt, me, cmd = {}) {
     const t = (this.t += dt);
+    this.mech.pre(dt, me, cmd); this.mech.t = t;
+    this.tickFx(dt, me);
     // moving platforms: carry whoever stands on them
     for (const m of this.movers) {
-      const off = m.amp * Math.sin(m.w * t + m.ph), h = m.home;
-      const nb = [h[0] + m.dir[0] * off, h[1] + m.dir[1] * off, h[2] + m.dir[2] * off, h[3] + m.dir[0] * off, h[4] + m.dir[1] * off, h[5] + m.dir[2] * off];
+      const h = m.home;
+      let ox, oy, oz;
+      if (m.orbit) { // round a circle: flat (carousel) or upright (ferris wheel)
+        const a = m.w * t + m.ph, c = Math.cos(a) * m.orbit.R, sn = Math.sin(a) * m.orbit.R, u = m.dir;
+        if (m.orbit.plane === 'h') { ox = u[0] * c - u[2] * sn; oy = 0; oz = u[2] * c + u[0] * sn; } else { ox = u[0] * c; oy = sn; oz = u[2] * c; }
+      } else { const off = m.amp * Math.sin(m.w * t + m.ph); ox = m.dir[0] * off; oy = m.dir[1] * off; oz = m.dir[2] * off; }
+      const nb = [h[0] + ox, h[1] + oy, h[2] + oz, h[3] + ox, h[4] + oy, h[5] + oz];
       const dx = nb[0] - m.cur[0], dy = nb[1] - m.cur[1], dz = nb[2] - m.cur[2];
       if (standing(me, m.cur)) { me.pos.x += dx; me.pos.y += dy; me.pos.z += dz; me.prevPos.x += dx; me.prevPos.y += dy; me.prevPos.z += dz; }
       m.cur = nb; setBox(m.col, nb);

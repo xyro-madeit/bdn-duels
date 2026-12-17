@@ -28,7 +28,7 @@ import { sfx } from './audio/sfx.js';
 import { Mover, MOVE } from './physics/move.js';
 import { buildMap } from './world/build.js';
 import { CRATE_YARD } from './world/maps/crateyard.js';
-import { parkourLevel, PARKOUR_COUNT, levelName, PK_KITS, PK_CHARGE } from './world/maps/parkour.js';
+import { parkourLevel, parkourCustom, PARKOUR_COUNT, levelName, PK_KITS, PK_CHARGE } from './world/maps/parkour.js';
 import { ParkourLive } from './world/parkourLive.js';
 import { MAPS } from './world/maps/index.js';
 import { LEDGE_LAB } from './world/maps/ledgelab.js';
@@ -386,12 +386,14 @@ const NO_COMBAT = { fireHeld: false, firePressed: false, adsHeld: false, ads: fa
 // load parkour level n: its room, its weapons, you on the start platform
 // `done`: [title, time] for the level you just finished (the next one loads straight away)
 function pkLoad(n, done = null) {
-  n = Math.max(1, Math.min(n, pk.save.unlocked, PARKOUR_COUNT));
-  const L = parkourLevel(n);
+  const custom = typeof n === 'object'; // (a test course from parkourCustom)
+  if (!custom) n = Math.max(1, Math.min(n, pk.save.unlocked, PARKOUR_COUNT));
+  const L = custom ? n : parkourLevel(n);
+  if (custom) n = 0;
   pk.lvl = L; pk.ci = -1; pk.t = 0; pk.done = false; pk.kit = null;
-  pk.save.cur = n; savePk();
+  if (!custom) { pk.save.cur = n; savePk(); }
   loadMap(L);
-  if (!pk.live || pk.live.map !== L) pk.live = new ParkourLive(L, world, mapGroup, { sound: (k) => sfx[k] && sfx[k]() });
+  if (!pk.live || pk.live.map !== L) pk.live = new ParkourLive(L, world, mapGroup, { sound: (k) => sfx[k] && sfx[k](), toast: (t) => hud.toast(t) });
   pkPickups(L);
   pkRespawn();
   if (done) hud.big(done[0], `${done[1]} · NEXT: ${n}. ${levelName(n).toUpperCase()}`);
@@ -419,7 +421,7 @@ function pkRespawn() {
   const L = pk.lvl, s = pk.ci >= 0 ? L.checks[pk.ci] : L.spawn;
   if (pk.kit !== s.kit) pkKit(s.kit); // back to the weapons you had at that checkpoint
   pkRefill(s.need);
-  if (pk.live) pk.live.reset();
+  if (pk.live) pk.live.reset(s.gear || null);
   me.spawn(s.x, s.y + 0.01, s.z); me.vel.set(0, 0, 0);
   input.yaw = s.yaw || 0; input.pitch = 0;
   const hold = PK_KITS[pk.kit].hold;
@@ -444,7 +446,7 @@ function pkHud() {
   const L = pk.lvl, on = !!(L && match && match.mode.parkour);
   el.classList.toggle('on', on); document.body.classList.toggle('pkUnarmed', on && pkUnarmed()); if (!on) return;
   el.querySelector('b').textContent = `${L.level}. ${levelName(L.level)}`;
-  const ch = Object.keys(pk.charges).map((k) => ` · ${PK_CHARGE[k]} ${pk.charges[k]}`).join('');
+  const ch = Object.keys(pk.charges).map((k) => ` · ${PK_CHARGE[k]} ${pk.charges[k]}`).join('') + (pk.live && pk.live.mech.gear === 'ice' ? ' · ICE SHOES' : '');
   el.querySelector('small').textContent = `LEVEL ${L.level} / ${PARKOUR_COUNT} · ${fmtTime(pk.t)}${pk.ci >= 0 ? ` · CHECKPOINT ${pk.ci + 1}` : ''}${ch}`;
   el.querySelector('i').textContent = L.tip;
 }
@@ -939,6 +941,7 @@ const ws = new WeaponSystem(loadout, {
       if (!hit) return;
       if (hit.kind === 'world') {
         if (hit.box && hit.box.barrier) return; // invisible lane wall: no bullet holes hanging in the air
+        if (hit.box && hit.box.pkTarget && pk.live && inParkour()) pk.live.mech.shoot(hit.box.pkTarget); // parkour shoot-target
         if (hit.box && hit.box.brick) breakBrick(hit.box, (slug ? 90 : def.dmg) * dmgMul);
         if (def.light) { if (Math.random() < 0.3) impacts.puff(end, hit.normal, 0x7ff9ff, 1); return; }
         if (i < 5) impacts.hole(end, hit.normal); impacts.puff(end, hit.normal, undefined, dirs.length > 1 ? 2 : 6); if (i === 0) sfx.impact(); return;
@@ -2497,9 +2500,10 @@ const LOOP = {
     if (debug.fire && canAct) { cmd.fireHeld = true; cmd.firePressed = true; }
     if (debug.strafe && canAct) { cmd.side = Math.sin(matchTime * 2.4) > 0 ? 1 : -1; cmd.fwd = 0; } // test: a player that dodges
     if (debug.move && canAct) { // test: scripted movement for the clip tool ({ fwd, crouch, jump }; crouch/jump press once, then hold)
-      const m = debug.move; cmd.fwd = m.fwd ?? cmd.fwd;
+      const m = debug.move; cmd.fwd = m.fwd ?? cmd.fwd; cmd.side = m.side ?? cmd.side;
       if (m.crouch) { cmd.crouchHeld = true; if (!m.c0) cmd.crouchPressed = m.c0 = true; }
       if (m.jump) { if (!m.j0) cmd.jumpPressed = cmd.jumpHeld = m.j0 = true; }
+      if (m.hold) cmd.jumpHeld = true; // (test: keep jump held)
     }
     if (debug.hold) { ws.state = debug.hold.state; ws.stateDur = 1; ws.timer = 1 - debug.hold.p; } // freeze an animation pose
     lastCmd = cmd;
@@ -2521,7 +2525,8 @@ const LOOP = {
     if (!player.alive) { proj.update(dt); updateShields(dt); bricks.update(dt); return; }
     ws.slowMul = slowOf(player) || 1; ws.frozen = isFrozen(player);
     if (ws.frozen && me.onGround) { me.vel.x = 0; me.vel.z = 0; } // frozen solid: no sliding either
-    if (pk.live && inParkour()) pk.live.pre(dt, me); // moving platforms carry you, wind, boost pads
+    me.grip = 1; me.surfMul = 1; me.ride = null; // (parkour's ice, ice shoes and ziplines set these again each step)
+    if (pk.live && inParkour()) pk.live.pre(dt, me, cmd); // moving platforms carry you, wind, boost pads, 301-on mechanics
     me.step(dt, cmd);
     ws.infinite = isRange() || isSD(); // (Sniper Deathmatch: infinite ammo)
     ws.tick(dt, pkUnarmed() ? { ...cmd, ...NO_COMBAT } : cmd, me, input);
@@ -2644,7 +2649,7 @@ window.BDN = { THREE, sfx, renderer, scene, sun, PR, loop: LOOP_CTL,
   me, input, MOVE, respawn, ws, dummies, GLOW, dealDamage, hud, chat, WEAPONS, hitscan, debug, proj, vm, camera, impacts,
   get loadout() { return loadout; }, offlineFlow, startSearch, pickScreen, loading,
   get match() { return match; }, get net() { return net; }, fcam, progress, renderLevel, get bots() { return bots; }, player, startMatch, get nav() { return nav; }, killcam, settings, loadMap, get map() { return map; }, world,
-  set god(v) { godMode = v; }, botCtx, pk, pkLoad, ctf, partyVote,
+  set god(v) { godMode = v; }, botCtx, pk, pkLoad, parkourCustom, ctf, partyVote,
   // test: a Sniper Deathmatch game with no vote (variant, map)
   sdTest(variant, mapId) { start.classList.add('hidden'); startMatch('sniper', { defer: true }); loadMap(mapId); match.ctx.map = map; match.setVariant(variant, SD_VARIANTS[variant]); sdSetup(); match.startRound(); }, // (parkour: pk.save.unlocked = 300; pkLoad(n))
   // headless: run the full game step for `sec` seconds of game time

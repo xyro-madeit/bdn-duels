@@ -11,7 +11,7 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import D from './maps/pillar_design.json';
 
-export const PLATFORM_KEYS = ['p0', 'p1', 'p2', 'run', 'roof', 'crumble', 'blinkA', 'blinkB'];
+export const PLATFORM_KEYS = ['p0', 'p1', 'p2', 'run', 'roof', 'crumble', 'blinkA', 'blinkB', 'ice', 'slime', 'conv'];
 export const OUTLINE_MAT = new THREE.MeshBasicMaterial({ color: 0x000000, side: THREE.BackSide });
 const SEG = 3; // points per rounded corner (plus its two ends)
 

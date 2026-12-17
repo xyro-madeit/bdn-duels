@@ -54,6 +54,9 @@ export class Mover {
     this.speedMul = 1;
     this.dashT = 0; this.dashDir = new THREE.Vector3(); this.dashSpeed = 0; this.dashExit = 9;
     this.knockT = 0; this.knockAge = 0; // knocked flying (parkour's spinning bars): speed is kept, steering is weak
+    // parkour surfaces and gear (set each step by parkourLive.js): grip scales friction and ground acceleration (ice < 1),
+    // surfMul scales run speed (ice shoes), ride takes over the whole step while it returns true (ziplines)
+    this.grip = 1; this.surfMul = 1; this.ride = null;
   }
 
   knock(vx, vy, vz, t = 1.5) {
@@ -83,6 +86,7 @@ export class Mover {
     this.stepOffset = 0;
     this.events.length = 0;
     this.simT += dt; this.climbT += dt;
+    if (this.ride && this.ride(dt, c)) { this.justLanded = false; this.onGround = false; this.airTime = MOVE.coyote + 1; return; }
 
     this.jumpBuf = c.jumpPressed ? M.jumpBuffer : Math.max(0, this.jumpBuf - dt);
     const wantJump = this.jumpBuf > 0 || c.jumpHeld; // holding jump = auto-hop
@@ -180,9 +184,9 @@ export class Mover {
       if (this.onGround) this.airJumped.clear();
       if (this.onGround && !jumped) {
         // Friction is skipped for the first bhopWindow after landing so a quick re-jump keeps speed.
-        if (this.groundTime >= M.bhopWindow) this.applyFriction(dt);
+        if (this.groundTime >= M.bhopWindow) this.applyFriction(dt * this.grip);
         const wish = c.ads ? M.ads : this.crouched ? M.crouch : M.run;
-        this.accelerate(wx, wz, wl > 0 ? wish * this.speedMul * Math.min(1, wl) : 0, M.accel, dt); // analog stick: partial tilt = slower
+        this.accelerate(wx, wz, wl > 0 ? wish * this.speedMul * this.surfMul * Math.min(1, wl) : 0, M.accel * this.grip, dt); // analog stick: partial tilt = slower
       } else if (knocked) {
         // knocked flying: WASD only nudges you (no air control, no mid-air slide)
         if (wl > 0) { this.vel.x += wx * M.knockSteer * dt; this.vel.z += wz * M.knockSteer * dt; }
@@ -196,7 +200,7 @@ export class Mover {
       } else {
         // Source-style air accel: tiny wishspeed cap, big accel = air strafing
         if (wl > 0) {
-          const run = M.run * this.speedMul, h0 = Math.hypot(this.vel.x, this.vel.z);
+          const run = M.run * this.speedMul * this.surfMul, h0 = Math.hypot(this.vel.x, this.vel.z);
           if (h0 <= run + 0.3) {
             // normal jumps: full air control, so left, right and back work mid-air (no friction, a quick ramp)
             const k = Math.min(1, M.airControl * dt);
@@ -217,7 +221,7 @@ export class Mover {
 
     // speed above running speed bleeds off slowly in the air, so slides (not jump-and-turn chains) are the fast way to move
     if (!this.onGround && !this.sliding && !knocked) {
-      const h = this.hSpeed, run = M.run * this.speedMul;
+      const h = this.hSpeed, run = M.run * this.speedMul * this.surfMul;
       if (h > run + 0.3) { const ns = run + (h - run) * Math.exp(-M.airExcessDecay * dt); this.vel.x *= ns / h; this.vel.z *= ns / h; }
     }
 
