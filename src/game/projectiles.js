@@ -27,7 +27,7 @@ export class Projectiles {
     const obj = buildProjectile(p.model, color);
     obj.position.copy(origin);
     this.scene.add(obj);
-    const glow = p.model === 'flare' ? this.light(0xff8a2a, 3, 8) : p.model === 'rocket' ? this.light(0xff8a2a, 5, 12) : p.model === 'frost' ? this.light(0x6fd0ff, 3, 9) : p.model === 'orb' ? this.light(color, 2.5, 6) : null;
+    const glow = p.model === 'flare' ? this.light(0xff8a2a, 3, 8) : p.model === 'rocket' ? this.light(0xff8a2a, 5, 12) : p.model === 'frost' ? this.light(0x6fd0ff, 3, 9) : p.model === 'orb' ? this.light(color, 2.5, 6) : p.model === 'plasma' ? this.light(0xc8ff4a, 3, 7) : null;
     if (glow) glow.position.copy(origin);
     this.list.push({ type: 'proj', def, obj, pos: origin.clone(), from: origin.clone(), vel: dir.clone().multiplyScalar(p.speed), g: p.gravity, life: 4, ...(p.spin ? { spin: p.spin } : {}), ...extra, color, cfg: p, glow });
   }
@@ -143,7 +143,7 @@ export class Projectiles {
       const point = p.pos.clone().addScaledVector(dir, hit.t);
       this.cb.onHit(p, hit, point, dir);
       if (p.cfg.orb && !(hit.box && hit.box.barrier)) this.burst(point, p.color ?? 0x3dffd0, p.cfg.splash ? p.cfg.splash.r : 1);
-      else if (p.cfg.splash && !(hit.box && hit.box.barrier)) this.explosion(point, 0xff8a3d, p.cfg.splash.r, p.cfg.splash.core); // (barrier: it just vanishes)
+      else if (p.cfg.splash && !(hit.box && hit.box.barrier)) this.explosion(point, p.cfg.splash.color ?? 0xff8a3d, p.cfg.splash.r, p.cfg.splash.core); // (barrier: it just vanishes)
       return true;
     }
     p.pos.addScaledVector(p.vel, dt);

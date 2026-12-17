@@ -46,7 +46,7 @@ import { prepareGlass, releaseGlass } from './fx/glass.js';
 import { preloadModels } from './weapons/glb.js';
 import { renderGlow, GLOW } from './fx/glow.js';
 import { buildGun } from './weapons/models.js';
-import { Progress, XP_RULES, xpToNext, MAX_LEVEL, UNLOCKS, BONUS } from './progression/xp.js';
+import { Progress, XP_RULES, xpToNext, MAX_LEVEL, UNLOCKS, BONUS, BONUS2 } from './progression/xp.js';
 import { WRAPS, COLORS, HATS, rewardInfo } from './progression/cosmetics.js';
 import { SKINS, SKIN_WEAPON, skinOf, weaponName } from './progression/skins.js';
 import { findMatch, newCode } from './net/lobby.js';
@@ -861,7 +861,7 @@ const proj = new Projectiles(scene, world, {
       if (hit.kind === 'world') impacts.puff(point, hit.normal, def.proj && def.proj.model === 'flare' ? 0xff8a2a : undefined);
       if (def.proj && def.proj.zone) flareLand(point, def, null, true);
       if (def.proj && def.proj.orb) { sfx.orbHit(point.distanceTo(me.pos)); return; } // (the burst itself is drawn by the projectile)
-      if (def.proj && def.proj.splash) { proj.explosion(point, 0xff8a3d, def.proj.splash.r * 0.5, (def.proj.splash.core || 0) * 0.5); sfx.boom(def.proj.splash.r > 2.5 ? 1 : 0.5); }
+      if (def.proj && def.proj.splash) { proj.explosion(point, def.proj.splash.color ?? 0xff8a3d, def.proj.splash.r * 0.5, (def.proj.splash.core || 0) * 0.5); sfx.boom(def.proj.splash.r > 2.5 ? 1 : 0.5); }
       if (def.proj && def.proj.freeze) { proj.explosion(point, 0x7fd8ff, def.proj.freeze.r * 0.6, 0); sfx.boom(0.6); }
       return;
     }
@@ -1017,6 +1017,8 @@ initFinishers(scene, camera);
 for (const [k, pre, def] of [['finisher', 'fin', 'shatter'], ['wrap', 'wrap', 'none'], ['color', 'color', 'graphite'], ['hat', 'hat', 'none']]) if (!progress.has(pre + ':' + settings[k])) settings[k] = def;
 if (!WRAPS[settings.wrap]) settings.wrap = 'none'; // (a wrap that was retired)
 if (!settings.skins || typeof settings.skins !== 'object') settings.skins = {};
+// Older Xenogun loadouts used 'solar', now reserved for Solar Pulsar.
+if (settings.skins.xenogun === 'solar') settings.skins.xenogun = 'singularity';
 for (const w in settings.skins) if (!SKINS[w] || !SKINS[w][settings.skins[w]] || !progress.has('skin:' + settings.skins[w])) delete settings.skins[w];
 function applyCosmetics() {
   vm.setCosmetics({ wrap: settings.wrap, cuff: COLORS[settings.color].hex, skins: { ...settings.skins } });
@@ -1229,8 +1231,10 @@ function renderLocker() {
     + sec('Katana skin', 'skin', SKINS.katana, settings.skins.katana || 'none', true, 'katana')
     + sec('Scythe skin', 'skin', SKINS.scythe, settings.skins.scythe || 'none', true, 'scythe')
     + sec('Battle Axe skin', 'skin', SKINS.axe, settings.skins.axe || 'none', true, 'axe')
+    + sec('Pulsar skin', 'skin', SKINS.pulsar, settings.skins.pulsar || 'none', true, 'pulsar')
+    + sec('Xenogun skin', 'skin', SKINS.xenogun, settings.skins.xenogun || 'none', true, 'xenogun')
     + sec('Avatar color', 'color', COLORS, settings.color, false) + sec('Headwear', 'hat', HATS, settings.hat, false)
-    + `<div class="lsec"><div class="lph">Level track</div><div class="track">${Object.entries(UNLOCKS).map(([l, id]) => { const nm = (x) => { const r = rewardInfo(x); return r.kind === 'w' ? WEAPONS[r.key].name : r.kind === 'fin' ? FINISHERS[r.key].name : r.name; }; return `<div class="ti ${progress.level >= +l ? 'got' : ''}"><b>${l}</b><span>${nm(id)}${BONUS[l] ? ' + ' + nm(BONUS[l]) : ''}</span></div>`; }).join('')}</div></div>`;
+    + `<div class="lsec"><div class="lph">Level track</div><div class="track">${Object.entries(UNLOCKS).map(([l, id]) => { const nm = (x) => { const r = rewardInfo(x); return r.kind === 'w' ? WEAPONS[r.key].name : r.kind === 'fin' ? FINISHERS[r.key].name : r.name; }; return `<div class="ti ${progress.level >= +l ? 'got' : ''}"><b>${l}</b><span>${nm(id)}${BONUS[l] ? ' + ' + nm(BONUS[l]) : ''}${BONUS2[l] ? ' + ' + nm(BONUS2[l]) : ''}</span></div>`; }).join('')}</div></div>`;
   // every wrap card shows a live swatch sheet; hovering spins weapons wearing it
   turntable.set([...$('tab-locker').querySelectorAll('canvas.sw')].map((cv) => {
     const [kind, k] = cv.dataset.tt.split(':');

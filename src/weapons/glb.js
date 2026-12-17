@@ -10,13 +10,14 @@ import { addDetail } from '../fx/detail.js';
 // Node names the game reads: mag / pump / bolt / spin / string (animated parts), muzzle and
 // left_hand (anchor markers). Material names map to cosmetic roles so wraps still apply.
 export const MODEL_IDS = ['striker', 'triburst', 'wasp', 'breacher', 'twinfang', 'longshot', 'quill', 'buzzsaw', 'glasscannon',
-  'sidekick', 'judge', 'hornet', 'signal', 'rpg',
+  'sidekick', 'judge', 'hornet', 'signal', 'rpg', 'xenogun',
   'knife', 'butterfly', 'karambit', 'rapier', 'bat', 'shard', 'katana', 'doubleedge', 'scythe', 'hammer', 'axe', 'permafrost', 'gunblade', 'gunblade_blade',
   'energy', 'pulsar', 'pl_solar', 'pl_abyss', 'pl_toxic', 'trowel', 'medkit', 'warhorn', 'flash', 'frag', 'molotov',
   'sk_butterfly', 'sk_talon', 'sk_gilded', 'sk_skeleton', 'sk_machete', 'sk_peppermint', 'sk_prism',
   'sc_sakura', 'sc_glorious', 'sc_cryo', 'sc_crystal', 'sc_batwing', 'sc_bugnet', 'sc_anchor', 'sc_gothic', 'sc_palm', 'sc_keythe',
   'kt_cutlass', 'kt_linked', 'kt_pixel', 'kt_swordfish', 'kt_keytana', 'kt_saber', 'kt_riptide', 'kt_crystalk', 'kt_stellar', 'kt_arch',
-  'ax_balloon', 'ax_cerulean', 'ax_glorious', 'ax_keyttle', 'ax_mimic', 'ax_nordic', 'ax_street', 'ax_tiki']; // knife skins (sk_<id>), scythe skins (sc_<id>) and katana skins (kt_<id>) with a made model (the skin's model id in skins.js)
+  'ax_balloon', 'ax_cerulean', 'ax_glorious', 'ax_keyttle', 'ax_mimic', 'ax_nordic', 'ax_street', 'ax_tiki',
+  'xg_mintman', 'xg_solar', 'xg_gothic', 'xg_repulsar', 'xg_rosy', 'xg_glorious', 'xg_twilight']; // knife skins (sk_<id>), scythe skins (sc_<id>) and katana skins (kt_<id>) with a made model (the skin's model id in skins.js)
 const cache = {};
 // red-dot optics: clear, faintly blue glass you look straight through, and an unlit red dot on it
 const SIGHT_GLASS = new THREE.MeshBasicMaterial({ name: 'M_SightGlass', color: 0xa8dcff, transparent: true, opacity: 0.16, depthWrite: false });

@@ -35,7 +35,9 @@ export const BONUS = { 7: 'w:pulsar', 4: 'w:molotov', 6: 'w:daggers', 8: 'skin:m
   // Pulsar skins, after the Pulsar itself (7)
   9: 'skin:toxic', 45: 'skin:solar', 49: 'skin:abyss',
   22: 'skin:street', 26: 'skin:balloon', 27: 'skin:keyttle', 30: 'skin:tiki', 34: 'skin:mimic', 41: 'skin:nordic', 43: 'skin:gloriousaxe', 47: 'skin:cerulean' };
-export const LEVEL_OF = Object.fromEntries([...Object.entries(UNLOCKS), ...Object.entries(BONUS)].map(([l, id]) => [id, +l]));
+// Third reward on some levels: the Xenogun (7) and its skins (9-49), the glowing Singularity last
+export const BONUS2 = { 7: 'w:xenogun', 9: 'skin:rosy', 14: 'skin:gothicxeno', 20: 'skin:repulsar', 26: 'skin:mintman', 32: 'skin:gloriousxeno', 40: 'skin:twilight', 49: 'skin:singularity' };
+export const LEVEL_OF = Object.fromEntries([...Object.entries(UNLOCKS), ...Object.entries(BONUS), ...Object.entries(BONUS2)].map(([l, id]) => [id, +l]));
 
 export class Progress {
   constructor() {
@@ -59,6 +61,7 @@ export class Progress {
       this.level++;
       ups.push({ level: this.level, reward: UNLOCKS[this.level] }); // (past 50: no reward, just the level)
       if (BONUS[this.level]) ups.push({ level: this.level, reward: BONUS[this.level] });
+      if (BONUS2[this.level]) ups.push({ level: this.level, reward: BONUS2[this.level] });
     }
     this.save();
     return ups;

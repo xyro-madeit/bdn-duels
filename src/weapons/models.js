@@ -304,6 +304,14 @@ const BUILDERS = {
     o.muzzle.set(0, 0.046, -0.216);
     o.left = [V(-0.028, -0.07, 0.004), V(-0.2, -0.24, 0.24)];
   },
+  xenogun(g, o) { // stand-in until public/models/xenogun.glb loads: a ray-gun barrel over a short grip
+    part(g, 0.08, 0.08, 0.34, P.body, 0, 0.14, -0.2);
+    part(g, 0.12, 0.12, 0.12, P.accent, 0, 0.14, 0.02);
+    part(g, 0.05, 0.12, 0.06, P.dark, 0, 0.02, 0.03, 0.3);
+    o.muzzle.set(0, 0.14, -0.4);
+    o.right = [V(0, -0.02, 0.01), V(0.04, -0.4, 0.5)]; // one long arm reaching out from below (Rivals)
+    o.left = [V(-0.2, -0.14, 0.14), V(-0.26, -0.56, 0.42)]; // only comes up in the reload (vm.oneHand)
+  },
   signal(g, o) {
     part(g, 0.06, 0.06, 0.22, P.accent, 0, 0.045, -0.12);
     part(g, 0.07, 0.07, 0.03, P.mag, 0, 0.045, -0.23);
@@ -568,6 +576,13 @@ export function buildProjectile(kind, color) {
     tail.rotation.x = -Math.PI / 2; tail.position.z = -0.27; // (lookAt turns +z along the flight, so the tail trails at -z)
     for (const m of [core, halo, tail]) { m.castShadow = false; g.add(m); }
     g.userData.halo = halo;
+  }
+  else if (kind === 'plasma') { // Xenogun blast: a hot white core in a lime glow, with a short fading tail (+z is the way it flies)
+    const core = new THREE.Mesh(new THREE.SphereGeometry(0.06, 10, 8), new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }));
+    const glow = new THREE.Mesh(new THREE.SphereGeometry(0.13, 12, 10), new THREE.MeshBasicMaterial({ color: 0xc8ff4a, transparent: true, opacity: 0.45, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
+    const tail = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.01, 0.9, 10, 1, true), new THREE.MeshBasicMaterial({ color: 0xb8ff3a, transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
+    tail.rotation.x = Math.PI / 2; tail.position.z = -0.45;
+    for (const m of [core, glow, tail]) { m.castShadow = false; g.add(m); }
   }
   else if (kind === 'flare') { part(g, 0.08, 0.08, 0.08, 0xffe066, 0, 0, 0, 0, { mat: { emissive: 0xff7a1a, emissiveIntensity: 3 } }); }
   else { const glb = cloneModel(kind); if (glb) g.add(glb.group); else { const b = BUILDERS[kind]; if (b) b(g, { muzzle: new THREE.Vector3() }); } g.scale.setScalar(1.6); } // thrown utilities use their Blender model when it's loaded

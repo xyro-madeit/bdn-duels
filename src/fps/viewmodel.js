@@ -479,6 +479,23 @@ const KEYED = {
     },
   },
 };
+// Xenogun (the user's Exogun clips), held out in one hand. equip: the arm swings up from below and settles;
+// reload: turned side-on with the muzzle up-left so the cell faces you, the left hand comes up, the cell recharges in a
+// burst (xenoFx), back down; inspect: turned side-on, then stood muzzle-up showing the cell, rocked, and back.
+KEYED.xeno = {
+  equip: { rig: [[0, [0.02, -0.26, 0.06, -0.5, 0.1, 0.1]], [0.3, [0, 0.008, 0, 0.05, 0, 0]], [0.55, [0, -0.003, 0, -0.015, 0, 0]], [0.8, Z6], [1, Z6]] },
+  reload: {
+    rig: [[0, Z6], [0.2, [-0.03, 0.03, 0.02, 1.7, 0.75, 0.85]], [0.75, [-0.03, 0.035, 0.02, 1.75, 0.78, 0.85]], [0.92, [0, -0.004, 0, -0.03, 0.02, 0]], [1, Z6]],
+    lift: [[0.06, S0], [0.22, S1], [0.72, S1], [0.9, S0]],
+  },
+  // (rig angles are X-Y-Z Euler: [1.57, 0, 1.57] stands it muzzle-up with its right side, the cell, toward you)
+  inspect: {
+    rig: [[0, Z6], [0.08, Z6], [0.16, [-0.03, 0.04, 0.02, 1.57, 0.79, 1.57]], [0.33, [-0.03, 0.045, 0.02, 1.5, 0.75, 1.5]],
+      [0.42, [-0.06, 0.05, 0.03, 1.57, 0, 1.57]], [0.58, [-0.06, 0.05, 0.03, 1.57, 0.05, 1.6]], [0.66, [-0.05, 0.05, 0.03, 1.57, 0, 1.92]],
+      [0.76, [-0.05, 0.05, 0.03, 1.57, 0.25, 1.27]], [0.84, [-0.02, 0.02, 0.01, 0.6, 0.3, 0.5]], [0.9, [0, -0.004, 0, -0.03, 0, 0]], [0.95, Z6], [1, Z6]],
+    lift: [[0.08, S0], [0.12, S1], [0.16, S0]],
+  },
+};
 for (const k of ['keythe', 'bugnet']) KEYED[k] = { ...KEYED.scythe, ...KEYED[k] }; // the scythe skins' sets: the Scythe's moves with their own inspect
 
 // Shotgun shell loading (one reload state per shell, chained). The gun holds a loading pose while shells go in:
@@ -715,7 +732,7 @@ export class Viewmodel {
     item.position.set(0, 0, 0); item.rotation.set(0, 0, 0);
     if (g.handleA) g.handleA.rotation.x = 0; if (g.handleB) g.handleB.rotation.x = 0; if (g.cyl) g.cyl.rotation.z = 0;
     g.rightArm.position.copy(g.rightHome); g.rightArm.rotation.set(0, 0, 0);
-    if (g.leftArm) { g.leftArm.position.copy(g.leftHome); g.leftArm.visible = true; }
+    if (g.leftArm) { g.leftArm.position.copy(g.leftHome); g.leftArm.visible = !d.vm.oneHand; } // (one-handed guns: the left hand only comes up for a lift track)
     if (g.mag) { g.mag.position.copy(g.magHome); g.mag.rotation.set(0, 0, 0); g.mag.visible = true; }
     if (g.ball && g.ballHome) g.ball.position.copy(g.ballHome);
     if (g.juggle) for (const b of g.juggle) b.visible = false;
@@ -764,6 +781,7 @@ export class Viewmodel {
     if (d.anim === 'pulsar') this.pulsarCell(g, ws, p);
     if (g.frost) g.frost.update(dt, ws.state === 'swing' || ws.state === 'ability', this.rig.rig);
     if (d.ability && d.ability.key === 'deflect') this.deflectFx(g, ws);
+    if (d.anim === 'xeno') this.xenoFx(g, ws);
     // weapon-specific moving parts
     this.pumpT = Math.min(1, this.pumpT + dt / Math.max(0.2, (d.rate || 0.5) * 0.7));
     if (g.pump) { const k = Math.sin(clamp01((this.pumpT - 0.25) / 0.6) * Math.PI); g.pump.position.z = g.pumpHome.z + k * 0.09; if (d.anim === 'shotgun') { rz += k * 0.22; x -= k * 0.01; } if (g.leftArm) g.leftArm.position.z += k * 0.09; }
@@ -1038,6 +1056,7 @@ export class Viewmodel {
       }
     }
     if (spec.rot || spec.pos) this.turnInHands(spec.rot ? qtrack(p, spec.rot, _thR) : _thR.identity(), spec.pos ? track(p, spec.pos) : Z3, g);
+    if (g.leftArm && spec.lift) { const k = 1 - track(p, spec.lift)[0]; g.leftArm.position.y -= 0.4 * k; g.leftArm.position.z += 0.15 * k; g.leftArm.visible = k < 0.9; } // a one-handed gun's left hand rising into view
     if (g.leftArm && spec.drop) { const k = track(p, spec.drop)[0]; g.leftArm.position.y -= 0.3 * k; g.leftArm.position.z += 0.15 * k; g.leftArm.visible = k < 0.6; } // (after turnInHands, which places the hands)
     if (spec.itemRot) { const q = track(p, spec.itemRot); g.group.rotation.set(q[0], q[1], q[2]); }
     if (spec.itemPos) { const q = track(p, spec.itemPos); g.group.position.set(q[0], q[1], q[2]); }
@@ -1327,9 +1346,21 @@ export class Viewmodel {
     s.material.rotation = 0.6 * k;
   }
 
+  // Xenogun reload (the user's clip): the cell recharges in a yellow-white burst on the body that swells and fades
+  xenoFx(g, ws) {
+    const on = ws.state === 'reload';
+    if (!g.burst) { if (!on) return; g.burst = makeFlash(); g.burst.material.color.setHex(0xf4ff9a); g.burst.material.toneMapped = false; g.burst.position.set(0, 0.14, -0.08); g.group.add(g.burst); }
+    const b = g.burst, k = on ? (ws.progress - 0.42) / 0.36 : 9;
+    b.visible = k > 0 && k < 1;
+    if (!b.visible) return;
+    b.scale.setScalar(0.12 + 0.3 * Math.sin(Math.min(1, k * 1.6) * Math.PI / 2));
+    b.material.opacity = k < 0.5 ? 1 : 1 - (k - 0.5) / 0.5;
+    b.material.rotation = 1.4 * k;
+  }
+
   render(renderer) { renderer.render(this.scene, this.cam); }
   // true while the item in hand has a glowing part (fx/glow.js then adds real glow)
-  hasGlow() { const r = this.def && this.rigs[this.def.id]; return !!(r && (r.glow || (r.gun.spark && r.gun.spark.visible)) && !this.hidden && this.root.visible); }
+  hasGlow() { const r = this.def && this.rigs[this.def.id]; return !!(r && (r.glow || (r.gun.spark && r.gun.spark.visible) || (r.gun.burst && r.gun.burst.visible)) && !this.hidden && this.root.visible); }
 }
 
 // the deflect flash: a glowing white ring with a four-point star in it (a long upright point pair, a shorter

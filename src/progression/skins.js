@@ -65,6 +65,17 @@ export const SKINS = {
     bugnet: { name: 'Bug Net', desc: 'For catching bugs, and players.', model: 'sc_bugnet', moves: 'bugnet', inspect: { dur: 5.6, lead: 0.018 } },
     keythe: { name: 'Keythe', desc: 'A giant gold key bent into a scythe.', model: 'sc_keythe', moves: 'keythe', inspect: { dur: 6.6, lead: 0.03 } },
   },
+  // Keep the existing skin keys and model URLs so saved loadouts and unlocks continue to work.
+  xenogun: {
+    none: { name: 'Xenogun', desc: 'Red enamel, gold trim and a glowing green core.' },
+    rosy: { name: 'Ray Gun', desc: 'A sky-blue orb, floating rings and a bright gold dish.', model: 'xg_rosy' },
+    gothicxeno: { name: 'Gothic Xenogun', desc: 'Black bat wings and curved silver talons.', model: 'xg_gothic' },
+    repulsar: { name: 'Repulsor', desc: 'Crimson armor with icy blue light panels and a holographic sight.', model: 'xg_repulsar' },
+    mintman: { name: 'Redman Xenogun', desc: 'A little red buddy carries a miniature Xenogun.', model: 'xg_mintman' },
+    gloriousxeno: { name: 'Glorious Xenogun', desc: 'A raised gold star and curling filigree over royal purple.', model: 'xg_glorious' },
+    twilight: { name: 'Midnight Festive Xenogun', desc: 'Blue and lilac lights twinkle against a midnight finish.', model: 'xg_twilight' },
+    singularity: { name: 'Singularity', desc: 'Three silver rings frame a dark core traced in violet light.', model: 'xg_solar' },
+  },
 };
 
 // every skin id is unique across weapons, so unlock ids are just 'skin:<id>'

@@ -186,6 +186,17 @@ export const WEAPONS = {
     vm: { hip: [0.1, -0.1, -0.26], adsZ: -0.22, sightY: 0.075 }, anim: 'flare',
     inspect: { style: 'flare', dur: 6.0, lead: 0.177 },
   }),
+  // Xenogun: the user's own ray gun (models: public/models/xenogun.glb + xg_<skin>.glb). Numbers from the Rivals
+  // Exogun guide: 20 on a direct hit plus a 10 splash (6.28 studs), 0.28 s between shots, 6 rounds, 0.65 s reload, 0.7 s equip
+  xenogun: gun({
+    id: 'xenogun', name: 'Xenogun', slot: 'secondary', kind: 'semi', desc: 'Ray gun. Fast energy blasts: 20 on a direct hit plus a small 10-damage burst where they land, so near misses still count.',
+    dmg: 20, head: 1, rate: 0.28, mag: 6, reserve: 28, reload: 0.65, reloadEmpty: 0.65,
+    proj: { speed: 90, gravity: 0, model: 'plasma', splash: { r: 6.28 * STUD, dmg: 10, color: 0xd8ff6a } },
+    spreadHip: 0.63, spreadAds: 0.3, spreadMove: 0.4, spreadAir: 1.2, bloomPer: 0, adsZoom: 1.15, adsTime: 0.18, equip: 0.7,
+    recoil: { up: [0.9], side: 0.15, recover: 14 }, kick: 0.03, kickRot: 0.08, shake: 0.003,
+    vm: { hip: [0.04, -0.09, -0.55], adsZ: -0.4, sightY: 0.14, oneHand: true }, anim: 'xeno',
+    inspect: { style: 'xeno', dur: 3.0 },
+  }),
 
   // ---------------- melee (LMB swing; RMB special where listed)
   // the Gunblade's sword form: a hidden skin-like weapon that the Gunblade slot swaps to and from.
@@ -253,7 +264,7 @@ for (const id in ABILITIES) WEAPONS[id].ability = ABILITIES[id];
 const WEIGHT = {
   striker: [0.90, 0.97], triburst: [0.90, 0.97], wasp: [0.97, 1], breacher: [1.0, 0.96], twinfang: [1.0, 0.97],
   longshot: [0.80, 0.94], quill: [1.05, 0.97], buzzsaw: [0.75, 0.86], glasscannon: [1.0, 0.98],
-  sidekick: [1.0, 1], judge: [0.95, 1], hornet: [1.0, 1], rpg: [0.85, 0.95], signal: [1.1, 1], daggers: [1.1, 1],
+  sidekick: [1.0, 1], judge: [0.95, 1], hornet: [1.0, 1], rpg: [0.85, 0.95], signal: [1.1, 1], daggers: [1.1, 1], xenogun: [1.0, 1],
   permafrost: [1.0, 1], gunblade: [1.0, 1], gunblade_blade: [1.0, 1], fists: [1.05, 1], knife: [1.10, 1], butterfly: [1.10, 1], shard: [1.10, 1], axe: [0.90, 1],
   pulsar: [1.0, 1], hammer: [0.92, 0.97], scythe: [1.0, 1], trowel: [1.10, 1], energy: [1.0, 1], medkit: [0.90, 1], warhorn: [1.0, 1],
 };
