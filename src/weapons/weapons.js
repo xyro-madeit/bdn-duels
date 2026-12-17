@@ -233,7 +233,7 @@ export class WeaponSystem {
       let want = false;
       if (d.kind === 'auto') want = c.fireHeld;
       else if (d.kind === 'spin') want = c.fireHeld && this.spinT >= d.spinUp;
-      else if (d.kind === 'proj' && d.auto) want = c.fireHeld; // (the Pulsar: hold to keep firing)
+      else if (d.kind === 'proj' && d.auto) want = c.fireHeld; // (the Xenogun: hold to keep firing)
       else if (d.kind === 'burst' || d.burst && d.kind === 'proj') { if (this.burstLeft === 0 && this.semiBuf > 0 && this.cd <= 1e-4) this.burstLeft = Math.min(d.burst, s.mag); want = this.burstLeft > 0; }
       else want = this.semiBuf > 0;
       if (want && d.openLock && this.openLock > 0) { // opening lockout: no shot yet (a click tells you so)

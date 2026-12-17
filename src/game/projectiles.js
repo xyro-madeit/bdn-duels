@@ -23,11 +23,11 @@ export class Projectiles {
   shoot(def, origin, dir, extra = {}) {
     if (extra.boom) return this.boomerang(def, origin, dir, extra);
     const p = extra.proj || def.proj;
-    const color = extra.color ?? p.color; // (a Pulsar skin brings its own orb colour)
+    const color = extra.color ?? p.color; // (a Xenogun skin brings its own orb colour)
     const obj = buildProjectile(p.model, color);
     obj.position.copy(origin);
     this.scene.add(obj);
-    const glow = p.model === 'flare' ? this.light(0xff8a2a, 3, 8) : p.model === 'rocket' ? this.light(0xff8a2a, 5, 12) : p.model === 'frost' ? this.light(0x6fd0ff, 3, 9) : p.model === 'orb' ? this.light(color, 2.5, 6) : p.model === 'plasma' ? this.light(0xc8ff4a, 3, 7) : null;
+    const glow = p.model === 'flare' ? this.light(0xff8a2a, 3, 8) : p.model === 'rocket' ? this.light(0xff8a2a, 5, 12) : p.model === 'frost' ? this.light(0x6fd0ff, 3, 9) : p.model === 'orb' ? this.light(color, 2.5, 6) : null;
     if (glow) glow.position.copy(origin);
     this.list.push({ type: 'proj', def, obj, pos: origin.clone(), from: origin.clone(), vel: dir.clone().multiplyScalar(p.speed), g: p.gravity, life: 4, ...(p.spin ? { spin: p.spin } : {}), ...extra, color, cfg: p, glow });
   }
@@ -165,7 +165,7 @@ export class Projectiles {
     return p.life <= 0;
   }
 
-  // Pulsar orb: the halo shimmers and it sheds small fading motes of its colour
+  // Xenogun orb: the halo shimmers and it sheds small fading motes of its colour
   orbTrail(p, dt) {
     const h = p.obj.userData.halo; p.age2 = (p.age2 || 0) + dt;
     if (h) h.scale.setScalar(1 + 0.18 * Math.sin(p.age2 * 55));
@@ -184,7 +184,7 @@ export class Projectiles {
     g.fillStyle = gr; g.fillRect(0, 0, 32, 32);
     return (this._dot = new THREE.CanvasTexture(c));
   }
-  // Pulsar impact: a quick white flash, a coloured shell that swells to the splash radius and fades, a ring of motes
+  // Xenogun impact: a quick white flash, a coloured shell that swells to the splash radius and fades, a ring of motes
   // thrown outward and a short burst of light
   burst(pos, color, r) {
     const c = new THREE.Color(color), obj = new THREE.Group(); obj.position.copy(pos);

@@ -42,14 +42,6 @@ export const SKINS = {
     stellar: { name: 'Stellar Katana', desc: 'Midnight blue and starlight, with white wings at the guard.', model: 'kt_stellar' },
     arch: { name: 'Arch Katana', desc: 'Obsidian and jade with feathered wings. Shrouded in green smoke.', model: 'kt_arch', fx: 'arch' },
   },
-  // Pulsar skins: recoloured copies of its model (tools/pulsar_glb.py VARIANTS), so they keep every move. orb: the colour of
-  // the shots, their trail and their burst (anyone who sees you fire sees it too).
-  pulsar: {
-    none: { name: 'Pulsar', desc: 'Standard issue. Mint orbs.', orb: 0x3dffd0 },
-    solar: { name: 'Solar Pulsar', desc: 'Ivory and gold. Fires little suns.', model: 'pl_solar', orb: 0xffae2e },
-    abyss: { name: 'Abyss Pulsar', desc: 'Black and violet. Its orbs hum.', model: 'pl_abyss', orb: 0xc06bff },
-    toxic: { name: 'Toxic Pulsar', desc: 'Olive and hazard yellow. Acid-green orbs.', model: 'pl_toxic', orb: 0x8cff3a },
-  },
   // scythe skins: the user's own models (public/models/sc_<id>.glb); they keep the Scythe's hold, equip and swings, and its
   // inspect unless `moves` names their own keyed moves in viewmodel.js (KEYED) with `inspect` timing them
   scythe: {
@@ -68,13 +60,13 @@ export const SKINS = {
   // Keep the existing skin keys and model URLs so saved loadouts and unlocks continue to work.
   xenogun: {
     none: { name: 'Xenogun', desc: 'Red enamel, gold trim and a glowing green core.' },
-    rosy: { name: 'Ray Gun', desc: 'A sky-blue orb, floating rings and a bright gold dish.', model: 'xg_rosy' },
-    gothicxeno: { name: 'Gothic Xenogun', desc: 'Black bat wings and curved silver talons.', model: 'xg_gothic' },
-    repulsar: { name: 'Repulsor', desc: 'Crimson armor with icy blue light panels and a holographic sight.', model: 'xg_repulsar' },
-    mintman: { name: 'Redman Xenogun', desc: 'A little red buddy carries a miniature Xenogun.', model: 'xg_mintman' },
-    gloriousxeno: { name: 'Glorious Xenogun', desc: 'A raised gold star and curling filigree over royal purple.', model: 'xg_glorious' },
-    twilight: { name: 'Midnight Festive Xenogun', desc: 'Blue and lilac lights twinkle against a midnight finish.', model: 'xg_twilight' },
-    singularity: { name: 'Singularity', desc: 'Three silver rings frame a dark core traced in violet light.', model: 'xg_solar' },
+    rosy: { name: 'Ray Gun', desc: 'A sky-blue orb, floating rings and a bright gold dish.', orb: 0x54deff, model: 'xg_rosy' },
+    gothicxeno: { name: 'Gothic Xenogun', desc: 'Black bat wings and curved silver talons.', orb: 0xc9a6ff, model: 'xg_gothic' },
+    repulsar: { name: 'Repulsor', desc: 'Crimson armor with icy blue light panels and a holographic sight.', orb: 0x92e6ff, model: 'xg_repulsar' },
+    mintman: { name: 'Redman Xenogun', desc: 'A little red buddy carries a miniature Xenogun.', orb: 0xffdb5e, model: 'xg_mintman' },
+    gloriousxeno: { name: 'Glorious Xenogun', desc: 'A raised gold star and curling filigree over royal purple.', orb: 0xffc74b, model: 'xg_glorious' },
+    twilight: { name: 'Midnight Festive Xenogun', desc: 'Blue and lilac lights twinkle against a midnight finish.', orb: 0x80adff, model: 'xg_twilight' },
+    singularity: { name: 'Singularity', desc: 'Three silver rings frame a dark core traced in violet light.', orb: 0xb68bff, model: 'xg_solar' },
   },
 };
 

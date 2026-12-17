@@ -299,11 +299,6 @@ const BUILDERS = {
     o.muzzle.set(0, 0.055, -0.62);
     o.left = [V(-0.03, -0.045, -0.24), V(-0.2, -0.24, 0.26)];
   },
-  // Pulsar: the real model is public/models/pulsar.glb (tools/pulsar_glb.py); these are only its anchors until it loads
-  pulsar(g, o) {
-    o.muzzle.set(0, 0.046, -0.216);
-    o.left = [V(-0.028, -0.07, 0.004), V(-0.2, -0.24, 0.24)];
-  },
   xenogun(g, o) { // stand-in until public/models/xenogun.glb loads: a ray-gun barrel over a short grip
     part(g, 0.08, 0.08, 0.34, P.body, 0, 0.14, -0.2);
     part(g, 0.12, 0.12, 0.12, P.accent, 0, 0.14, 0.02);
@@ -568,7 +563,7 @@ export function buildProjectile(kind, color) {
     for (const m of [core, halo]) { m.rotation.x = Math.PI / 2; m.position.z = -len / 2; m.castShadow = false; g.add(m); } // wide end at the point, thin tail behind
     const tip = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false })); g.add(tip);
   }
-  else if (kind === 'orb') { // Pulsar shot: a white-hot core in a coloured halo, with a fading tail
+  else if (kind === 'orb') { // Xenogun shot: a white-hot core in a coloured halo, with a fading tail
     const c = new THREE.Color(color ?? 0x3dffd0);
     const core = new THREE.Mesh(new THREE.SphereGeometry(0.055, 12, 8), new THREE.MeshBasicMaterial({ color: c.clone().lerp(new THREE.Color(0xffffff), 0.65), toneMapped: false }));
     const halo = new THREE.Mesh(new THREE.SphereGeometry(0.11, 14, 10), new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.45, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
@@ -576,13 +571,6 @@ export function buildProjectile(kind, color) {
     tail.rotation.x = -Math.PI / 2; tail.position.z = -0.27; // (lookAt turns +z along the flight, so the tail trails at -z)
     for (const m of [core, halo, tail]) { m.castShadow = false; g.add(m); }
     g.userData.halo = halo;
-  }
-  else if (kind === 'plasma') { // Xenogun blast: a hot white core in a lime glow, with a short fading tail (+z is the way it flies)
-    const core = new THREE.Mesh(new THREE.SphereGeometry(0.06, 10, 8), new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }));
-    const glow = new THREE.Mesh(new THREE.SphereGeometry(0.13, 12, 10), new THREE.MeshBasicMaterial({ color: 0xc8ff4a, transparent: true, opacity: 0.45, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
-    const tail = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.01, 0.9, 10, 1, true), new THREE.MeshBasicMaterial({ color: 0xb8ff3a, transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
-    tail.rotation.x = Math.PI / 2; tail.position.z = -0.45;
-    for (const m of [core, glow, tail]) { m.castShadow = false; g.add(m); }
   }
   else if (kind === 'flare') { part(g, 0.08, 0.08, 0.08, 0xffe066, 0, 0, 0, 0, { mat: { emissive: 0xff7a1a, emissiveIntensity: 3 } }); }
   else { const glb = cloneModel(kind); if (glb) g.add(glb.group); else { const b = BUILDERS[kind]; if (b) b(g, { muzzle: new THREE.Vector3() }); } g.scale.setScalar(1.6); } // thrown utilities use their Blender model when it's loaded

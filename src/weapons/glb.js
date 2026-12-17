@@ -12,7 +12,7 @@ import { addDetail } from '../fx/detail.js';
 export const MODEL_IDS = ['striker', 'triburst', 'wasp', 'breacher', 'twinfang', 'longshot', 'quill', 'buzzsaw', 'glasscannon',
   'sidekick', 'judge', 'hornet', 'signal', 'rpg', 'xenogun',
   'knife', 'butterfly', 'karambit', 'rapier', 'bat', 'shard', 'katana', 'doubleedge', 'scythe', 'hammer', 'axe', 'permafrost', 'gunblade', 'gunblade_blade',
-  'energy', 'pulsar', 'pl_solar', 'pl_abyss', 'pl_toxic', 'trowel', 'medkit', 'warhorn', 'flash', 'frag', 'molotov',
+  'energy', 'trowel', 'medkit', 'warhorn', 'flash', 'frag', 'molotov',
   'sk_butterfly', 'sk_talon', 'sk_gilded', 'sk_skeleton', 'sk_machete', 'sk_peppermint', 'sk_prism',
   'sc_sakura', 'sc_glorious', 'sc_cryo', 'sc_crystal', 'sc_batwing', 'sc_bugnet', 'sc_anchor', 'sc_gothic', 'sc_palm', 'sc_keythe',
   'kt_cutlass', 'kt_linked', 'kt_pixel', 'kt_swordfish', 'kt_keytana', 'kt_saber', 'kt_riptide', 'kt_crystalk', 'kt_stellar', 'kt_arch',

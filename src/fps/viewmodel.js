@@ -337,24 +337,6 @@ const KEYED = {
       drop: [[0.15, S0], [0.22, S1], [0.75, S1], [0.82, S0]],
     },
   },
-  // Pulsar (energy blaster): equip twirls in from the lower right on its roll axis and overshoots; the reload tips the
-  // muzzle up so the energy cell faces you, the cell kicks back out of its cradle, the left hand slaps it home and it
-  // flares, then a quick snap back; inspect turns it to show one side, then the other, left hand off
-  pulsar: {
-    equip: { rig: [[0, [0.06, -0.2, 0.04, -0.4, -0.3, -1.6]], [0.5, [-0.005, 0.012, 0, 0.07, 0.03, 0.12]], [0.75, [0, -0.003, 0, -0.015, 0, -0.02]], [1, Z6]] },
-    reload: {
-      rig: [[0, Z6], [0.15, [0.025, 0.03, 0.02, 0.5, -0.3, -0.45]], [0.5, [0.03, 0.035, 0.02, 0.55, -0.32, -0.5]], [0.6, [0.02, 0.02, 0.02, 0.42, -0.25, -0.38]],
-        [0.82, [-0.004, -0.004, 0, 0.03, 0.02, 0.03]], [1, Z6]],
-      mag: [[0, Z3], [0.18, Z3], [0.3, [0, 0.012, 0.045]], [0.46, [0, 0.012, 0.045]], [0.55, Z3], [1, Z3]],
-      reach: { at: 'home', off: [-0.01, 0.12, 0.12], w: [[0.12, S0], [0.28, S1], [0.6, S1], [0.76, S0]], push: [0.44, 0.55, 0.05] },
-      jolts: [0.55],
-    },
-    inspect: {
-      rig: [[0, Z6], [0.1, Z6], [0.2, [-0.06, 0.05, 0.03, 0.25, 0.9, 0.15]], [0.45, [-0.065, 0.055, 0.03, 0.3, 0.85, 0.2]],
-        [0.55, [-0.05, 0.04, 0.04, 0.7, -0.6, -0.4]], [0.8, [-0.05, 0.045, 0.04, 0.72, -0.55, -0.35]], [0.9, [0, -0.005, 0, 0.03, 0, 0]], [0.95, Z6], [1, Z6]],
-      drop: [[0.12, S0], [0.2, S1], [0.85, S1], [0.92, S0]],
-    },
-  },
   // ---- melee (swing keys are for one side; mirror: alternate swings flip x / yaw / roll) ----
   // Katana (the user's Rivals clip): held upright in both hands. Every swing is the same fast right-to-left slash that
   // ends with both arms across the view and the blade flat to the left, held a moment, swept off to the left, then
@@ -479,10 +461,10 @@ const KEYED = {
     },
   },
 };
-// Xenogun (the user's Exogun clips), held out in one hand. equip: the arm swings up from below and settles;
+// Xenogun (the user's Xenogun clips), held out in one hand. equip: the arm swings up from below and settles;
 // reload: turned side-on with the muzzle up-left so the cell faces you, the left hand comes up, the cell recharges in a
-// burst (xenoFx), back down; inspect: turned side-on, then stood muzzle-up showing the cell, rocked, and back.
-KEYED.xeno = {
+// burst (exoFx), back down; inspect: turned side-on, then stood muzzle-up showing the cell, rocked, and back.
+KEYED.xenogun = {
   equip: { rig: [[0, [0.02, -0.26, 0.06, -0.5, 0.1, 0.1]], [0.3, [0, 0.008, 0, 0.05, 0, 0]], [0.55, [0, -0.003, 0, -0.015, 0, 0]], [0.8, Z6], [1, Z6]] },
   reload: {
     rig: [[0, Z6], [0.2, [-0.03, 0.03, 0.02, 1.7, 0.75, 0.85]], [0.75, [-0.03, 0.035, 0.02, 1.75, 0.78, 0.85]], [0.92, [0, -0.004, 0, -0.03, 0.02, 0]], [1, Z6]],
@@ -662,7 +644,7 @@ export class Viewmodel {
     if (d.anim === 'burst') { this.kickX.v += d.kick * 4; this.kickRz.v += d.kickRot * (6 + Math.random() * 4); }
     if (d.anim === 'shotgun') { this.kickRz.v += d.kickRot * (8 + Math.random() * 4); this.kickX.v -= d.kick * 2; }
     if (d.anim === 'flare') { this.kickZ.v += d.kick * 15; this.kickRz.v += d.kickRot * 6; }
-    if (d.anim === 'pulsar') { this.kickR.v += d.kickRot * 14; this.kickZ.v -= d.kick * 8; this.kickRz.v += (Math.random() - 0.5) * d.kickRot * 10; } // a quick upward flick that settles fast
+    if (d.anim === 'xenogun') { this.kickR.v += d.kickRot * 14; this.kickZ.v -= d.kick * 8; this.kickRz.v += (Math.random() - 0.5) * d.kickRot * 10; } // a quick upward flick that settles fast
     if (d.anim === 'revolver') { this.kickR.v += d.kickRot * 25; this.kickZ.v += d.kick * 8; this.kickRz.v += d.kickRot * 6; }
     if (d.anim === 'shorty') { this.kickR.v += d.kickRot * 18; this.kickRz.v += d.kickRot * (6 + Math.random() * 4); }
     if (d.anim === 'cannon') { this.kickZ.v += d.kick * 15; this.kickR.v += d.kickRot * 12; }
@@ -778,10 +760,9 @@ export class Viewmodel {
 
     if (d.anim === 'akimbo' && g.leftGun) this.animAkimbo(ws, dt, g, item);
 
-    if (d.anim === 'pulsar') this.pulsarCell(g, ws, p);
     if (g.frost) g.frost.update(dt, ws.state === 'swing' || ws.state === 'ability', this.rig.rig);
     if (d.ability && d.ability.key === 'deflect') this.deflectFx(g, ws);
-    if (d.anim === 'xeno') this.xenoFx(g, ws);
+    if (d.anim === 'xenogun') this.exoFx(g, ws);
     // weapon-specific moving parts
     this.pumpT = Math.min(1, this.pumpT + dt / Math.max(0.2, (d.rate || 0.5) * 0.7));
     if (g.pump) { const k = Math.sin(clamp01((this.pumpT - 0.25) / 0.6) * Math.PI); g.pump.position.z = g.pumpHome.z + k * 0.09; if (d.anim === 'shotgun') { rz += k * 0.22; x -= k * 0.01; } if (g.leftArm) g.leftArm.position.z += k * 0.09; }
@@ -794,17 +775,6 @@ export class Viewmodel {
     rig.rotation.set(rx, ry, rz);
 
     if (this.flashT > 0) { this.flashT -= dt; this.flash.visible = true; } else this.flash.visible = false;
-  }
-
-  // Pulsar energy cell: dims while it is pulled out on a reload, flares when it is slammed home, then settles
-  pulsarCell(g, ws, p) {
-    if (!g.mag) return;
-    if (g.cellMat === undefined) { g.cellMat = null; g.mag.traverse((o) => { if (o.isMesh && o.material && o.material.userData.glow) g.cellMat = o.material; }); if (g.cellMat) g.cellBase = g.cellMat.userData.glowBase; }
-    const m = g.cellMat; if (!m) return;
-    let k = 1;
-    if (ws.state === 'reload') k = p < 0.25 ? 1 - 0.7 * clamp01((p - 0.15) / 0.1) : p < 0.55 ? 0.3 : 0.3 + 2.4 * Math.exp(-(p - 0.55) * 9);
-    else if (ws.slot && ws.slot.mag === 0) k = 0.35; // empty: a dim cell
-    m.userData.glowBase = g.cellBase * k;
   }
 
   // Daggers: a blade in each hand. Each throw is a quick flick of that hand (right first, then left); a thrown blade is
@@ -1347,7 +1317,7 @@ export class Viewmodel {
   }
 
   // Xenogun reload (the user's clip): the cell recharges in a yellow-white burst on the body that swells and fades
-  xenoFx(g, ws) {
+  exoFx(g, ws) {
     const on = ws.state === 'reload';
     if (!g.burst) { if (!on) return; g.burst = makeFlash(); g.burst.material.color.setHex(0xf4ff9a); g.burst.material.toneMapped = false; g.burst.position.set(0, 0.14, -0.08); g.group.add(g.burst); }
     const b = g.burst, k = on ? (ws.progress - 0.42) / 0.36 : 9;

@@ -880,7 +880,7 @@ const proj = new Projectiles(scene, world, {
     }
     if (def.proj.zone) flareLand(point, def, hit.kind === 'dummy' ? hit.dummy : null, false);
     if (def.proj.freeze) freezeBurst(point, def, p.frost ?? 1, p.ammo ?? def.mag);
-    if (def.proj.orb) { // Pulsar: splash to everyone else in the blast (not you), weaker with the orb's travel like the direct hit
+    if (def.proj.orb) { // Xenogun: splash to everyone else in the blast (not you), weaker with the orb's travel like the direct hit
       const sp = def.proj.splash; splash(point, sp.r, sp.dmg * falloff(def, point.distanceTo(p.from)), hit.kind === 'dummy' ? hit.dummy : null, player, def, sp.self || 0);
       sfx.orbHit(point.distanceTo(me.pos)); return;
     }
@@ -914,7 +914,7 @@ const LOADOUT_KEY = 'bdn_duels_loadout';
 function savedLoadout() {
   let l = DEFAULT_LOADOUT.slice();
   // each slot is checked on its own: a pick that moved slots or became a hidden skin falls back to that slot's default
-  try { const s = JSON.parse(localStorage.getItem(LOADOUT_KEY) || 'null'); if (Array.isArray(s) && s.length === 4) l = s.map((id, i) => (WEAPONS[id] && WEAPONS[id].slot === SLOTS[i] && !WEAPONS[id].skin ? id : DEFAULT_LOADOUT[i])); } catch (e) {}
+  try { const s = JSON.parse(localStorage.getItem(LOADOUT_KEY) || 'null'); if (Array.isArray(s) && s.length === 4) l = s.map(id => id === 'pulsar' ? 'xenogun' : id).map((id, i) => (WEAPONS[id] && WEAPONS[id].slot === SLOTS[i] && !WEAPONS[id].skin ? id : DEFAULT_LOADOUT[i])); } catch (e) {}
   // anything not unlocked yet falls back to the starter item for that slot
   return l.map((id, i) => (progress.has('w:' + id) ? id : DEFAULT_LOADOUT[i]));
 }
@@ -987,7 +987,7 @@ const ws = new WeaponSystem(loadout, {
       const side = (flashSide = -flashSide);
       vis = new THREE.Vector3(side * 0.2, -0.17, 0).applyQuaternion(camera.quaternion);
     }
-    const sk = def.proj && def.proj.orb ? skinOf(def.id, settings.skins) : null; // a Pulsar skin's orb colour
+    const sk = def.proj && def.proj.orb ? skinOf(def.id, settings.skins) : null; // a Xenogun skin's orb colour
     shootP(def, _o.clone().addScaledVector(dir, 0.5), dir, { ...(vis ? { vis } : {}), ...(sk && sk.orb ? { color: sk.orb } : {}) });
     vm.shot(); sfx.fire(def); fcam.shake(def.shake, 0.06);
   },
@@ -1017,8 +1017,9 @@ initFinishers(scene, camera);
 for (const [k, pre, def] of [['finisher', 'fin', 'shatter'], ['wrap', 'wrap', 'none'], ['color', 'color', 'graphite'], ['hat', 'hat', 'none']]) if (!progress.has(pre + ':' + settings[k])) settings[k] = def;
 if (!WRAPS[settings.wrap]) settings.wrap = 'none'; // (a wrap that was retired)
 if (!settings.skins || typeof settings.skins !== 'object') settings.skins = {};
-// Older Xenogun loadouts used 'solar', now reserved for Solar Pulsar.
+// Keep existing model selections. Retired recolours fall back to the base model.
 if (settings.skins.xenogun === 'solar') settings.skins.xenogun = 'singularity';
+delete settings.skins.pulsar;
 for (const w in settings.skins) if (!SKINS[w] || !SKINS[w][settings.skins[w]] || !progress.has('skin:' + settings.skins[w])) delete settings.skins[w];
 function applyCosmetics() {
   vm.setCosmetics({ wrap: settings.wrap, cuff: COLORS[settings.color].hex, skins: { ...settings.skins } });
@@ -1231,7 +1232,6 @@ function renderLocker() {
     + sec('Katana skin', 'skin', SKINS.katana, settings.skins.katana || 'none', true, 'katana')
     + sec('Scythe skin', 'skin', SKINS.scythe, settings.skins.scythe || 'none', true, 'scythe')
     + sec('Battle Axe skin', 'skin', SKINS.axe, settings.skins.axe || 'none', true, 'axe')
-    + sec('Pulsar skin', 'skin', SKINS.pulsar, settings.skins.pulsar || 'none', true, 'pulsar')
     + sec('Xenogun skin', 'skin', SKINS.xenogun, settings.skins.xenogun || 'none', true, 'xenogun')
     + sec('Avatar color', 'color', COLORS, settings.color, false) + sec('Headwear', 'hat', HATS, settings.hat, false)
     + `<div class="lsec"><div class="lph">Level track</div><div class="track">${Object.entries(UNLOCKS).map(([l, id]) => { const nm = (x) => { const r = rewardInfo(x); return r.kind === 'w' ? WEAPONS[r.key].name : r.kind === 'fin' ? FINISHERS[r.key].name : r.name; }; return `<div class="ti ${progress.level >= +l ? 'got' : ''}"><b>${l}</b><span>${nm(id)}${BONUS[l] ? ' + ' + nm(BONUS[l]) : ''}${BONUS2[l] ? ' + ' + nm(BONUS2[l]) : ''}</span></div>`; }).join('')}</div></div>`;
