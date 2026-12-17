@@ -222,7 +222,7 @@ const ABILITIES = {
   breacher: { key: 'slug', name: 'Slug Round', desc: 'Next shot fires one pinpoint 90-damage slug.', cd: 10 },
   twinfang: { key: 'blastjump', name: 'Blast Jump', desc: 'Fire both barrels at your feet to launch yourself.', cd: 8 },
   longshot: { key: 'ping', name: 'Recon Ping', desc: 'Reveals every enemy through walls for 3 s.', cd: 18, dur: 3 },
-  quill: { key: 'grapple', name: 'Grapple Bolt', desc: 'Fires a bolt that pulls you to where it lands.', cd: 10 },
+  quill: { key: 'grapple', name: 'Grapple Bolt', desc: 'Fires a bolt that pulls you to where it lands (35 m reach).', cd: 10, range: 35 },
   buzzsaw: { key: 'shield', name: 'Bullet Shield', desc: 'Drops a 3 m wall in front of you for 5 s.', cd: 18, dur: 5 },
   sidekick: { key: 'hotmag', name: 'Hot Mag', desc: 'Instant reload and +20% damage for 3 s.', cd: 10, dur: 3 },
   judge: { key: 'fan', name: 'Fan the Hammer', desc: 'Empties the cylinder in under half a second.', cd: 10 },

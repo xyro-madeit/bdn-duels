@@ -771,7 +771,7 @@ function useAbility(def, a) {
       sfx.boom(0.9); fcam.shake(0.025, 0.3); fxNet(me.pos.clone(), 0xff8a3d, 2.0); splash(me.pos.clone(), 2.5, 40, null, player, def, 0); vm.shot(); break;
     }
     case 'ping': for (const dm of targetsFor(player)) if (dm.alive) dm.mark(a.dur); sfx.pad(); break;
-    case 'grapple': eyePos(_o); shootP(def, _o.clone().addScaledVector(lookDir(), 0.5), lookDir(), { proj: { speed: 140, gravity: 0, model: 'bolt' }, grapple: true }); vm.shot(); sfx.fire(def); break;
+    case 'grapple': eyePos(_o); shootP(def, _o.clone().addScaledVector(lookDir(), 0.5), lookDir(), { proj: { speed: 140, gravity: 0, model: 'bolt', life: a.range / 140 }, grapple: true }); vm.shot(); sfx.fire(def); break; // the bolt dies at a.range, so it can't latch onto a far wall and fling you across the map
     case 'shield': placeShield(a.dur); sfx.pad(); break;
     case 'fan': break;
     case 'flarefan': eyePos(_o); for (const off of [-0.14, 0, 0.14]) { const d = lookDir().applyAxisAngle(up, off); shootP(def, _o.clone().addScaledVector(d, 0.5), d); } vm.shot(); sfx.fire(def); break;
@@ -870,7 +870,7 @@ const proj = new Projectiles(scene, world, {
     if (p.grapple) { // Quill grapple: pull the player to the impact point
       const to = point.clone().sub(me.pos).add(new THREE.Vector3(0, 0.6, 0));
       const dist = Math.max(0, to.length() - 1.0);
-      if (dist > 0.5) { me.dash(to, dist, Math.max(0.15, dist / 32), 8); sfx.dash(); }
+      if (dist > 0.5 && dist <= (def.ability.range || 35) + 2) { me.dash(to, dist, Math.max(0.15, dist / 32), 8); sfx.dash(); }
       return;
     }
     if (p.axe) { if (hit.kind === 'dummy') { dealDamage(hit.dummy, p.axe, false, point); sfx.meleeHit(def); } else sfx.bounce(); return; }
