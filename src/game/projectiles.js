@@ -29,7 +29,7 @@ export class Projectiles {
     this.scene.add(obj);
     const glow = p.model === 'flare' ? this.light(0xff8a2a, 3, 8) : p.model === 'rocket' ? this.light(0xff8a2a, 5, 12) : p.model === 'frost' ? this.light(0x6fd0ff, 3, 9) : p.model === 'orb' ? this.light(color, 2.5, 6) : null;
     if (glow) glow.position.copy(origin);
-    this.list.push({ type: 'proj', def, obj, pos: origin.clone(), from: origin.clone(), vel: dir.clone().multiplyScalar(p.speed), g: p.gravity, life: 4, ...(p.spin ? { spin: p.spin } : {}), ...extra, color, cfg: p, glow });
+    this.list.push({ type: 'proj', def, obj, pos: origin.clone(), from: origin.clone(), vel: dir.clone().multiplyScalar(p.speed), g: p.gravity, life: p.life ?? 4, ...(p.spin ? { spin: p.spin } : {}), ...extra, color, cfg: p, glow });
   }
 
   // a free light from the pool (null when all are lit: that glow is skipped); free it with unlight()
