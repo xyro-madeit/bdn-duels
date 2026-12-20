@@ -367,7 +367,7 @@ class Course {
       if (this.r() < 0.55) this.hop(7.6 + d * 1.6, 4, 4, 0, this.rr(-2, 2)); else this.hop(2.6, 4, 4, 2.4 + d * 0.4, this.rr(-1.5, 1.5));
       ylo = Math.min(ylo, this.y); yhi = Math.max(yhi, this.y); xlo = Math.min(xlo, this.x); xhi = Math.max(xhi, this.x);
     }
-    this.zones.push({ box: [xlo - 7, ylo - 5, this.z, xhi + 7, yhi + 9, zs, 'zone'], g: 0.45 });
+    this.zones.push({ box: [xlo - 7, ylo - 5, this.z, xhi + 7, yhi + 9, zs, 'zone'], g: 0.45, dir: [0, 0, -1] });
     void ys; void x0;
     return this.hop(2.2, 4.5, 4.5);
   }

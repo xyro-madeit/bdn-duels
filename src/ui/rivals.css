@@ -446,3 +446,7 @@ body.sdShield::after { content: ''; position: fixed; inset: 0; pointer-events: n
 .pt-err { min-height: 16px; font: 700 13px Inter, sans-serif; color: #ff7a6a; }
 .pt-note { font: 500 11px Inter, sans-serif; color: #6f7a93; }
 @media (max-width: 640px) { .pt-slots { grid-template-columns: repeat(2, 1fr); } }
+
+/* parkour: a soft purple glow round the screen while you're in a low-gravity zone */
+body::before { content: ''; position: fixed; inset: 0; pointer-events: none; z-index: 5; box-shadow: inset 0 0 70px 8px rgba(160, 90, 255, 0.4); opacity: 0; transition: opacity 0.35s; }
+body.pkLowG::before { opacity: 1; }

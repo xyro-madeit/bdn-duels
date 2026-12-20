@@ -115,6 +115,34 @@ export function makeIceShoes() {
   return g;
 }
 
+// A low-gravity wall. Gates: soft purple light rising up the wall, brighter at the rim, always shown.
+// Sides and ceiling: a grid that is only there near you (fades in within ~5 m), so the zone never looks like a big box.
+function zoneMaterial(gate, w, h) {
+  return new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+    uniforms: { uTime: { value: 0 }, uMe: { value: new THREE.Vector3(1e5, 1e5, 1e5) }, uGate: { value: gate ? 1 : 0 }, uSize: { value: new THREE.Vector2(w, h) } },
+    vertexShader: `varying vec2 vUv; varying vec3 vW; void main() { vUv = uv; vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
+    fragmentShader: `uniform float uTime, uGate; uniform vec3 uMe; uniform vec2 uSize; varying vec2 vUv; varying vec3 vW;
+      void main() {
+        vec2 p = vUv * uSize;                                   // metres across the wall
+        float edge = min(min(p.x, uSize.x - p.x), min(p.y, uSize.y - p.y));
+        float rim = smoothstep(0.6, 0.0, edge);                 // a bright frame round the wall
+        float near = smoothstep(5.0, 1.0, distance(vW, uMe));   // how close you are to this bit of wall
+        vec2 c = abs(fract(p / 1.2) - 0.5);
+        float grid = smoothstep(0.47, 0.5, max(c.x, c.y));
+        float a;
+        if (uGate > 0.5) {
+          float streak = pow(0.5 + 0.5 * sin(p.x * 2.3 + sin(p.x * 0.7) * 2.0), 6.0) * (0.5 + 0.5 * sin(p.y * 0.9 - uTime * 2.2 + p.x));
+          float fade = smoothstep(0.0, 2.5, p.y) * (0.55 + 0.45 * smoothstep(uSize.y, uSize.y - 3.0, p.y));
+          a = (0.12 + streak * 0.3) * fade + rim * 0.7 + near * grid * 0.35;
+        } else {
+          a = near * (grid * 0.4 + 0.04);
+        }
+        gl_FragColor = vec4(mix(vec3(0.62, 0.38, 1.0), vec3(0.9, 0.8, 1.0), rim), a);
+      }`,
+  });
+}
+
 // ---------- runtime
 
 const near = (me, b, pad = 0) => me.pos.x + me.r > b[0] - pad && me.pos.x - me.r < b[3] + pad && me.pos.z + me.r > b[2] - pad && me.pos.z - me.r < b[5] + pad;
@@ -314,11 +342,21 @@ export class ParkourLive {
       const g = makeIceShoes(); g.position.set(o.x, o.y + 1.3, o.z); g.scale.setScalar(1.5); this.group.add(g); return { g, o };
     }).filter(Boolean);
     this.ringFx = (L.rings || []).map((o) => { const m = makeRing(o.R); m.position.set(o.x, o.y, o.z); m.rotation.y = yawOf(o.dir); this.group.add(m); return { m, o }; });
+    // low-gravity zones: a shimmering gate where you go in and where you come out; the sides and top stay hidden
+    // until you get close to them, then a grid fades in around you so you can see you're about to leave
     this.zoneFx = (L.zones || []).map((o) => {
-      const b = o.box, m = new THREE.Mesh(new THREE.BoxGeometry(b[3] - b[0], b[4] - b[1], b[5] - b[2]), new THREE.MeshBasicMaterial({ color: 0xb36bff, transparent: true, opacity: 0.08, depthWrite: false, side: THREE.DoubleSide }));
-      m.position.set((b[0] + b[3]) / 2, (b[1] + b[4]) / 2, (b[2] + b[5]) / 2); this.group.add(m);
+      const b = o.box, along = o.dir && Math.abs(o.dir[0]) > 0.5 ? 0 : 2, g = new THREE.Group(), mats = [];
+      const W = b[3] - b[0], H = b[4] - b[1], D = b[5] - b[2], cx = (b[0] + b[3]) / 2, cy = (b[1] + b[4]) / 2, cz = (b[2] + b[5]) / 2;
+      const face = (w, h, pos, ry, rx, gate) => {
+        const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), zoneMaterial(gate, w, h)); m.position.set(...pos); m.rotation.set(rx, ry, 0); m.renderOrder = 2; g.add(m); mats.push(m.material);
+      };
+      // gates: across the course at both ends
+      if (along === 2) { for (const z of [b[2], b[5]]) face(W, H, [cx, cy, z], 0, 0, true); for (const x of [b[0], b[3]]) face(D, H, [x, cy, cz], Math.PI / 2, 0, false); }
+      else { for (const x of [b[0], b[3]]) face(D, H, [x, cy, cz], Math.PI / 2, 0, true); for (const z of [b[2], b[5]]) face(W, H, [cx, cy, z], 0, 0, false); }
+      face(W, D, [cx, b[4], cz], 0, -Math.PI / 2, false); // the ceiling
+      this.group.add(g);
       const N = 60, im = new THREE.InstancedMesh(new THREE.SphereGeometry(0.07, 6, 4), new THREE.MeshBasicMaterial({ color: 0xe2c6ff }), N); im.frustumCulled = false; this.group.add(im);
-      return { b, im, N, seeds: Array.from({ length: N }, (_, i) => [Math.abs(Math.sin(i * 12.9898)) % 1, Math.abs(Math.sin(i * 78.233)) % 1, Math.abs(Math.sin(i * 37.719)) % 1]), dummy: new THREE.Object3D() };
+      return { b, im, N, mats, seeds: Array.from({ length: N }, (_, i) => [Math.abs(Math.sin(i * 12.9898)) % 1, Math.abs(Math.sin(i * 78.233)) % 1, Math.abs(Math.sin(i * 37.719)) % 1]), dummy: new THREE.Object3D() };
     });
     const cableMat = new THREE.MeshStandardMaterial({ color: 0x2b2f3a, metalness: 0.7, roughness: 0.35 });
     for (const z of L.zips || []) {
@@ -352,8 +390,9 @@ export class ParkourLive {
     for (const g of this.launchFx) g.userData.chev.material.map.offset.y = -t * 1.6;
     for (const { g, o } of this.gearFx) { g.visible = M.gear !== o.gear; g.rotation.y += dt * 1.4; g.position.y = o.y + 1.3 + Math.sin(t * 2.4) * 0.15; }
     for (const { m, o } of this.ringFx) { const f = Math.max(0, o.flash || 0); m.scale.setScalar(1 + f * 0.6); m.material.emissiveIntensity = 0.9 + f * 3; }
-    for (const z of this.zoneFx) { // slow motes drifting up
+    for (const z of this.zoneFx) { // slow motes drifting up; the walls know where you are
       const b = z.b;
+      for (const m of z.mats) { m.uniforms.uTime.value = t; if (me) m.uniforms.uMe.value.set(me.pos.x, me.pos.y + 0.9, me.pos.z); }
       for (let i = 0; i < z.N; i++) { const [a, c, d] = z.seeds[i]; z.dummy.position.set(b[0] + a * (b[3] - b[0]), b[1] + ((d + t * 0.05) % 1) * (b[4] - b[1]), b[2] + c * (b[5] - b[2])); z.dummy.updateMatrix(); z.im.setMatrixAt(i, z.dummy.matrix); }
       z.im.instanceMatrix.needsUpdate = true;
     }

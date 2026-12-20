@@ -28,7 +28,7 @@ export class PkMech {
     this.rideFn = (dt, c) => this.ride(dt, c);
   }
   reset(gear = null) {
-    this.gear = gear; this.on = {}; this.zip = null; this.zipCool = 0; this.belt = null; this.kickFrom = null; this.kickBuf = 0;
+    this.gear = gear; this.zone = null; this.on = {}; this.zip = null; this.zipCool = 0; this.belt = null; this.kickFrom = null; this.kickBuf = 0;
     for (const g of this.ghosts) if (g.solid) { g.solid = false; offBox(g.col); }
     for (const t of this.targets) t.hitT = 0;
   }
@@ -76,7 +76,10 @@ export class PkMech {
       }
     }
     // low gravity
-    for (const z of L.zones || []) { const b = z.box; if (p.x > b[0] && p.x < b[3] && p.z > b[2] && p.z < b[5] && p.y > b[1] && p.y < b[4]) me.gravityScale = (me.gravityScale ?? 1) * z.g; }
+    let inZone = null;
+    for (const z of L.zones || []) { const b = z.box; if (p.x > b[0] && p.x < b[3] && p.z > b[2] && p.z < b[5] && p.y > b[1] && p.y < b[4]) { me.gravityScale = (me.gravityScale ?? 1) * z.g; inZone = z; } }
+    if (!!inZone !== !!this.zone) { this.sound('pad'); this.toast(inZone ? 'LOW GRAVITY' : 'LEFT LOW GRAVITY'); }
+    this.zone = inZone;
     // boost rings: fly through one and it fires you on
     for (const r of L.rings || []) {
       r.cool = (r.cool || 0) - dt;
