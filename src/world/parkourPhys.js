@@ -5,7 +5,7 @@
 // Every list holds plain data from parkour.js (boxes are [x0, y0, z0, x1, y1, z1, key]).
 
 export const ICE = { speed: 1.35, grip: 0.28 };       // ice floors: you slide about
-export const SHOES = { speed: 1.8, grip: 0.1 };       // ice shoes: 80% faster and far slipperier than an ice floor
+export const SHOES = { speed: 1.8, grip: 0.1, drag: 0.6 }; // ice shoes: 80% faster and far slipperier than an ice floor; drag slows you a bit on the ground
 export const KICK = { out: 7.5, up: 10.5, keep: 0.9, slide: -2.5, reach: 0.32, buf: 0.15, lock: 0.22 }; // wall hop
 export const SLIME = { vy: 13.1, big: 16.4 };          // bounce (~3.2 m up), holding jump bounces higher (~5 m)
 export const ZIP = { hang: 2.05, grab: 1.0, accel: 9, max: 17, min: 5 };
@@ -47,7 +47,10 @@ export class PkMech {
       this.gear = g.gear; this.sound('pad'); this.toast(g.gear === 'ice' ? 'ICE SHOES ON' : 'ICE SHOES OFF');
     }
     for (const b of L.ice || []) if (standing(me, b.box)) me.grip = ICE.grip;
-    if (this.gear === 'ice') { me.surfMul = SHOES.speed; me.grip = SHOES.grip; }
+    if (this.gear === 'ice') {
+      me.surfMul = SHOES.speed; me.grip = SHOES.grip;
+      if (me.onGround) { const k = Math.exp(-SHOES.drag * dt); me.vel.x *= k; me.vel.z *= k; }
+    }
     // conveyor belts: carry whoever stands on them, and a jump off one keeps the belt's speed
     let belt = null;
     for (const b of L.belts || []) if (standing(me, b.box)) { belt = b; p.x += b.dir[0] * b.s * dt; p.z += b.dir[2] * b.s * dt; me.prevPos.x += b.dir[0] * b.s * dt; me.prevPos.z += b.dir[2] * b.s * dt; }
