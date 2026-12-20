@@ -444,11 +444,13 @@ function pkPickups(L) {
 function pkHud() {
   const el = document.getElementById('pkHud'); if (!el) return;
   const L = pk.lvl, on = !!(L && match && match.mode.parkour);
-  el.classList.toggle('on', on); document.body.classList.toggle('pkUnarmed', on && pkUnarmed()); document.body.classList.toggle('pkLowG', !!(on && pk.live && pk.live.mech.zone)); if (!on) return;
+  el.classList.toggle('on', on); document.body.classList.toggle('pkUnarmed', on && pkUnarmed()); document.body.classList.toggle('pkLowG', !!(on && pk.live && pk.live.mech.zone)); if (!on) { const zp = document.getElementById('pkPrompt'); if (zp) zp.classList.remove('on'); return; }
   el.querySelector('b').textContent = `${L.level}. ${levelName(L.level)}`;
   const ch = Object.keys(pk.charges).map((k) => ` · ${PK_CHARGE[k]} ${pk.charges[k]}`).join('') + (pk.live && pk.live.mech.gear === 'ice' ? ' · ICE SHOES' : '') + (pk.live && pk.live.mech.zone ? ' · LOW GRAVITY' : '');
   el.querySelector('small').textContent = `LEVEL ${L.level} / ${PARKOUR_COUNT} · ${fmtTime(pk.t)}${pk.ci >= 0 ? ` · CHECKPOINT ${pk.ci + 1}` : ''}${ch}`;
   el.querySelector('i').textContent = L.tip;
+  const zp = document.getElementById('pkPrompt'), near = !!(pk.live && pk.live.mech.zipNear);
+  if (zp) { zp.classList.toggle('on', near); if (near) zp.innerHTML = `<kbd>${keyName(BINDS.ability[0] || 'KeyE')}</kbd> ZIPLINE`; }
 }
 // each step: checkpoints, the finish pad, and the hop to the next level
 function pkStep(dt) {
@@ -2504,6 +2506,7 @@ const LOOP = {
       if (m.crouch) { cmd.crouchHeld = true; if (!m.c0) cmd.crouchPressed = m.c0 = true; }
       if (m.jump) { if (!m.j0) cmd.jumpPressed = cmd.jumpHeld = m.j0 = true; }
       if (m.hold) cmd.jumpHeld = true; // (test: keep jump held)
+      if (m.use) { if (!m.u0) cmd.abilityPressed = m.u0 = true; } // (test: press E once)
     }
     if (debug.hold) { ws.state = debug.hold.state; ws.stateDur = 1; ws.timer = 1 - debug.hold.p; } // freeze an animation pose
     lastCmd = cmd;

@@ -8,7 +8,7 @@ export const ICE = { speed: 1.35, grip: 0.28 };       // ice floors: you slide a
 export const SHOES = { speed: 1.8, grip: 0.1, drag: 0.6 }; // ice shoes: 80% faster and far slipperier than an ice floor; drag slows you a bit on the ground
 export const KICK = { out: 7.5, up: 10.5, keep: 0.9, slide: -2.5, reach: 0.32, buf: 0.15, lock: 0.22 }; // wall hop
 export const SLIME = { vy: 13.1, big: 16.4 };          // bounce (~3.2 m up), holding jump bounces higher (~5 m)
-export const ZIP = { hang: 2.05, grab: 1.0, accel: 9, max: 17, min: 5 };
+export const ZIP = { hang: 2.05, reach: 1.2, accel: 9, max: 17, min: 5 }; // reach: how close to the line E grabs it
 const OFF = -1e4;
 
 const near = (me, b, pad = 0) => me.pos.x + me.r > b[0] - pad && me.pos.x - me.r < b[3] + pad && me.pos.z + me.r > b[2] - pad && me.pos.z - me.r < b[5] + pad;
@@ -20,7 +20,7 @@ export class PkMech {
   // L: the map's live lists; world: the collision world; hooks: { sound(name), toast(text) }
   constructor(L, world, hooks = {}) {
     this.L = L; this.world = world; this.hooks = hooks; this.t = 0;
-    this.gear = null; this.kickFrom = null; this.kickBuf = 0; this.zip = null; this.zipCool = 0; this.belt = null; this.slimeCool = 0;
+    this.gear = null; this.kickFrom = null; this.kickBuf = 0; this.zip = null; this.zipNear = null; this.zipCool = 0; this.belt = null; this.slimeCool = 0;
     this.on = {}; // switch id -> seconds left
     this.ghosts = (L.ghosts || []).map((o) => { const col = world.add(o.box.slice(0, 3), o.box.slice(3, 6)); offBox(col); return { ...o, col, solid: false }; });
     // shoot-targets: a thin box on a wall that bullets hit (main.js checks hit.box.pkTarget)
@@ -108,14 +108,20 @@ export class PkMech {
       }
       break;
     }
-    // ziplines: jump up and grab one, ride it down, jump to let go (or fly off the end)
-    this.zipCool -= dt;
-    if (!this.zip && this.zipCool <= 0 && !me.onGround) for (const z of L.zips || []) {
+    // ziplines: get close to one and press E (the ability key) to grab it, ride it down, jump or E to let go.
+    // You can grab the same line again as often as you like.
+    this.zipCool -= dt; this.zipNear = null;
+    if (!this.zip && this.zipCool <= 0) for (const z of L.zips || []) {
       const [ax, ay, az] = z.a, [bx, by, bz] = z.b, ux = bx - ax, uy = by - ay, uz = bz - az, len = Math.hypot(ux, uy, uz);
       const hx = p.x - ax, hy = p.y + ZIP.hang - ay, hz = p.z - az, s = Math.max(0, Math.min(len - 0.5, (hx * ux + hy * uy + hz * uz) / len));
-      if (Math.hypot(hx - ux * s / len, hy - uy * s / len, hz - uz * s / len) < ZIP.grab) {
-        const d = [ux / len, uy / len, uz / len];
-        this.zip = { z, s, len, d, v: Math.max(ZIP.min, me.vel.x * d[0] + me.vel.z * d[2]) }; this.sound('pad'); break;
+      if (s < len - 2 && Math.hypot(hx - ux * s / len, hy - uy * s / len, hz - uz * s / len) < ZIP.reach) { // (not the last 2 m, where you fly off)
+        this.zipNear = z;
+        if (cmd && cmd.abilityPressed) {
+          cmd.abilityPressed = false; // (E grabs the line instead of using the weapon's ability)
+          const d = [ux / len, uy / len, uz / len];
+          this.zip = { z, s, len, d, v: Math.max(ZIP.min, me.vel.x * d[0] + me.vel.z * d[2]) }; this.zipNear = null; this.sound('pad');
+        }
+        break;
       }
     }
     me.ride = this.zip ? this.rideFn : null;
@@ -137,12 +143,13 @@ export class PkMech {
     if (!Z || !mv) return false;
     Z.v = Math.min(ZIP.max, Z.v + ZIP.accel * dt); Z.s += Z.v * dt;
     const [ax, ay, az] = Z.z.a, d = Z.d;
-    const done = Z.s >= Z.len - 0.2, jump = c.jumpPressed;
+    const done = Z.s >= Z.len - 0.2, jump = c.jumpPressed || c.abilityPressed;
+    if (c.abilityPressed) c.abilityPressed = false;
     mv.prevPos.copy(mv.pos);
     mv.pos.set(ax + d[0] * Z.s, ay + d[1] * Z.s - ZIP.hang, az + d[2] * Z.s);
     mv.vel.set(d[0] * Z.v, d[1] * Z.v, d[2] * Z.v);
     if (done || jump) {
-      mv.vel.y = jump ? 8 : 3; this.zip = null; this.zipCool = jump ? 1.2 : 0.6; mv.ride = null;
+      mv.vel.y = jump ? 8 : 3; this.zip = null; this.zipCool = 0.25; mv.ride = null;
       mv.airTime = 1; mv.events.push({ type: 'jump', v: Z.v });
     }
     return true;

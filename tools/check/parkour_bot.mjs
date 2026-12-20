@@ -159,6 +159,8 @@ for (const [name, job] of jobs) {
     let kickedFrom = null, lastKicks = 0;
     const gapZ = (a, b) => Math.max(a[2], b[2]) - Math.min(a[5], b[5]);
     const res = F.run(T, { maxFalls: 1, step(ctx) {
+      if (M.zipNear && !M.zip && !B.debug.move.use) { B.debug.move.use = true; B.debug.move.u0 = false; } // E grabs the zipline
+      if (!M.zipNear && B.debug.move.use) B.debug.move.use = false;
       if (orbitStep(ctx) === false) return false;
 
       const cur = ctx.plats[ctx.i], nx = ctx.nx;

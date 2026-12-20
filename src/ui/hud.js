@@ -29,6 +29,7 @@ export class Hud {
       <div id="breakBar"></div>
       <div id="bigMsg"><b></b><small></small></div>
       <div id="pkHud"><b></b><small></small><i></i></div>
+      <div id="pkPrompt"></div>
       <div id="hurtRing"></div>
       <div id="vignette"></div>
       <div id="kcLabel"></div>
