@@ -8,6 +8,7 @@ import { blockGeometry, paintBlock, surfaceMaterial, surfaceOf } from './build.j
 import { hullBox, hullOf, OUTLINE_MAT } from './pillars.js';
 import { PkMech } from './parkourPhys.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 
 // the bounce drum (trampolines) and spring arrow (slanted launch pads): Marius's models, each with its own animation
 // (Bounce, Launch) played when it throws you. Loaded once; until they arrive the old flat pads stand in.
@@ -97,12 +98,20 @@ export function makeLauncher() {
   return g;
 }
 // the ice shoes floating over their pad: two clear blue blocks
+// Ice shoes are two little-giant ice blocks: chunky rounded cubes, see-through, with a frosty core and a bright rim.
+const ICE_MAT = new THREE.MeshPhysicalMaterial({ color: 0x8fdcff, emissive: 0x1f7fe0, emissiveIntensity: 0.35, roughness: 0.05, metalness: 0, transmission: 0.2, transparent: true, opacity: 0.78, clearcoat: 1, clearcoatRoughness: 0.08 });
+const ICE_CORE = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0x9fdcff, emissiveIntensity: 0.4, roughness: 0.9, transparent: true, opacity: 0.55, depthWrite: false });
+const ICE_EDGE = new THREE.LineBasicMaterial({ color: 0xeafcff, transparent: true, opacity: 0.5 });
+export function makeIceBlock(w = 0.6, h = 0.5, d = 0.85) {
+  const g = new THREE.Group(), geo = new RoundedBoxGeometry(w, h, d, 3, Math.min(w, h, d) * 0.16);
+  g.add(new THREE.Mesh(geo, ICE_MAT));
+  const core = new THREE.Mesh(new THREE.IcosahedronGeometry(Math.min(w, h, d) * 0.3, 0), ICE_CORE); core.scale.set(w / h, 1, d / h); core.rotation.set(0.4, 0.7, 0.2); g.add(core);
+  g.add(new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(w * 0.8, h * 0.8, d * 0.8)), ICE_EDGE)); // frost lines inside
+  return g;
+}
 export function makeIceShoes() {
-  const g = new THREE.Group(), mat = new THREE.MeshStandardMaterial({ color: 0xbfefff, emissive: 0x2a8cff, emissiveIntensity: 0.35, roughness: 0.1, metalness: 0.1, transparent: true, opacity: 0.8 });
-  for (const sx of [-0.32, 0.32]) {
-    const b = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.34, 0.8), mat); b.position.set(sx, 0, 0); g.add(b);
-    const toe = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.5, 0.36), mat); toe.position.set(sx, 0.4, 0.22); g.add(toe);
-  }
+  const g = new THREE.Group();
+  for (const sx of [-0.4, 0.4]) { const b = makeIceBlock(0.62, 0.55, 0.9); b.position.set(sx, 0, 0); b.rotation.y = sx * 0.2; g.add(b); }
   return g;
 }
 
@@ -319,6 +328,8 @@ export class ParkourLive {
       for (const p of [a, b]) { const post = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.3, 0.3), new THREE.MeshStandardMaterial({ color: 0xffd23f, emissive: 0x664400 })); post.position.copy(p); this.group.add(post); }
     }
     this.handle = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.06, 8, 16), new THREE.MeshStandardMaterial({ color: 0xffd23f, emissive: 0x664400 })); this.handle.visible = false; this.group.add(this.handle);
+    // the ice blocks on your own feet while you wear the shoes (look down to see them)
+    this.feet = makeIceShoes(); this.feet.scale.setScalar(0.85); this.feet.visible = false; this.group.add(this.feet); this.stride = 0;
     // ghost platforms: see-through until switched on; they flicker in their last second
     this.ghostFx = this.mech.ghosts.map((g) => {
       const m = blockMesh(g.box); m.material = m.material.clone(); m.material.transparent = true; m.material.color.set(0x7cf3ff); return { g, m };
@@ -361,6 +372,15 @@ export class ParkourLive {
       d.m.position.addScaledVector(d.v, dt); d.v.multiplyScalar(Math.exp(-3.2 * dt)); d.v.y -= 0.6 * dt;
       d.m.scale.setScalar(d.s0 * (1 + u * 2.2)); d.m.material.opacity = 0.8 * (1 - u) * Math.min(1, u * 8);
     }
+    if (me) { // ice blocks on your feet: under you, facing where you look, shuffling as you slide along
+      const F = this.feet, sp = Math.hypot(me.vel.x, me.vel.z); F.visible = M.gear === 'ice';
+      if (F.visible) {
+        this.stride += dt * sp * (me.onGround ? 1.1 : 0.2);
+        F.position.set(me.pos.x, me.pos.y + 0.24, me.pos.z); F.rotation.y = this._yaw || 0;
+        const k = Math.min(1, sp / 8) * 0.22;
+        F.children[0].position.z = Math.sin(this.stride) * k; F.children[1].position.z = -Math.sin(this.stride) * k;
+      }
+    }
     const Z = M.zip; this.handle.visible = !!Z;
     if (Z) { this.handle.position.set(me.pos.x, me.pos.y + 2.05, me.pos.z); this.handle.rotation.y = Math.atan2(Z.d[0], Z.d[2]) + Math.PI / 2; }
   }
@@ -372,6 +392,7 @@ export class ParkourLive {
 
   pre(dt, me, cmd = {}) {
     const t = (this.t += dt);
+    if (cmd) this._yaw = cmd.yaw;
     this.mech.pre(dt, me, cmd); this.mech.t = t;
     this.tickFx(dt, me);
     // moving platforms: carry whoever stands on them
