@@ -135,6 +135,9 @@ export class Mover {
     }
 
     let jumped = false;
+    // standing on the ground gives your air jumps back, sliding included (a slide straight out of a landing used to keep
+    // them spent, so a slide-jump right after a double jump had no double jump)
+    if (this.onGround) this.airJumped.clear();
     const canJump = this.onGround || this.airTime < M.coyote;
 
     if (this.sliding) {
@@ -181,7 +184,6 @@ export class Mover {
         this.vel.y = M.jumpV * 0.92; this.airJumped.add(this.jumpSrc);
         this.events.push({ type: 'jump', v: hs, air: true });
       }
-      if (this.onGround) this.airJumped.clear();
       if (this.onGround && !jumped) {
         // Friction is skipped for the first bhopWindow after landing so a quick re-jump keeps speed.
         if (this.groundTime >= M.bhopWindow) this.applyFriction(dt * this.grip);
