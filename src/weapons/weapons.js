@@ -64,7 +64,7 @@ export class WeaponSystem {
   tryAbility() {
     const d = this.def, s = this.slot, a = d.ability;
     if (!a || a.passive) return false;
-    if (s.abilityCd > 0 || !(this.state === 'ready' || this.state === 'inspect' || (this.isGun && this.state === 'reload'))) {
+    if (s.abilityCd > 0 || !(this.state === 'ready' || this.state === 'equip' /* abilities skip the equip time */ || this.state === 'inspect' || (this.isGun && this.state === 'reload'))) {
       this.hooks.onAbilityDenied && this.hooks.onAbilityDenied(d); return false;
     }
     if (this.hooks.canAbility && !this.hooks.canAbility(d, a)) return false; // e.g. out of parkour charges
