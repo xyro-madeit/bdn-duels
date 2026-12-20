@@ -121,7 +121,7 @@ export function paintBlock(map, g, [x0, y0, z0, x1, y1, z1, key]) {
   const jitter = 0.94 + (Math.abs(Math.sin(x0 * 12.9 + z0 * 78.2 + y0 * 3.7)) * 0.12);
   const toon = toonOf(surf);
   const grid = surf === 'grid' || surf === 'gridwall';
-  const tile = toon ? toon.tile : surf === 'container' ? 2.6 : surf === 'sandstone' ? 4 : grid ? map.gridTile || GRID_TILE : surf.startsWith('img:') ? map.texTile || 2 : 2;
+  const tile = toon ? toon.tile : surf === 'container' ? 2.6 : surf === 'sandstone' ? 4 : grid ? map.gridTile || GRID_TILE : surf.startsWith('img:') ? map.texTile || 2 : surf.startsWith('pic:') ? 3.2 : 2;
   // grid tiles: every face is split into whole tiles, edge to edge (no cut-off tiles at the edges)
   const fit = (v, lo, hi) => ((v - lo) / (hi - lo)) * Math.max(1, Math.round((hi - lo) / tile));
   for (let i = 0; i < pos.count; i++) {
@@ -296,7 +296,14 @@ function splitTop(g) {
 
 // A texture image from public/textures/<name>.png. It's brightened so its flat background reads near white: the
 // block's palette colour tints it (a mid-grey picture would otherwise darken every colour by half).
-function imageTexture(name) {
+function imageTexture(name, raw = false) { // raw: a full-colour picture used as is (ext .jpg), not brightened for tinting
+  if (raw) { // (straight from the image: nothing is uploaded until it has loaded, so the GPU texture is made at full size)
+    const img = new Image(), t = new THREE.Texture(img);
+    t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8;
+    img.onload = () => { t.needsUpdate = true; };
+    img.src = `${import.meta.env.BASE_URL}textures/${name}.jpg`;
+    return t;
+  }
   const c = document.createElement('canvas'); c.width = c.height = 1; c.getContext('2d').fillStyle = '#fff'; c.getContext('2d').fillRect(0, 0, 1, 1); // white until the picture loads
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8;
@@ -376,6 +383,9 @@ export function surfaceMaterial(kind) {
       for (let i = 0; i < 160; i++) { g.strokeStyle = `rgba(80,50,20,${Math.random() * 0.12})`; g.beginPath(); const y = Math.random() * s; g.moveTo(0, y); g.bezierCurveTo(s / 3, y + Math.random() * 6 - 3, (2 * s) / 3, y + Math.random() * 6 - 3, s, y); g.stroke(); }
       g.fillStyle = 'rgba(0,0,0,.4)'; g.fillRect(0, 0, 4, s); g.fillRect(s - 4, 0, 4, s); // frame edges
     });
+  } else if (kind.startsWith('pic:')) { // a full-colour picture from public/textures/<name>.jpg (give the block a white palette colour)
+    rough = 0.25;
+    map = imageTexture(kind.slice(4), true);
   } else if (kind.startsWith('img:')) { // a picture from public/textures (map.texTile = metres per repeat)
     rough = 0.6;
     map = imageTexture(kind.slice(4));

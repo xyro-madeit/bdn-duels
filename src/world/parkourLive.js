@@ -7,8 +7,27 @@ import * as THREE from 'three';
 import { blockGeometry, paintBlock, surfaceMaterial, surfaceOf } from './build.js';
 import { hullBox, hullOf, OUTLINE_MAT } from './pillars.js';
 import { PkMech } from './parkourPhys.js';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+
+// the bounce drum (trampolines) and spring arrow (slanted launch pads): Marius's models, each with its own animation
+// (Bounce, Launch) played when it throws you. Loaded once; until they arrive the old flat pads stand in.
+const PROPS = {};
+let propsLoading = null;
+function loadProps() {
+  if (propsLoading) return propsLoading;
+  const L = new GLTFLoader(), base = import.meta.env.BASE_URL + 'models/';
+  propsLoading = Promise.all([['drum', 'pk_bouncedrum'], ['spring', 'pk_springarrow']].map(([k, f]) => L.loadAsync(base + f + '.glb').then((g) => {
+    g.scene.traverse((o) => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; } });
+    PROPS[k] = { scene: g.scene, clip: g.animations[0] };
+  }).catch(() => {})));
+  return propsLoading;
+}
+loadProps();
+const DRUM = { scale: 0.8, sink: 0.3, top: 0.5 }; // sunk a little so its head is 0.5 m over the platform, a step up (parkour.js pad())
+const SPRING = { scale: 0.8 };
 
 const OFF = -1e4; // a switched-off collider is parked far below the world
+let dustTex = null;
 
 // ---------- models (also exported as GLBs by tools/maps/export_parkour.mjs)
 
@@ -258,7 +277,7 @@ export class ParkourLive {
     });
     this.boosts = (L.boosts || []).map((o) => { const mesh = makeBoostChevrons(3); mesh.position.set(o.x, o.y + 0.04, o.z); mesh.rotation.z = Math.atan2(-o.dir[0], -o.dir[2]); this.group.add(mesh); return { ...o, mesh, cool: 0 }; });
     // ---- 301 on: the mechanics in parkourPhys.js, and how they look
-    this.mech = new PkMech(L, world, { sound: (n) => this.sound(n), toast: (t) => hooks.toast && hooks.toast(t) });
+    this.mech = new PkMech(L, world, { sound: (n) => this.sound(n), toast: (t) => hooks.toast && hooks.toast(t), launched: (b) => this.launched(b) });
     const yawOf = (d) => Math.atan2(-d[0], -d[2]);
     this.beltFx = (L.belts || []).map((o) => {
       const b = o.box, w = b[3] - b[0], d = b[5] - b[2], along = o.dir[0] ? w : d, across = o.dir[0] ? d : w;
@@ -267,6 +286,20 @@ export class ParkourLive {
       this.group.add(m); return { m, s: o.s, along };
     });
     this.launchFx = (L.launchers || []).map((o) => { const g = makeLauncher(); g.position.set(o.x, o.y, o.z); g.rotation.y = yawOf(o.dir); this.group.add(g); return g; });
+    // the models: a drum on every trampoline, a spring arrow on every slanted pad
+    this.props = []; this.dust = [];
+    loadProps().then(() => {
+      if (!this.group.parent) return; // (the level was left before they loaded)
+      const add = (k, x, y, z, yaw, scale) => {
+        const P = PROPS[k]; if (!P) return null;
+        const g = P.scene.clone(); g.position.set(x, y, z); g.rotation.y = yaw; g.scale.setScalar(scale); this.group.add(g);
+        const mixer = new THREE.AnimationMixer(g), act = P.clip ? mixer.clipAction(P.clip) : null;
+        if (act) { act.setLoop(THREE.LoopOnce, 1); act.clampWhenFinished = false; }
+        const it = { g, mixer, act }; this.props.push(it); return it;
+      };
+      for (const p of map.pads || []) if (p.drum) p.fx = add('drum', p.x, p.y - DRUM.top - DRUM.sink, p.z, 0, DRUM.scale);
+      (L.launchers || []).forEach((o, i) => { const it = add('spring', o.x, o.y, o.z, yawOf(o.dir), SPRING.scale); if (it) { o.fx = it; this.launchFx[i].visible = false; } });
+    });
     this.gearFx = (L.gear || []).map((o) => {
       if (!o.gear) return null;
       const g = makeIceShoes(); g.position.set(o.x, o.y + 1.3, o.z); g.scale.setScalar(1.5); this.group.add(g); return { g, o };
@@ -321,6 +354,13 @@ export class ParkourLive {
     }
     for (const { o, m } of this.plateFx) { const on = (M.on[o.id] || 0) > 0; m.material.color.set(on ? 0x3dff6b : 0xff4040); m.material.emissive.set(on ? 0x0b6620 : 0x991010); }
     for (const { tg, m } of this.targetFx) m.material.color.set(tg.hitT > 0 ? 0x5dff7a : 0xffffff);
+    for (const it of this.props) it.mixer.update(dt);
+    for (let i = this.dust.length - 1; i >= 0; i--) { // dust puffs: drift out and up, grow, fade
+      const d = this.dust[i]; d.t += dt; const u = d.t / d.life;
+      if (u >= 1) { this.group.remove(d.m); d.m.material.dispose(); this.dust.splice(i, 1); continue; }
+      d.m.position.addScaledVector(d.v, dt); d.v.multiplyScalar(Math.exp(-3.2 * dt)); d.v.y -= 0.6 * dt;
+      d.m.scale.setScalar(d.s0 * (1 + u * 2.2)); d.m.material.opacity = 0.8 * (1 - u) * Math.min(1, u * 8);
+    }
     const Z = M.zip; this.handle.visible = !!Z;
     if (Z) { this.handle.position.set(me.pos.x, me.pos.y + 2.05, me.pos.z); this.handle.rotation.y = Math.atan2(Z.d[0], Z.d[2]) + Math.PI / 2; }
   }
@@ -418,6 +458,20 @@ export class ParkourLive {
     return hit;
   }
 
+  play(it) { if (it && it.act) { it.act.reset(); it.act.play(); } }
+  bounced(p) { this.play(p.fx); this.puff(p.x, p.y - DRUM.top, p.z, 1.2, 18); }
+  launched(o) { this.play(o.fx); this.puff(o.x, o.y, o.z, 0.9, 8); }
+  // a ring of soft dust kicked up round (x, y, z)
+  puff(x, y, z, R = 1.2, n = 14) {
+    if (!dustTex) { const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'), gr = g.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.5, 'rgba(255,255,255,.5)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, 64, 64); dustTex = new THREE.CanvasTexture(c); }
+    for (let k = 0; k < n; k++) {
+      const a = (k / n) * Math.PI * 2 + Math.random() * 0.4, sp = 2.2 + Math.random() * 1.8;
+      const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: dustTex, color: 0xcbbfa8, transparent: true, opacity: 0, depthWrite: false }));
+      m.position.set(x + Math.cos(a) * R, y + 0.15 + Math.random() * 0.2, z + Math.sin(a) * R); this.group.add(m);
+      const s0 = 0.6 + Math.random() * 0.4; m.scale.setScalar(s0);
+      this.dust.push({ m, t: 0, life: 0.7 + Math.random() * 0.35, s0, v: new THREE.Vector3(Math.cos(a) * sp, 0.6 + Math.random() * 0.8, Math.sin(a) * sp) });
+    }
+  }
   sound(n) { if (this.hooks.sound) this.hooks.sound(n); }
   splashAt(x, z, r) { if (this.splash) this.splash(x, z, r); }
 }

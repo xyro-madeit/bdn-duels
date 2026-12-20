@@ -2459,7 +2459,7 @@ function bouncePads() {
   if (!map.pads) return;
   for (const m of [me, ...bots.map((b) => b.mover)]) {
     if (!m.onGround) continue;
-    for (const p of map.pads) if (Math.hypot(m.pos.x - p.x, m.pos.z - p.z) < p.r && Math.abs(m.pos.y - (p.y || 0)) < 0.35) { m.launch(p.vy || 16); if (m === me) sfx.pad(); }
+    for (const p of map.pads) if (Math.hypot(m.pos.x - p.x, m.pos.z - p.z) < p.r && Math.abs(m.pos.y - (p.y || 0)) < 0.35) { m.launch(p.vy || 16); if (m === me) sfx.pad(); if (p.drum && pk.live && inParkour()) pk.live.bounced(p); }
   }
 }
 // Teleporters (map.teleports: [{ a: [x, y, z], b: [x, y, z], r }]): step on one pad and you're on the other. You stay on

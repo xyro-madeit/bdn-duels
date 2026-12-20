@@ -171,8 +171,10 @@ class Course {
   // a trampoline on a small platform: it throws you `h` m up to the next platform, just ahead
   pad(h = 7) {
     this.hop(2, 4, 4);
-    this.pads.push({ x: this.x, z: this.z + 2, r: 1.5, y: this.y, vy: launchV(h + 1.4) });
-    this.blocks.push([this.x - 1.5, this.y + 0.005, this.z + 0.5, this.x + 1.5, this.y + 0.03, this.z + 3.5, 'pad']);
+    // a bounce drum (parkourLive.js draws it, sunk into the platform): you step up onto its head, 0.5 m up
+    const top = this.y + 0.5;
+    this.pads.push({ x: this.x, z: this.z + 2, r: 1.15, y: top, vy: launchV(h + 1.4 - 0.5), drum: true });
+    this.blocks.push([this.x - 1.1, this.y, this.z + 0.9, this.x + 1.1, top, this.z + 3.1, 'drum']);
     return this.hop(1.2, 5, 5, h);
   }
   // a teleporter: step on it and you're at the start of a new lane alongside
@@ -331,7 +333,6 @@ class Course {
     this.hop(2.2, 5, 5);
     const px = this.x, py = this.y, pz = this.z + 1.6, L = Math.hypot(dx, dist), { s, vy } = solveLaunch(L, dy);
     this.launchers.push({ x: px, y: py, z: pz, r: 1.3, dir: [dx / L, 0, -dist / L], s, vy });
-    this.blocks.push([px - 1.3, py + 0.005, pz - 1.3, px + 1.3, py + 0.03, pz + 1.3, 'launch']);
     const w = 6, d = 6;
     this.x = px + dx; this.y = py + dy; this.box(this.x, this.y, pz - dist, w, d);
     this.z = pz - dist - d / 2; this.w = w; this.d = d;
@@ -433,7 +434,6 @@ class Course {
     const x = this.x, y = this.y, z = this.z, id = ++this.sid;
     const L = Math.hypot(0.5, 1);
     this.launchers.push({ x, y, z: z + 1.5, r: 1.3, dir: [side * 0.5 / L, 0, -1 / L], s: 12, vy: 13 });
-    this.blocks.push([x - 1.3, y + 0.005, z + 0.2, x + 1.3, y + 0.03, z + 2.8, 'launch']);
     const fx = x + side * 4.6, y0 = Math.max(0.6, y - 4);
     if (side > 0) this.kickWall(fx, y0, z - 22, fx + 0.6, y + 7, z - 2, [-1, 0, 0]); else this.kickWall(fx - 0.6, y0, z - 22, fx, y + 7, z - 2, [1, 0, 0]);
     const cx = x - side * 0.15, cy = y - 1.5;
@@ -871,9 +871,9 @@ function buildLevel(n, [name, kit, tip, build], seed = n) {
     id: 'pk' + n, name: `${n}. ${name}`, parkour: true, size, noGround: true, killY: -6, pillars: true, outlines: true, // (pillars.js)
     bounds: { x0, x1, z0, z1 },
     palette: { p0: T.p[0], p1: T.p[1], p2: T.p[2], run: T.run, roof: T.roof, wall: '#7a7c92', floor: '#1a1a1a', fin: '#5dff9a', finb: '#5dff9a', cp: '#ffe066', pad: '#ff4fd8', tp: '#5ad1ff', tpb: '#5ad1ff', pick: '#ffb84d', boost: '#3dff8b', crumble: '#c9a27a', blinkA: '#4de1ff', blinkB: '#ff5ad1',
-      ice: '#bdeeff', slime: '#6dff4d', conv: '#3b4150', kick: '#ff9f1c', gear: '#9be7ff', gearoff: '#ff8a8a', launch: '#ffde3d', ghost: '#7cf3ff' },
+      ice: '#bdeeff', slime: '#ffffff', conv: '#3b4150', kick: '#ff9f1c', gear: '#9be7ff', gearoff: '#ff8a8a', launch: '#ffde3d', ghost: '#7cf3ff' },
     surfaces: { p0: 'img:stud', p1: 'img:stud', p2: 'img:stud', run: 'img:stud', roof: 'img:stud', wall: 'gridwall', floor: 'ceiling', inv: 'none', fin: 'glow', cp: 'glow', pad: 'glow', tp: 'glow', pick: 'glow', finb: 'beam', tpb: 'beam', boost: 'glow', crumble: 'img:stud', blinkA: 'img:stud', blinkB: 'img:stud',
-      ice: 'soft', slime: 'soft', conv: 'plain', kick: 'img:stud', gear: 'glow', gearoff: 'glow', launch: 'glow', ghost: 'plain' },
+      ice: 'soft', slime: 'pic:slime', conv: 'plain', kick: 'img:stud', gear: 'glow', gearoff: 'glow', launch: 'glow', ghost: 'plain', drum: 'none' },
     round: { p0: 0.3, p1: 0.3, p2: 0.3, run: 0.3, roof: 0.3, crumble: 0.3, blinkA: 0.3, blinkB: 0.3, ice: 0.3, slime: 0.45, conv: 0.15, kick: 0.15 }, // rounded corners (build.js)
     texTile: 2.24, gridTile: 2, // walls and ceiling: the Arena's grey tiles, 2 m each
     liquid: { kind: 'lava', y: 0.5, color: T.lava, size: size + 20 },

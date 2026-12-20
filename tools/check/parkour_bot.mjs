@@ -23,7 +23,12 @@ async function open() {
         out.push(...gs.map((g) => g.box)); void room;
         return out;
       },
-      on(b) { const p = B.me.pos; return B.me.onGround && Math.abs(p.y - b[4]) < 0.12 && p.x > b[0] - 0.3 && p.x < b[3] + 0.3 && p.z > b[2] - 0.3 && p.z < b[5] + 0.3; },
+      on(b) { // (standing on a platform, or on the bounce drum sitting on it)
+        const p = B.me.pos, inXZ = p.x > b[0] - 0.3 && p.x < b[3] + 0.3 && p.z > b[2] - 0.3 && p.z < b[5] + 0.3;
+        if (!B.me.onGround || !inXZ) return false;
+        if (Math.abs(p.y - b[4]) < 0.12) return true;
+        return (B.map.pads || []).some((d) => d.drum && Math.abs(p.y - d.y) < 0.12 && d.x > b[0] && d.x < b[3] && d.z > b[2] && d.z < b[5]);
+      },
       yawTo(x, z) { const p = B.me.pos; return Math.atan2(-(x - p.x), -(z - p.z)); },
       press(hold = false) { B.debug.move = { ...(B.debug.move || {}), jump: true, j0: false, hold }; },
       groundAhead(d) { // the ground runs out where you're looking, or where you're sliding if that's roughly the same way

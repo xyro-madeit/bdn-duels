@@ -15,7 +15,7 @@ export const PLATFORM_KEYS = ['p0', 'p1', 'p2', 'run', 'roof', 'crumble', 'blink
 export const OUTLINE_MAT = new THREE.MeshBasicMaterial({ color: 0x000000, side: THREE.BackSide });
 const SEG = 3; // points per rounded corner (plus its two ends)
 
-export const isPillar = (map, [, y0, , , y1, , key]) => !!map.pillars && y0 <= 0.01 && y1 - y0 >= D.minHeight && PLATFORM_KEYS.includes(key);
+export const isPillar = (map, [, y0, , , y1, , key]) => !!map.pillars && y0 <= 0.01 && y1 - y0 >= D.minHeight && PLATFORM_KEYS.includes(key) && key !== 'slime'; // (slime stays a solid block so its picture shows all over)
 // the part of a pillar block drawn as the platform itself (its studded top slab)
 export const capBlock = ([x0, , z0, x1, y1, z1, key]) => [x0, y1 - D.cap, z0, x1, y1, z1, key];
 // colliders: where the full-size top part (slab + capital) ends, and how far in the shaft sits

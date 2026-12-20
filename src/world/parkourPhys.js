@@ -68,7 +68,7 @@ export class PkMech {
       if (b.cool <= 0 && me.onGround && Math.hypot(p.x - b.x, p.z - b.z) < b.r && Math.abs(p.y - b.y) < 0.35) {
         // (a short knock: your keys can't steer it straight for the first moment, so the slant decides where you go)
         me.knock(b.dir[0] * b.s, b.vy, b.dir[2] * b.s, b.lock ?? 0.35); me.airTime = 1; me.jumpBuf = 0; cmd.jumpPressed = false;
-        b.cool = 0.5; this.sound('pad');
+        b.cool = 0.5; this.sound('pad'); if (this.hooks.launched) this.hooks.launched(b);
       }
     }
     // low gravity
