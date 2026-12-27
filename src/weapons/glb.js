@@ -32,6 +32,7 @@ export function preloadModels(onEach) {
     return loader.loadAsync(src).then((g) => {
       g.scene.traverse((o) => {
         if (!o.isMesh) return;
+        unpack(o.geometry);
         o.castShadow = true; o.receiveShadow = true;
         if (o.material && o.material.name === 'M_GlassWeapon') { o.material = glassMaterial(); o.castShadow = false; o.renderOrder = 2; }
         else if (o.material && o.material.name === 'M_SightGlass') { o.material = SIGHT_GLASS; o.castShadow = false; o.renderOrder = 2; }
@@ -43,6 +44,18 @@ export function preloadModels(onEach) {
       onEach && onEach(id);
     }).catch((e) => console.warn('model', id, e.message));
   }));
+}
+
+// The files store normals and UVs in fewer bytes (tools/shrink_glb.py); turn them back into floats so everything
+// downstream (merging, wraps, finishers) sees ordinary geometry.
+function unpack(g) {
+  for (const name of ['normal', 'uv', 'uv1']) {
+    const a = g.attributes[name];
+    if (!a || a.array instanceof Float32Array) continue;
+    const f = new Float32Array(a.count * a.itemSize), get = [a.getX, a.getY, a.getZ, a.getW]; // (these undo the integer storage)
+    for (let i = 0; i < a.count; i++) for (let j = 0; j < a.itemSize; j++) f[i * a.itemSize + j] = get[j].call(a, i);
+    g.setAttribute(name, new THREE.BufferAttribute(f, a.itemSize));
+  }
 }
 
 export const hasModel = (id) => !!cache[id];

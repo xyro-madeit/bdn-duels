@@ -40,7 +40,7 @@ export async function launch({ w = 480, h = 480, clock = false } = {}) {
   if (clock) { // let the game boot on the fake clock
     for (let i = 0; i < 300; i++) { await page.clock.runFor(100); if (await page.evaluate(() => !!(window.BDN && BDN.startMatch))) break; await page.waitForTimeout(20); }
     await page.clock.runFor(2500);
-    await page.clock.pauseAt(await page.evaluate((ms) => Date.now() + ms, MAC ? 10 : 1000)); // from here on time moves only on runFor (a screenshot would otherwise let it run)
+    await page.clock.pauseAt(await page.evaluate((ms) => Date.now() + ms, 1000)); // from here on time moves only on runFor (a screenshot would otherwise let it run)
   } else {
     await page.waitForFunction(() => window.BDN && BDN.startMatch, null, { timeout: 30000 });
     await page.waitForTimeout(1500);

@@ -14,18 +14,25 @@ export class FPSCamera {
     this.fovBoost = 0;
     this.bobScale = 1; // 0 turns head bob off (settings)
     this.zoom = 1; // ADS magnification (set each frame by the weapon system)
-    this.shakeT = 0; this.shakeAmp = 0;
+    this.shakeT = 0; this.shakeAmp = 0; this.shakeLen = 0.15;
+    this.kickDeg = 0; this.kickShown = 0; // a burst of speed widens the view for a moment
     this.tmp = new THREE.Vector3();
   }
 
   onEvents(events) {
     for (const e of events) {
       if (e.type === 'land' && e.v > 4) this.dipV -= Math.min(e.v, 22) * 0.03;
-      if (e.type === 'slide') this.dipV -= 0.25;
+      if (e.type === 'slide') { this.dipV -= 0.25; this.fovKick(5); }
     }
   }
   onStep(offset) {} // (step-ups are smoothed by the height tracker in update)
-  shake(amp = 0.012, t = 0.15) { this.shakeAmp = Math.max(this.shakeAmp, amp); this.shakeT = Math.max(this.shakeT, t); }
+  // hits stack on each other (up to a limit) and fade out smoothly
+  shake(amp = 0.012, t = 0.15) {
+    const left = this.shakeT > 0 ? this.shakeAmp * (this.shakeT / this.shakeLen) ** 2 : 0;
+    this.shakeAmp = Math.min(Math.max(amp, 0.05), Math.max(amp, left) + Math.min(amp, left) * 0.6);
+    this.shakeT = this.shakeLen = Math.max(this.shakeT, t);
+  }
+  fovKick(deg = 7) { this.kickDeg = Math.max(this.kickDeg, deg); }
 
   update(m, input, alpha, dt) {
     const c = this.cam;
@@ -62,7 +69,8 @@ export class FPSCamera {
     let sx = 0, sy = 0;
     if (this.shakeT > 0) {
       this.shakeT -= dt;
-      sx = (Math.random() - 0.5) * this.shakeAmp; sy = (Math.random() - 0.5) * this.shakeAmp;
+      const k = this.shakeAmp * 1.3 * Math.max(0, this.shakeT / this.shakeLen) ** 2;
+      sx = (Math.random() - 0.5) * k; sy = (Math.random() - 0.5) * k;
       if (this.shakeT <= 0) this.shakeAmp = 0;
     }
 
@@ -72,7 +80,9 @@ export class FPSCamera {
     // FOV: horizontal base converted to the vertical fov three.js expects, +6° above 8 m/s
     const boostT = hs > 8.5 ? Math.min(1, (hs - 8.5) / 3) * 4 : 0;
     this.fovBoost += (boostT - this.fovBoost) * Math.min(1, dt * 5);
-    const hf = THREE.MathUtils.degToRad(this.baseHFov + this.fovBoost * (this.zoom > 1.01 ? 0 : 1));
+    this.kickDeg = Math.max(0, this.kickDeg - dt * 16);
+    this.kickShown += (this.kickDeg - this.kickShown) * Math.min(1, dt * 18);
+    const hf = THREE.MathUtils.degToRad(this.baseHFov + (this.zoom > 1.01 ? 0 : this.fovBoost + this.kickShown));
     const vf = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(hf / 2) / this.zoom / c.aspect));
     if (Math.abs(vf - c.fov) > 0.01) { c.fov = vf; c.updateProjectionMatrix(); }
   }

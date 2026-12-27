@@ -11,6 +11,8 @@
 <body>
   <canvas id="c"></canvas>
 
+  <div id="impactFx"></div>
+  <div id="tutTip" class="panel"></div>
   <div id="hud">
     <div id="xh" data-style="cross"><i></i><i></i><i></i><i></i><b></b><u></u></div>
     <div id="dbg" class="panel">
@@ -41,6 +43,8 @@
           <div class="hm-title"><i></i><b>BDN DUELS</b><i></i></div>
           <button id="play" class="bigplay"><span>Play</span></button>
           <button id="joinBtn" class="ghostbtn joinbtn hidden">Join with a code</button>
+          <div class="hm-block tutbox" id="tutBox"><span id="tutText"></span><button id="tutBtn" class="ghostbtn">Play tutorial</button><button id="tutSkip" class="ghostbtn hidden">Not now</button></div>
+          <div class="hm-block"><div class="hm-h">Daily challenges</div><div id="dailyList" class="dailies"></div></div>
           <div class="hm-block"><div class="hm-h">Game mode</div><div class="modegrid" id="lmodes"></div></div>
           <div class="hm-row">
             <div class="hm-block" id="ldiffBox"><div class="hm-h">Bots</div><div class="seg" id="ldiff"></div></div>
@@ -84,6 +88,9 @@
           <label><span>Field of view</span><input id="sFov" type="range" min="70" max="110" step="1"><b id="vFov"></b></label>
           <label><span>Head bob</span><input id="sBob" type="range" min="0" max="1" step="0.1"><b id="vBob"></b></label>
           <label class="chk"><span>Aiming animations</span><input id="sAimAnim" type="checkbox"><b>Raise the sights when you aim (off: just zoom in)</b></label>
+          <div class="sgroup">Sound</div>
+          <label><span>Effects volume</span><input id="sSfxVol" type="range" min="0" max="1.5" step="0.05"><b id="vSfxVol"></b></label>
+          <label><span>Music volume</span><input id="sMusicVol" type="range" min="0" max="1" step="0.05"><b id="vMusicVol"></b></label>
           <div class="sgroup">Controller</div>
           <label><span>Stick sensitivity</span><input id="sPadSens" type="range" min="0.3" max="2.5" step="0.05"><b id="vPadSens"></b></label>
           <label class="chk"><span>Invert look</span><input id="sInvert" type="checkbox"><b>Push up to look down</b></label>
@@ -91,6 +98,7 @@
           <div class="sgroup">Graphics</div>
           <label class="chk"><span>Shadows</span><input id="sShadows" type="checkbox"><b>Real-time shadows</b></label>
           <label class="chk"><span>Performance mode</span><input id="sPerf" type="checkbox"><b>Lower resolution and no weapon glow, for weaker computers</b></label>
+          <div class="xrow"><span>Enemy colour</span><div class="seg" id="sEnemy"></div><small class="muted">For telling enemies apart if red is hard to see. Applies from your next match.</small></div>
           <div class="xrow"><span>Crosshair</span><div class="seg" id="sXh"></div><div id="xhPrev"><div class="xhp" data-style="cross"><i></i><i></i><i></i><i></i><b></b><u></u></div></div></div>
           <label class="chk"><span>Sandbox</span><input id="sUnlock" type="checkbox"><b>Unlock everything (testing)</b></label>
         </div>

@@ -96,6 +96,8 @@ export function setXray(model, on) {
 // Sniper Deathmatch: a thin red outline around every other player, only where you can see them (not through walls).
 // Inverted hull: a back-face copy of each part, grown by the same few cm on every side, drawn in flat red.
 const OUTLINE = new THREE.MeshBasicMaterial({ color: 0xff2638, side: THREE.BackSide });
+// the see-through and outline colour follows the enemy colour setting
+export function setMarkColor(hex) { XRAY.color.set(hex); OUTLINE.color.set(hex); }
 export function setOutline(model, on, w = 0.035) {
   if (!model) return;
   if (on && !model.userData.outline) {

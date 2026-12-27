@@ -3,7 +3,14 @@
 //  - Combat/movement: built by tools/build_sfx.py from earshot's sound bank plus a gunshot model whose
 //    settings earshot tuned (tools/gun_search.py, gun_tune.py). Each gun has its own file.
 // Every cue falls back to the old synth if its sample hasn't loaded yet.
+import { music } from './music.js';
 let ctx = null, master = null;
+// Mixing: `master` is the effects volume. `out` is where the next sound goes: straight to master for interface cues,
+// through the room echo for sounds in the world, and through a 3D panner too for sounds that come from somewhere.
+let out = null, worldBus = null, reverb = null, wet = null, occluder = null;
+const vol = { sfx: 1 };
+const listener = { x: 0, y: 0, z: 0 };
+let room = { wet: 0.08, len: 0.7 };
 // name -> [file, gain]. Gains level the files to the same peak (~-8 dBFS).
 const SAMPLES = {
   hit: ['hit.mp3', 1], head: ['head.mp3', 1], kill: ['kill.mp3', 1], magIn: ['mag-in.mp3', 1], magOut: ['mag-out.mp3', 1],
@@ -20,7 +27,13 @@ const jit = (a = 0.06) => 1 - a + Math.random() * a * 2;
 const buffers = {};
 function init() {
   if (ctx) return;
-  try { ctx = new (window.AudioContext || window.webkitAudioContext)(); master = ctx.createGain(); master.gain.value = 0.55; master.connect(ctx.destination); } catch (e) { return; }
+  try { ctx = new (window.AudioContext || window.webkitAudioContext)(); master = ctx.createGain(); master.gain.value = 0.55 * vol.sfx; master.connect(ctx.destination); } catch (e) { return; }
+  worldBus = ctx.createGain(); worldBus.connect(master);
+  reverb = ctx.createConvolver(); wet = ctx.createGain(); wet.gain.value = room.wet;
+  worldBus.connect(reverb); reverb.connect(wet); wet.connect(master);
+  reverb.buffer = impulse(room.len);
+  out = master;
+  music.start(ctx, ctx.destination);
   for (const [name, [file]] of Object.entries(SAMPLES)) {
     fetch((window.__BDN_SFX && window.__BDN_SFX[file]) || `${import.meta.env.BASE_URL}sfx/${file}`).then((r) => r.arrayBuffer()).then((b) => ctx.decodeAudioData(b)).then((buf) => { buffers[name] = buf; }).catch(() => {});
   }
@@ -32,10 +45,34 @@ function sample(name, vol = 1, rate = 1, lp = 0) {
   if (!buf) return false;
   const src = ctx.createBufferSource(); src.buffer = buf; src.playbackRate.value = rate;
   const g = ctx.createGain(); g.gain.value = vol * SAMPLES[name][1];
-  let out = src;
-  if (lp) { const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = lp; src.connect(f); out = f; }
-  out.connect(g); g.connect(master); src.start();
+  let end = src;
+  if (lp) { const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = lp; src.connect(f); end = f; }
+  end.connect(g); g.connect(out); src.start();
   return true;
+}
+// a room's echo: a burst of noise dying away over `len` seconds
+function impulse(len) {
+  const n = Math.max(1, Math.floor(ctx.sampleRate * len)), b = ctx.createBuffer(2, n, ctx.sampleRate);
+  for (let c = 0; c < 2; c++) { const d = b.getChannelData(c); for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 2.5) * 0.5; }
+  return b;
+}
+// play `fn` into `bus` (everything it starts, samples and synth alike, goes there)
+function into(bus, fn) { const was = out; out = bus || was; try { return fn(); } finally { out = was; } }
+// play `fn` as coming from world position `p`: left/right and front/back by HRTF, duller and quieter behind a wall.
+// `far`: metres over which it fades out (0 = the caller already set the volume by distance).
+function spatial(p, fn, far = 0) {
+  if (!ctx) return fn();
+  const d = Math.hypot(p.x - listener.x, p.y - listener.y, p.z - listener.z);
+  const blocked = !!(occluder && d > 1.5 && occluder(listener, p));
+  const g = ctx.createGain(); g.gain.value = (far ? Math.max(0.12, 1 - d / far) : 1) * (blocked ? 0.55 : 1);
+  const pan = ctx.createPanner();
+  pan.panningModel = 'HRTF'; pan.distanceModel = 'linear'; pan.rolloffFactor = 0; // (volume is set above)
+  if (pan.positionX) { pan.positionX.value = p.x; pan.positionY.value = p.y; pan.positionZ.value = p.z; } else pan.setPosition(p.x, p.y, p.z);
+  let end = g;
+  if (blocked) { const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 750; g.connect(f); end = f; }
+  end.connect(pan); pan.connect(worldBus);
+  setTimeout(() => pan.disconnect(), 4000);
+  return into(g, fn);
 }
 let lastImpact = 0, stepAlt = false;
 addEventListener('pointerdown', init, { once: true });
@@ -48,7 +85,7 @@ function noise(dur, freq, q, vol, type = 'bandpass', delay = 0) {
   const s = ctx.createBufferSource(); s.buffer = b;
   const f = ctx.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q;
   const g = ctx.createGain(); g.gain.value = vol;
-  s.connect(f); f.connect(g); g.connect(master); s.start(ctx.currentTime + delay);
+  s.connect(f); f.connect(g); g.connect(out); s.start(ctx.currentTime + delay);
 }
 function tone(freq, dur, vol, type = 'sine', slide = 1, delay = 0) {
   if (!ctx) return;
@@ -56,11 +93,34 @@ function tone(freq, dur, vol, type = 'sine', slide = 1, delay = 0) {
   const o = ctx.createOscillator(); o.type = type; o.frequency.setValueAtTime(freq, t);
   if (slide !== 1) o.frequency.exponentialRampToValueAtTime(Math.max(20, freq * slide), t + dur);
   const g = ctx.createGain(); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-  o.connect(g); g.connect(master); o.start(t); o.stop(t + dur + 0.02);
+  o.connect(g); g.connect(out); o.start(t); o.stop(t + dur + 0.02);
 }
 
 export const sfx = {
   init,
+  // ---- the listener and the room
+  // call once a frame with the camera, so sounds pan as you turn
+  listen(camera) {
+    const e = camera.matrixWorld.elements, p = camera.position;
+    listener.x = p.x; listener.y = p.y; listener.z = p.z;
+    if (!ctx) return;
+    const L = ctx.listener, f = [-e[8], -e[9], -e[10]], u = [e[4], e[5], e[6]];
+    if (L.positionX) {
+      L.positionX.value = p.x; L.positionY.value = p.y; L.positionZ.value = p.z;
+      L.forwardX.value = f[0]; L.forwardY.value = f[1]; L.forwardZ.value = f[2]; L.upX.value = u[0]; L.upY.value = u[1]; L.upZ.value = u[2];
+    } else { L.setPosition(p.x, p.y, p.z); L.setOrientation(f[0], f[1], f[2], u[0], u[1], u[2]); }
+  },
+  at: (p, fn, far = 0) => (p ? spatial(p, fn, far) : fn()),
+  setOccluder(fn) { occluder = fn; }, // (from, to) => is there a wall between them
+  setRoom(w, len) { // how much echo the map has
+    const same = room.len === len; room = { wet: w, len };
+    if (!ctx) return;
+    wet.gain.value = w; if (!same) reverb.buffer = impulse(len);
+  },
+  setVolume(v) { vol.sfx = v; if (master) master.gain.value = 0.55 * v; },
+  // another player's footstep (quiet when crouched; teammates are softer than enemies)
+  otherStep(gain = 1) { stepAlt = !stepAlt; sample(stepAlt ? 'step' : 'step2', 2.6 * gain, jit(0.1)); },
+  otherLand(gain = 1) { sample('land_soft', 0.9 * gain, jit()); },
   fire(def, vol = 1, lp = 0) {
     if (def.id === 'daggers') { if (sample('swing_blade', 0.75 * vol, jit(0.1) * 1.25, lp)) return; if (vol < 1) return; noise(0.1, 2600, 1.2, 0.3, 'bandpass'); return; } // a thrown blade: a quick whoosh, no bang
     if (sample('gun_' + def.id, vol, jit(def.id === 'buzzsaw' ? 0.08 : 0.04), lp)) return;
@@ -138,3 +198,13 @@ export const sfx = {
   brickBreak() { if (!sample('brick_break', 1, jit(0.08))) sfx.impact(); },
   slide() { if (sample('slide', 1, jit())) return; noise(0.35, 1400, 0.5, 0.18, 'bandpass'); },
 };
+// sounds that happen in the world get the room's echo (unless they're already placed somewhere, which has it too)
+for (const k of ['fire', 'swing', 'meleeHit', 'boom', 'step', 'land', 'slide', 'impact', 'bounce', 'thud', 'slam', 'flashbang', 'shatter', 'pad', 'brickBuild', 'brickBreak', 'horn', 'orbHit', 'toss', 'pop', 'ghost', 'smoke', 'burn', 'zap', 'deflect', 'shell', 'pump']) {
+  const f = sfx[k];
+  sfx[k] = (...a) => into(out === master ? worldBus : out, () => f.apply(sfx, a));
+}
+// gunfire and blasts push the music down for a moment
+for (const [k, depth] of [['fire', 0.45], ['boom', 0.3], ['meleeHit', 0.55], ['flashbang', 0.15]]) {
+  const f = sfx[k];
+  sfx[k] = (...a) => { music.duck(depth); return f.apply(sfx, a); };
+}

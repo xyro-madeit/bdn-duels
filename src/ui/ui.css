@@ -327,3 +327,25 @@ body.pad #start:not(.hidden) ~ #padHints, body.pad #padHints.show { display: fle
 #labPanel .muted { color: var(--muted); font-size: 12px; }
 #labPanel kbd { min-width: 18px; padding: 1px 5px; font-size: 11px; }
 #start:not(.hidden) ~ #labPanel { display: none; } /* panel only while you're in the lab, not over the lobby */
+
+/* hit stop: the screen's edge flashes when a melee blow lands */
+#impactFx { position: fixed; inset: 0; pointer-events: none; z-index: 4; opacity: 0;
+  background: radial-gradient(ellipse at center, transparent 48%, rgba(255, 244, 220, 0.55) 100%); }
+#impactFx.on { animation: impact 0.14s ease-out; }
+#impactFx.on.big { animation: impact 0.24s ease-out; background: radial-gradient(ellipse at center, transparent 36%, rgba(255, 250, 235, 0.85) 100%); }
+@keyframes impact { 0% { opacity: 1; } 100% { opacity: 0; } }
+/* tutorial: what to do on this stretch */
+#tutTip { position: fixed; left: 50%; bottom: 19%; transform: translateX(-50%); z-index: 5; display: none; pointer-events: none;
+  padding: 12px 20px; font-weight: 600; font-size: 17px; text-align: center; max-width: min(640px, 90vw); }
+#tutTip.on { display: block; }
+.tutbox { display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap; }
+.tutbox.new { border: 2px solid #ffb13d; }
+.dailies { display: grid; gap: 6px; }
+.dly { position: relative; display: grid; grid-template-columns: 1fr auto auto; gap: 12px; align-items: center; padding: 7px 10px 10px; border-radius: 8px; background: rgba(255, 255, 255, 0.06); font-size: 13px; }
+.dly b { font-variant-numeric: tabular-nums; }
+.dly em { font-style: normal; color: #ffb13d; }
+.dly i { position: absolute; left: 10px; right: 10px; bottom: 4px; height: 3px; background: rgba(255, 255, 255, 0.12); border-radius: 2px; overflow: hidden; }
+.dly u { display: block; height: 100%; background: #ffb13d; }
+.dly.done { opacity: 0.6; }
+.hm-block.tutbox { flex-direction: row; justify-content: center; width: auto; padding: 8px 14px; border-radius: 10px; }
+.settings .xrow > small { grid-column: 2 / -1; }

@@ -7,6 +7,9 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 // Third-person characters: blocky Roblox-style avatars. Bots wear a team-colored armband so sides
 // read at a glance; the player outfits (cyan = you, red = the online opponent) are team colored.
 export const TEAM_COLORS = [0x36d6b0, 0xd8433a, 0xe0a33a, 0x5a8fe0, 0xb15ad8, 0x6fcf4a, 0xe06aa0, 0x9aa3ad];
+// the other team's colour (Settings), for players who can't easily tell red from teal. Applies to soldiers built from now on.
+export const ENEMY_COLORS = { red: ['Red', 0xd8433a], yellow: ['Yellow', 0xffd21f], magenta: ['Magenta', 0xe83fd0], blue: ['Blue', 0x2f6bff] };
+export function setEnemyColor(id) { TEAM_COLORS[1] = (ENEMY_COLORS[id] || ENEMY_COLORS.red)[1]; }
 const M = {};
 const mat = (c, o = {}) => { const k = c + JSON.stringify(o); return M[k] || (M[k] = new THREE.MeshStandardMaterial({ color: c, roughness: 0.8, metalness: 0.05, ...o })); };
 

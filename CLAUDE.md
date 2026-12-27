@@ -8,7 +8,7 @@ Browser arena shooter (Vite + Three.js), live at https://bdn-duels.vercel.app. V
 
 - **Deploy only when the user says so**, with `python3 tools/ship.py "<what changed>"` (builds, commits everything, pushes). Never push otherwise.
 - **Commit only when asked.**
-- Skins, maps and models are the user's own designs or own-design work inspired by references. Never recreate another game's items, maps or art.
+- **Use supplied assets first.** Integrate the user's provided GLB, GLTF, textures, and other assets that the user owns or has permission to use. Treat the actual supplied file as the authoritative model for the requested skin. Preserve its geometry, proportions, materials, and details. Generate a new original model only when the user requests one or no suitable asset has been provided.
 - Rivals (Roblox) numbers the user pastes are approximate targets, not exact specs.
 - Crossroads comes from Roblox's MIT release: keep `public/licenses/crossroads-mit.txt` and the notice in `src/world/maps/crossroads.js`.
 - Keep the user's personal info out of code, commits and outside requests.
@@ -50,6 +50,17 @@ Browser arena shooter (Vite + Three.js), live at https://bdn-duels.vercel.app. V
   - Materials `M_Blade` / `M_Body` / `M_Furniture` / `M_Accent` are the parts wraps paint; `M_Glow` parts bloom while held.
 
 ## Models
+
+### Supplied model integration
+
+- For a model or skin request, inspect the provided files and existing `public/models/` assets before writing model-generation code. Match each requested skin to its corresponding supplied model by filename and inspect its mesh, materials, hierarchy, and markers.
+- **Never silently substitute a procedural model, placeholder, primitive approximation, or unrelated mesh for a supplied model.** Use the actual asset through `src/weapons/glb.js` and register it in the existing weapon and skin definitions.
+- Preserve vertex geometry, silhouette, proportions, UVs, textures, and materials. Only adjust grip position, orientation, scale, required material names, and attachment markers as needed for integration. Keep the original supplied file intact; apply fitting changes to a working copy.
+- If an asset is missing or fails to load, identify the exact file and reason, then fix the loading or fitting issue. If the supplied asset cannot be used, report the blocker and ask before creating a replacement.
+- Verify that the loader resolves the intended model path and that the requested skin renders in the actual in-game viewmodel, using a screenshot or contact sheet. Compare the rendered shape with the supplied model and inspect its grip and alignment before declaring the integration complete.
+- Keep attribution and any applicable licenses accurate.
+
+### Fitting and verification
 
 - Fit an outside GLB with `python3 tools/fit_glb.py in.glb public/models/<id>.glb`.
   - Options: `--rename`, `--material`, `--rotate`, `--anchor`, `--offset`, `--empty`.

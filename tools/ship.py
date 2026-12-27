@@ -29,6 +29,11 @@ def main():
     dry = '--dry-run' in flags
     if not args and not dry:
         sys.exit(__doc__)
+    # only main ships: any other branch (e.g. the local-only private-skins branch) must never reach GitHub, because
+    # Vercel also builds a public preview for every branch it receives
+    here = run(['git', 'rev-parse', '--abbrev-ref', 'HEAD'], quiet=True).stdout.strip()
+    if here != 'main':
+        sys.exit(f'stopped: on branch "{here}". Only main ships; switch with: git switch main')
 
     # 1) the site must build, or Vercel would fail too
     run(['npx', 'vite', 'build'], quiet=True)
