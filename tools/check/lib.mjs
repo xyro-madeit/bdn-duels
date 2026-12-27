@@ -93,7 +93,7 @@ export async function reset(page, { yaw = 2.6, pitch = 0.1, seed = '' } = {}) {
     BDN.respawn && BDN.respawn();
     BDN.me.vel.set(0, 0, 0);
     const im = BDN.impacts;
-    if (im) { for (const m of im.decals) im.scene.remove(m); for (const l of im.live) im.scene.remove(l.obj); im.decals.length = 0; im.live.length = 0; }
+    if (im) im.clear();
     if (BDN.proj && BDN.proj.clear) BDN.proj.clear();
     let h = 7; for (const c of String(seed)) h = (h * 31 + c.charCodeAt(0)) | 0; window.__seed && window.__seed(h);
     BDN.input.yaw = yaw; BDN.input.pitch = pitch;

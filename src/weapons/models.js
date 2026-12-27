@@ -5,6 +5,7 @@ import { prepareWrapped } from '../progression/wraps.js';
 import { cloneModel, ROLE_BY_MATERIAL } from './glb.js';
 import { SKIN_BUILDERS } from './skinmodels.js';
 import { skinOf } from '../progression/skins.js';
+import { enhance } from '../fx/surface.js';
 
 // Procedural toy-box models for every weapon + blocky arms. Origin = where the right hand
 // grips, x right, y up, barrel toward -z. Each builder returns anchors the viewmodel animates:
@@ -515,10 +516,10 @@ export function applyCosmetics(out, cos) {
 const ARM = {
   sleeve: new THREE.MeshStandardMaterial({ color: 0x24262d, roughness: 0.62, metalness: 0.05 }),
   stripe: new THREE.MeshStandardMaterial({ color: 0xeee3cf, roughness: 0.7, metalness: 0 }),
-  skin: new THREE.MeshStandardMaterial({ color: 0xe2ae7e, roughness: 0.75, metalness: 0 }),
+  skin: enhance(new THREE.MeshStandardMaterial({ color: 0xe2ae7e, roughness: 0.6, metalness: 0 }), { macro: 0, floor: false, sss: { color: '#ff8a62', wrap: 0.22, through: 0.12 } }), // light sinks in, as on the characters
 };
 const ARM_GEO = {};
-const boxGeo = (w, h, d) => { const k = [w, h, d].join(); return ARM_GEO[k] || (ARM_GEO[k] = new THREE.BoxGeometry(w, h, d)); };
+const boxGeo = (w, h, d) => { const k = [w, h, d].join(); return ARM_GEO[k] || (ARM_GEO[k] = new RoundedBoxGeometry(w, h, d, 3, Math.min(w, h, d) * 0.16)); };
 export function buildArm(hand, elbow, cuff = P.cuff, thick = false) {
   const arm = new THREE.Group();
   const w = thick ? 0.15 : 0.092;

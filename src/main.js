@@ -1,6 +1,9 @@
 import * as THREE from 'three';
 import './ui/ui.css';
 import './ui/rivals.css';
+import './ui/home.css';
+import './ui/arcade.css';
+import { renderHomeModes, renderHomeSelection } from './ui/home.js';
 import { startLoop } from './core/loop.js';
 import { Input, IDLE_CMD, BINDS, BIND_LABELS, setBind, resetBinds, keyName, PAD_BINDS, setPadBind, PADCFG, savePadCfg, PAD_NAMES } from './core/input.js';
 import { PadNav } from './ui/padnav.js';
@@ -55,6 +58,11 @@ import { music } from './audio/music.js';
 import { dailyList, dailyBump } from './progression/daily.js';
 import { buildTutorial, TUTORIAL_TIPS } from './world/tutorial.js';
 import { ENEMY_COLORS, setEnemyColor } from './game/soldier.js';
+import { Sky } from './world/sky.js';
+import { lookFor } from './world/looks.js';
+import { Post, LEVELS } from './fx/post.js';
+import { softShadows } from './fx/surface.js';
+import { Air } from './fx/particles.js';
 import { backend, myId } from './net/net.js';
 import { Party } from './net/party.js';
 
@@ -91,23 +99,28 @@ function adaptResolution(dt) {
   if (bad && PR.cur > PR.min) { PR.ceil = PR.cur - 0.05; PR.cur = Math.max(PR.min, +(PR.cur - 0.15).toFixed(2)); renderer.setPixelRatio(PR.cur); PR.stable = 0; }
   else if (!bad && ++PR.stable >= 10 && PR.cur + 0.1 <= PR.ceil) { PR.cur = +(PR.cur + 0.1).toFixed(2); renderer.setPixelRatio(PR.cur); PR.stable = 0; }
   else if (!bad && PR.stable >= 30) { PR.ceil = Math.min(PR.max, PR.ceil + 0.1); PR.stable = 10; } // a one-off hitch doesn't cap quality forever
+  // Auto graphics: still slow after giving up some sharpness? Drop an effects level rather than a blurry screen.
+  if (bad && gfxAuto && PR.cur <= Math.max(PR.min, PR.max * 0.7) && post.level !== 'low') { gfxLevel(post.level === 'high' ? 'medium' : 'low'); PR.cur = PR.ceil = PR.max; renderer.setPixelRatio(PR.cur); PR.stable = 0; }
   PR.slow = 0; PR.n = 0; PR.t = 0;
 }
+softShadows(); // (before anything compiles)
 renderer.setSize(innerWidth, innerHeight);
 // Filmic tone mapping + an environment map for real reflections on metal (grounded look).
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.0;
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFShadowMap; // PCF soft is ~2x the cost for little visible gain here
+renderer.shadowMap.type = THREE.PCFShadowMap; // edges widen with distance from what casts them (surface.js softShadows)
 renderer.autoClear = false; // world pass, then depth clear, then viewmodel pass
 
 const scene = new THREE.Scene();
-scene.background = skyTexture();
 scene.fog = new THREE.Fog(0xc9d6e0, 55, 170);
 const pmrem = new THREE.PMREMGenerator(renderer);
 const envMap = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-scene.environment = envMap;
-scene.environmentIntensity = 0.6;
+// the world's reflections and ambient light come from the map's own HDR sky; the item in hand keeps the studio lighting
+const sky = new Sky(renderer), post = new Post(renderer), air = new Air(scene);
+scene.add(sky.mesh);
+let gfxAuto = true, gfxAutoLevel = null; // (auto remembers what it settled on until you reload)
+function gfxLevel(id) { if (gfxAuto) gfxAutoLevel = id; post.level = LEVELS[id] === undefined ? 'high' : id; post.cut(); }
 const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.05, 400);
 camera.rotation.order = 'YXZ';
 scene.add(camera);
@@ -119,8 +132,8 @@ sun.position.set(18, 30, 10);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
 Object.assign(sun.shadow.camera, { left: -26, right: 26, top: 26, bottom: -26, near: 1, far: 80 });
-sun.shadow.bias = -0.0004;
-sun.shadow.normalBias = 0.02;
+sun.shadow.bias = -0.0007;
+sun.shadow.normalBias = 0.085; sun.shadow.radius = 2.6;
 scene.add(sun);
 
 addEventListener('resize', () => {
@@ -149,6 +162,15 @@ sfx.setOccluder((a, b) => {
   const d = [b.x - a.x, b.y - a.y, b.z - a.z], len = Math.hypot(...d);
   return !!world.raycast([a.x, a.y, a.z], d.map((v) => v / len), len - 0.7);
 });
+// a map's sky, air and picture grade
+function lookOf(m) {
+  const env = lookFor(m);
+  sky.mesh.visible = true; // (the light is taken from the dome, so it must be on even if the last map hid it)
+  scene.environment = sky.set(env); scene.environmentIntensity = env.envLight;
+  sky.mesh.visible = !env.noSky; scene.background = new THREE.Color(env.fog ?? 0xc9d6e0);
+  post.setMap(env); air.set(env.air ?? 'dust');
+}
+lookOf(map);
 function loadMap(id) {
   const m = (id && typeof id === 'object' ? id : null) || MAPS[id] || (id === 'ledgelab' ? LEDGE_LAB : null) || CRATE_YARD; // (a map object: parkour levels)
   if (m === map && mapGroup) return;
@@ -161,7 +183,6 @@ function loadMap(id) {
   nav = new NavGraph(world, navOpts(map));
   botCtx.nav = nav;
   const env = map.env || {};
-  scene.background = skyTexture(env.sky);
   scene.fog.color.setHex(env.fog ?? 0xc9d6e0); scene.fog.near = env.fogNear ?? 55; scene.fog.far = env.fogFar ?? 170;
   sun.intensity = env.sun ?? 3.2;
   sun.color.setHex(env.sunColor ?? 0xfff1dc); hemi.intensity = env.hemi ?? 1.15; hemi.color.setHex(env.hemiSky ?? 0xcfe6ff); hemi.groundColor.setHex(env.hemiGround ?? 0x8a8070);
@@ -170,6 +191,7 @@ function loadMap(id) {
   Object.assign(sun.shadow.camera, { left: -half, right: half, top: half, bottom: -half, far: 80 + half * 2 });
   sun.position.set(...(env.sunPos || [18, 30, 10])).multiplyScalar(half / 26); sun.shadow.camera.updateProjectionMatrix();
   sun.castShadow = env.shadows !== false;
+  lookOf(map);
   sfx.setRoom(...(m.parkour ? [0.2, 1.6] : ROOM_ECHO[m.id] || [0.07, 0.7]));
 }
 
@@ -231,7 +253,7 @@ scene.add(playerSoldier.group);
 
 // ---------- settings (saved in this browser)
 const SETTINGS_KEY = 'bdn_duels_settings';
-const settings = { sens: 0.8, fov: 90, bob: 0.6, diff: 'normal', finisher: 'shatter', mode: 'duel', map: 'random', wrap: 'none', skins: {}, sfxVol: 1, musicVol: 0.5, enemyColor: 'red', color: 'graphite', hat: 'none', crosshair: 'cross', aimAnim: true, shadows: true, perf: false, padSens: 1, invertY: false, aimAssist: 'strong', name: 'Player' + Math.floor(1000 + Math.random() * 9000) };
+const settings = { sens: 0.8, fov: 90, bob: 0.6, diff: 'normal', finisher: 'shatter', mode: 'duel', map: 'random', wrap: 'none', skins: {}, sfxVol: 1, musicVol: 0.5, enemyColor: 'red', color: 'graphite', hat: 'none', crosshair: 'cross', aimAnim: true, shadows: true, perf: false, gfx: 'auto', motionBlur: 0.4, padSens: 1, invertY: false, aimAssist: 'strong', name: 'Player' + Math.floor(1000 + Math.random() * 9000) };
 const progress = new Progress();
 try { Object.assign(settings, JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}')); } catch (e) {}
 if (settings.aimAssist === true || settings.aimAssist === false || settings.aimAssist === undefined) settings.aimAssist = 'strong';
@@ -241,13 +263,15 @@ function applySettings() {
   // graphics: shadows on/off, performance mode caps resolution for weaker machines
   if (renderer.shadowMap.enabled !== !!settings.shadows) { renderer.shadowMap.enabled = !!settings.shadows; scene.traverse((o) => { if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => (m.needsUpdate = true)); }); }
   PR.max = settings.perf ? 0.75 : Math.min(devicePixelRatio, 1.5); PR.ceil = Math.min(PR.ceil, PR.max); if (PR.cur > PR.max) { PR.cur = PR.max; renderer.setPixelRatio(PR.cur); }
+  gfxAuto = !settings.perf && settings.gfx === 'auto'; const lv = settings.perf ? 'low' : gfxAuto ? (gfxAutoLevel || 'high') : settings.gfx; if (post.level !== lv) gfxLevel(lv);
+  post.blurAmount = settings.motionBlur;
   sfx.setVolume(settings.sfxVol); music.setVolume(settings.musicVol);
   setEnemyColor(settings.enemyColor); setMarkColor(TEAM_COLORS[1]);
   fcam.baseHFov = settings.fov;
   fcam.bobScale = settings.bob;
   try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch (e) {}
 }
-for (const [id, key, fmt] of [['Sens', 'sens', (v) => v.toFixed(2)], ['Fov', 'fov', (v) => v + '°'], ['Bob', 'bob', (v) => Math.round(v * 100) + '%'], ['PadSens', 'padSens', (v) => v.toFixed(2)], ['SfxVol', 'sfxVol', (v) => Math.round(v * 100) + '%'], ['MusicVol', 'musicVol', (v) => Math.round(v * 100) + '%']]) {
+for (const [id, key, fmt] of [['Sens', 'sens', (v) => v.toFixed(2)], ['Fov', 'fov', (v) => v + '°'], ['Bob', 'bob', (v) => Math.round(v * 100) + '%'], ['PadSens', 'padSens', (v) => v.toFixed(2)], ['SfxVol', 'sfxVol', (v) => Math.round(v * 100) + '%'], ['MusicVol', 'musicVol', (v) => Math.round(v * 100) + '%'], ['MBlur', 'motionBlur', (v) => (v ? Math.round(v * 100) + '%' : 'Off')]]) {
   const el = $('s' + id), out = $('v' + id);
   const paint = () => { el.style.setProperty('--p', ((el.value - el.min) / (el.max - el.min)) * 100 + '%'); out.textContent = fmt(+el.value); };
   el.value = settings[key]; paint();
@@ -265,9 +289,16 @@ function renderEnemyColor() {
   $('sEnemy').querySelectorAll('button').forEach((b) => b.onclick = () => { settings.enemyColor = b.dataset.k; applySettings(); renderEnemyColor(); sfx.ui(); });
 }
 renderEnemyColor();
+const GFX_NOTE = { auto: 'Starts on High and steps down by itself if your computer struggles.', high: 'Everything: floor reflections, light shafts, motion blur, soft shadows.', medium: 'No floor reflections or motion blur.', low: 'No screen effects. Fastest.' };
+function renderGfx() {
+  $('sGfx').innerHTML = ['auto', 'high', 'medium', 'low'].map((k) => `<button class="${settings.gfx === k ? 'on' : ''}" data-k="${k}">${k[0].toUpperCase() + k.slice(1)}</button>`).join('');
+  $('sGfxNote').textContent = settings.perf ? 'Performance mode is on, so this stays on Low.' : GFX_NOTE[settings.gfx];
+  $('sGfx').querySelectorAll('button').forEach((b) => b.onclick = () => { settings.gfx = b.dataset.k; gfxAutoLevel = null; applySettings(); renderGfx(); sfx.ui(); });
+}
+renderGfx();
 $('sAimAnim').checked = settings.aimAnim !== false; $('sAimAnim').onchange = () => { settings.aimAnim = $('sAimAnim').checked; applySettings(); vm.aimAnim = hud.aimAnim = settings.aimAnim; };
 $('sShadows').checked = !!settings.shadows; $('sShadows').onchange = () => { settings.shadows = $('sShadows').checked; applySettings(); };
-$('sPerf').checked = !!settings.perf; $('sPerf').onchange = () => { settings.perf = $('sPerf').checked; applySettings(); };
+$('sPerf').checked = !!settings.perf; $('sPerf').onchange = () => { settings.perf = $('sPerf').checked; applySettings(); renderGfx(); };
 // crosshair style picker (Settings)
 const XH_STYLES = { cross: 'Dynamic', static: 'Static', dot: 'Dot', crossdot: 'Cross + dot', circle: 'Circle', tee: 'T' };
 function renderXh() {
@@ -493,7 +524,7 @@ function pkStep(dt) {
     sfx.roundWin();
     const time = `${fmtTime(pk.t)}${best && !first ? ' · NEW BEST' : ''}`;
     if (n < PARKOUR_COUNT) { pkLoad(n + 1, [`LEVEL ${n} CLEARED`, time]); return; } // straight on to the next level
-    pk.done = true; hud.big('ALL LEVELS CLEARED', time);
+    pk.done = true; hud.big('ALL LEVELS CLEARED', time); cheer();
   }
   if ((pk.hudT = (pk.hudT || 0) - dt) <= 0) { pk.hudT = 0.1; pkHud(); }
 }
@@ -577,6 +608,7 @@ function onKilled(victim, killer, weapon, head) {
     else if (net.host && victim.isBot && !victim.isRemote) nsend('dead', { id: victim.netId, by: killer ? killer.netId || null : null, w: weapon && weapon.id, head: !!head });
   } else if (victim === player) nsend('dead', { by: killer && killer.isRemote ? 1 : 0, w: weapon && weapon.id, head: !!head });
   hud.feed(killer, victim, weapon, head);
+  if (killer === player && victim !== player && victim.pos) impacts.confetti({ x: victim.pos.x, y: victim.pos.y + 1.2, z: victim.pos.z });
   let counted = true;
   const roundOver = match && !match.mode.range && (() => { counted = match.onKill(victim, killer, weapon) !== false; return match.state === 'roundEnd'; })();
   if (isSD()) sdOnKill(victim, killer, weapon, counted);
@@ -1147,15 +1179,17 @@ function statsOf(w) {
 }
 const lockTag = (id) => (progress.has(id) ? '' : `<span class="lock">${icon('lock', { size: 12, stroke: 2.5 })} LV ${progress.levelFor(id)}</span>`);
 function renderModes() {
-  // (Sniper Deathmatch's card has a Longshot poking out of its corner)
-  $('lmodes').innerHTML = Object.values(MODES).map((m) => `<button class="mcard ${settings.mode === m.id ? 'on' : ''}${m.sniper ? ' sd' : ''}" data-m="${m.id}">${m.sniper ? `<img class="mc-gun" src="${THUMBS.longshot}" alt="" draggable="false">` : ''}<b>${m.name}</b><small>${m.desc}</small>${m.party ? '<span class="tag">ONLINE · NEW</span>' : m.online ? '<span class="tag">ONLINE</span>' : m.parkour ? '<span class="tag">NEW</span>' : m.range ? '<span class="tag">FREE PLAY</span>' : ''}</button>`).join('');
-  $('ldiff').innerHTML = ['easy', 'normal', 'hard'].map((d) => `<button class="${settings.diff === d ? 'on' : ''}" data-d="${d}">${d}</button>`).join('');
+  renderHomeModes($('lmodes'), MODES, settings.mode);
+  renderHomeSelection(MODES[settings.mode], import.meta.env.BASE_URL);
+  if (!$('ldiff').children.length) $('ldiff').innerHTML = ['easy', 'normal', 'hard'].map((d) => `<button data-d="${d}">${d[0].toUpperCase() + d.slice(1)}</button>`).join('');
+  $('ldiff').querySelectorAll('button').forEach((b) => { const on = settings.diff === b.dataset.d; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
   $('lmodes').querySelectorAll('button').forEach((b) => b.onclick = () => { settings.mode = b.dataset.m; applySettings(); sfx.ui(); renderModes(); });
   $('ldiff').querySelectorAll('button').forEach((b) => b.onclick = () => { settings.diff = b.dataset.d; applySettings(); sfx.ui(); renderModes(); });
   const rng = MODES[settings.mode].range, onl = MODES[settings.mode].online;
   const labPlay = lab && rng; // in the lab, Practice Range means "enter the lab"; any other pick plays normally
   $('play').querySelector('span').textContent = labPlay ? 'Enter Ledge Lab' : 'Play';
-  $('ldiffBox').style.visibility = rng || onl ? 'hidden' : 'visible';
+  $('play').setAttribute('aria-label', labPlay ? 'Enter Ledge Lab' : 'Play ' + MODES[settings.mode].name);
+  $('ldiffBox').classList.toggle('hidden', !!rng || !!onl || !!MODES[settings.mode].parkour);
   // 1v1s and parties don't pick a map here: everyone votes on it once they're in. Bigger bot modes use the slider.
   const pty = !!MODES[settings.mode].party;
   $('mapBlock').classList.toggle('off', !!rng || !!onl || pty || settings.mode === 'duel');
@@ -1168,6 +1202,7 @@ function renderModes() {
 function renderPk() {
   const S = pk.save, cur = Math.min(S.cur, S.unlocked);
   $('pkGrid').innerHTML = Array.from({ length: PARKOUR_COUNT }, (_, i) => { const n = i + 1; return `<button data-n="${n}" class="${S.best[n] ? 'done' : ''} ${n === cur ? 'cur' : ''}" ${n > S.unlocked ? 'disabled' : ''} title="${n <= S.unlocked ? levelName(n) : 'Locked'}">${n}</button>`; }).join('');
+  const curB = $('pkGrid').querySelector('.cur'); if (curB) $('pkGrid').scrollTop = curB.offsetTop - $('pkGrid').offsetTop - 34; // 500 levels: open the list at yours
   const cleared = Object.keys(S.best).length;
   $('pkInfo').textContent = `Level ${cur}: ${levelName(cur)} · ${cleared} / ${PARKOUR_COUNT} cleared${S.best[cur] ? ' · best ' + fmtTime(S.best[cur]) : ''}`;
   $('pkGrid').querySelectorAll('button').forEach((b) => b.onclick = () => { S.cur = +b.dataset.n; savePk(); sfx.ui(); renderPk(); });
@@ -1325,7 +1360,7 @@ function daily(id, n = 1) {
 }
 function dailyKill(head, weapon) { daily('kills'); if (head) daily('heads'); if (weapon && weapon.slot === 'melee') daily('melee'); }
 function renderDaily() {
-  $('dailyList').innerHTML = dailyList().map((c) => `<div class="dly ${c.have >= c.goal ? 'done' : ''}"><span>${c.text}</span><b>${c.have >= c.goal ? 'Done' : `${c.have} / ${c.goal}`}</b><em>+${c.xp} XP</em><i><u style="width:${(c.have / c.goal) * 100}%"></u></i></div>`).join('');
+  $('dailyList').innerHTML = dailyList().map((c) => `<div class="home-challenge ${c.have >= c.goal ? 'done' : ''}"><b>${c.text}</b><progress max="${c.goal}" value="${Math.min(c.have, c.goal)}" aria-label="${c.text}"></progress><div class="home-challenge-meta"><span>${c.have >= c.goal ? 'Done' : `${c.have} / ${c.goal}`}</span><span class="xp">+${c.xp} XP</span></div></div>`).join('');
 }
 const TUT_KEY = 'bdn_duels_tutorial'; // 'done' or 'skipped'
 const tutState = () => { try { return localStorage.getItem(TUT_KEY); } catch (e) { return null; } };
@@ -1491,9 +1526,12 @@ function onMatchEvent(type, d) {
     }
     else hud.big(won ? 'ROUND WON' : d.team < 0 ? 'DRAW' : 'ROUND LOST', scoreLine());
     won ? sfx.roundWin() : sfx.roundLose();
+    if (won) cheer();
   }
   if (type === 'matchOver') { hud.podium(null); showResults(d.winner === player.team); }
 }
+// a round, level or match won: confetti a few metres ahead of the camera
+function cheer() { const d = camera.getWorldDirection(new THREE.Vector3()), side = new THREE.Vector3(-d.z, 0, d.x).normalize(); for (const k of [-2.2, 0, 2.2]) impacts.confetti(camera.position.clone().addScaledVector(d, 4.5).addScaledVector(side, k).add(new THREE.Vector3(0, 0.6, 0))); }
 const scoreLine = () => match && match.score ? `${match.score[0]} – ${match.score[1]}` : '';
 
 function showResults(won, note = '') {
@@ -1561,7 +1599,16 @@ function loadingInfo() {
 }
 const pickOthers = () => match.actors.filter((a) => !a.isPlayer).slice(0, 5).map((a) => ({ name: a.name, bot: !!a.isBot, lvl: a.isRemote && !a.look && net && net.opp ? net.opp.lvl : a.lvl || 1, color: a.look ? a.look.teamColor : TEAM_COLORS[a.isRemote ? 1 : a.team] ?? 0x9aa3ad, locked: !!a.isBot }));
 
+// before the first round: stand at your spawn on the map that was chosen. (Left where the last map had you, you could be
+// inside a wall or in mid-air and die before the match began; the pick screen also shows the map behind its cards.)
+function standAtSpawn() {
+  const sp = (map.teamSpawns[player.team] || map.teamSpawns[0])[0];
+  me.spawn(sp.x, (sp.y || 0) + 0.01, sp.z); input.yaw = sp.yaw; input.pitch = 0;
+  player.hp = player.maxHp; player.alive = true; player.burnT = 0; vm.hidden = false; spectate = null; killcam.stop(); hud.killcam(null);
+  if (match) for (const a of match.actors) a.deaths = 0;
+}
 function showPick(onLocked) {
+  standAtSpawn();
   pickScreen.show({
     loadout: savedLoadout(), seconds: PICK_SECONDS,
     me: { name: settings.name, lvl: progress.level, color: TEAM_COLORS[0] }, others: pickOthers(),
@@ -1756,17 +1803,20 @@ $('enterBtn').onclick = () => { input.lock(); $('enter').classList.add('hidden')
 async function offlineFlow(modeId) {
   start.classList.add('hidden'); $('results').classList.add('hidden'); $('enter').classList.add('hidden');
   startMatch(modeId, { defer: true }); // builds the map and bots behind the loading screen
+  standAtSpawn();
   const token = ++flowToken; flowActive = true; document.body.classList.add('flow');
   if (modeId === 'duel') { // 1v1: vote on the map with the bot first
     const bot = match.actors.find((a) => a.isBot);
     const r = await voteVsBot({ name: bot ? bot.name : 'Bot', color: TEAM_COLORS[1], bot: true }, token);
     if (token !== flowToken || !r) return;
     if (r.map !== map.id) { loadMap(r.map); match.ctx.map = map; }
+    standAtSpawn();
   }
   if (MODES[modeId].sniper) { // Sniper Deathmatch: everyone votes on the mode and the map (you + 7 bots)
     const r = await sdVoteOffline(token);
     if (token !== flowToken || !r) return;
     if (r.map !== map.id) { loadMap(r.map); match.ctx.map = map; }
+    standAtSpawn();
     match.setVariant(r.variant, SD_VARIANTS[r.variant]); sdSetup();
   }
   const ok = await loading.run(loadingInfo(), { min: 2300 });
@@ -2581,6 +2631,15 @@ function teleporters() {
   }
 }
 
+// the world on the canvas, through the effects chain (fx/post.js)
+const NO_REFLECT = [impacts.fx.obj, impacts.holes, impacts.tracers];
+let shadowTick = 0;
+renderer.shadowMap.autoUpdate = false; // one shadow pass a frame at most, whatever else draws the scene
+const drawWorld = (dt) => {
+  if (post.level === 'high' || (shadowTick ^= 1)) renderer.shadowMap.needsUpdate = true; // below High: every second frame
+  post.render(scene, camera, { sun, dt, hide: air.obj ? [...NO_REFLECT, air.obj] : NO_REFLECT });
+};
+
 // ---------- loop
 const LOOP = {
   hz: 120,
@@ -2639,7 +2698,7 @@ const LOOP = {
     // footsteps: one per stride while running on the ground (quiet when crouched, none while sliding)
     if (me.onGround && !me.sliding && me.hSpeed > 2.2) { stepT -= dt * me.hSpeed; if (stepT <= 0) { stepT = 2.6; sfx.step(me.crouched); } } else stepT = 0.4;
     fcam.onEvents(me.events);
-    for (const e of me.events) { if (e.type === 'land') sfx.land(e.v); if (e.type === 'slide') sfx.slide(); if (e.type === 'ledge') onLedgeSnap(e.v); }
+    for (const e of me.events) { if (e.type === 'land') { sfx.land(e.v); if (e.v > 5) impacts.dust(me.pos, Math.min(1, e.v / 14)); } if (e.type === 'slide') { sfx.slide(); impacts.dust(me.pos, 0.5); } if (e.type === 'ledge') onLedgeSnap(e.v); }
     if (inParkour()) pkStep(dt);
     if (pk.live && inParkour() && !pk.done) { // spinning bars and laser gates
       const got = pk.live.post(dt, me);
@@ -2678,7 +2737,8 @@ const LOOP = {
     tickCosmetics(performance.now() / 1000);
     if (mapGroup.userData.tick) mapGroup.userData.tick(performance.now() / 1000, dt, camera.position); // live lava
     let thirdPerson = false;
-    if (killcam.active) {
+    if (debug.cam) { camera.position.set(...debug.cam.at); camera.lookAt(...debug.cam.to); thirdPerson = true; } // test: a fixed camera
+    else if (killcam.active) {
       // replay from the killer's eyes
       const frame = killcam.step(dt);
       if (frame) {
@@ -2708,7 +2768,8 @@ const LOOP = {
     vm.hidden = thirdPerson || !player.alive || pkUnarmed() || (!!ws.def.scope && ws.adsT > 0.85 && settings.aimAnim !== false); // scoped: the HUD scope replaces the gun
     const look = input.takeLook();
     if (hitStopT > 0) hitStopT -= dt; else vm.update(dt, ws, me, fcam, look);
-    impacts.update(dt);
+    const ptScale = renderer.domElement.height * 0.5 * camera.projectionMatrix.elements[5]; // pixels per metre at 1 m
+    impacts.update(dt, ptScale);
     hud.update(dt, ws, camera);
     hud.health(player.hp, player.maxHp, player.alive);
     hud.ping(net && net.started && net.rtt != null ? net.rtt : null);
@@ -2727,9 +2788,9 @@ const LOOP = {
     camera.updateMatrixWorld();
     sfx.listen(camera);
     music.setMood(match && !match.mode.range && match.state === 'live' ? 'fight' : 'calm');
-    renderer.clear();
     tickHitFx(dt); applyHitShake();
-    renderer.render(scene, camera);
+    sky.tick(dt); air.update(dt, camera.position, ptScale);
+    drawWorld(dt);
     restoreHitShake();
     renderer.clearDepth();
     if (vm.def && vm.def.glass && !vm.hidden) prepareGlass(renderer, performance.now() / 1000);
@@ -2741,20 +2802,12 @@ const LOOP = {
 };
 const LOOP_CTL = startLoop(LOOP);
 
-function skyTexture(cols = ['#4f86b8', '#93b6d2', '#d7e1e8']) {
-  const c = document.createElement('canvas'); c.width = 4; c.height = 256;
-  const g = c.getContext('2d');
-  const gr = g.createLinearGradient(0, 0, 0, 256);
-  gr.addColorStop(0, cols[0]); gr.addColorStop(0.5, cols[1]); gr.addColorStop(1, cols[2]);
-  g.fillStyle = gr; g.fillRect(0, 0, 4, 256);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
-}
 
 // ---------- debug / automation hooks
 // BDN.sim(fn, seconds): runs the mover headless at 120 Hz with fn(t, mover) -> partial command,
 // returns a trace. Used to verify the movement numbers.
 window.BDN = { THREE, sfx, renderer, scene, sun, PR, loop: LOOP_CTL,
-  me, input, MOVE, respawn, ws, dummies, GLOW, dealDamage, hud, chat, WEAPONS, hitscan, debug, proj, vm, camera, impacts,
+  me, input, MOVE, respawn, ws, dummies, GLOW, dealDamage, hud, chat, WEAPONS, hitscan, debug, proj, vm, camera, impacts, sky, post, applySettings,
   get loadout() { return loadout; }, offlineFlow, startSearch, pickScreen, loading,
   get match() { return match; }, get net() { return net; }, fcam, progress, renderLevel, get bots() { return bots; }, player, startMatch, get nav() { return nav; }, killcam, settings, loadMap, get map() { return map; }, world,
   set god(v) { godMode = v; }, botCtx, pk, pkLoad, parkourCustom, ctf, partyVote,
@@ -2764,10 +2817,11 @@ window.BDN = { THREE, sfx, renderer, scene, sun, PR, loop: LOOP_CTL,
   run(sec) { for (let i = 0; i < sec * 120; i++) LOOP.step(1 / 120); },
   // GPU-synced cost of one full frame (world + viewmodel), in ms
   bench(n = 30) {
-    const gl = renderer.getContext(), px = new Uint8Array(4);
+    const gl = renderer.getContext(), px = new Uint8Array(4), info = renderer.info;
+    info.autoReset = false; info.reset(); drawWorld(1 / 60); const once = { drawCalls: info.render.calls, triangles: info.render.triangles }; info.autoReset = true;
     const t0 = performance.now();
-    for (let i = 0; i < n; i++) { renderer.clear(); renderer.render(scene, camera); renderer.clearDepth(); vm.render(renderer); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); }
-    return { msPerFrame: +((performance.now() - t0) / n).toFixed(2), drawCalls: renderer.info.render.calls, triangles: renderer.info.render.triangles };
+    for (let i = 0; i < n; i++) { drawWorld(1 / 60); renderer.clearDepth(); vm.render(renderer); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); }
+    return { msPerFrame: +((performance.now() - t0) / n).toFixed(2), ...once };
   },
   // Headless time-to-kill: stand at `dist` m from a dummy, aim at chest (or head), hold fire.
   // `w` = weapon id (or slot index). Projectiles and burn are simulated too.

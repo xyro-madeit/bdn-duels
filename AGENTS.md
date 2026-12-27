@@ -23,6 +23,8 @@ Browser arena shooter (Vite + Three.js), live at https://bdn-duels.vercel.app. V
   - `-- --only scythe,knife` checks just those; `-- --skins` adds every skin.
   - `-- --accept` takes the run as the new baseline, after the user is happy with a change.
   - Run it after any viewmodel, model or weapon-def change, and look at the red shots before saying a change is done.
+  - `-- --only a,b --part 1` keeps its own output, so several groups can run at the same time (a full `--skins` run in one go takes 6 minutes).
+- `node tools/check/maps.mjs --only arena,harbor --gfx high` photographs and times maps. Add `--wide` for a view from above.
 - `npm run clip -- <weapon> <action>` records one move frame by frame at exact 60 fps.
   - Actions: ability, fire, swing, inspect, reload, equip, idle, jump, run, slide, runjump (movement, for the arm sway). Options: `--skin id`, `--dur s`, `--fps n`, `--hud`.
   - Writes `.checks/clips/<name>.mp4` and a `_sheet.png` contact sheet.
@@ -45,6 +47,12 @@ Browser arena shooter (Vite + Three.js), live at https://bdn-duels.vercel.app. V
 - `src/fps/viewmodel.js`: the in-hand rig (rig > holder > pose group > item, arms built from the pose) and every in-hand animation (`animMelee`, keyed tracks, …).
 - `src/progression/skins.js`: `SKINS` per weapon and `SKIN_WEAPON`. Unlock levels are in `xp.js`. Wraps are in `wraps.js`.
 - `src/world/maps/`: the maps.
+- `src/fx/post.js`: how the world is drawn on screen (floor reflection, ambient occlusion, light shafts, bloom, motion blur, colour grade). `LEVELS` = high / medium / low; `settings.gfx` picks one, `auto` steps down when slow.
+- `src/fx/surface.js`: normal / roughness / occlusion maps worked out from each block texture, plus `enhance()` (puddles, floor reflection, subsurface light, rim) and the soft shadows. `src/world/sky.js` + `looks.js`: sky, clouds, and each map's mood.
+- `src/fx/particles.js`: one pooled GPU particle system, and the dust / snow / embers in the air. `impacts.js` uses it.
+- `src/world/build.js` `mergeCells` splits heavy maps into 20 m cells so what is off screen isn't drawn.
+- `src/game/soldier.js`: the characters. Arms bend to the weapon's grip points (`holdPose`, `reach`), legs have knees (`poseSoldier`), faces are in `FACES`.
+- `src/ui/home.css` + `home.js`: the arcade lobby (art in `public/ui/`). `src/ui/arcade.css`: the same look for the HUD and every other screen; it loads last, so restyle there.
 - `public/models/*.glb` are weapon and skin models.
   - Markers `left_hand` and `tip` are empties in the GLB.
   - Materials `M_Blade` / `M_Body` / `M_Furniture` / `M_Accent` are the parts wraps paint; `M_Glow` parts bloom while held.

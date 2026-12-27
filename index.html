@@ -26,7 +26,7 @@
   <div id="start" class="ov lobby">
     <div class="lob">
       <header class="lhead">
-        <div class="brand"><img src="/logo.svg" alt="BDN Duels"></div>
+        <div class="brand arcade-brand" aria-label="BDN Duels"><span class="arcade-wordmark" aria-hidden="true"><span>BDN</span><b>DUELS</b></span></div>
         <nav id="ltabs">
           <button data-tab="home" class="on">Home</button>
           <button data-tab="loadout">Loadout</button>
@@ -39,34 +39,51 @@
       </header>
 
       <section id="tab-home" class="ltab on">
-        <div class="hm">
-          <div class="hm-title"><i></i><b>BDN DUELS</b><i></i></div>
-          <button id="play" class="bigplay"><span>Play</span></button>
-          <button id="joinBtn" class="ghostbtn joinbtn hidden">Join with a code</button>
-          <div class="hm-block tutbox" id="tutBox"><span id="tutText"></span><button id="tutBtn" class="ghostbtn">Play tutorial</button><button id="tutSkip" class="ghostbtn hidden">Not now</button></div>
-          <div class="hm-block"><div class="hm-h">Daily challenges</div><div id="dailyList" class="dailies"></div></div>
-          <div class="hm-block"><div class="hm-h">Game mode</div><div class="modegrid" id="lmodes"></div></div>
-          <div class="hm-row">
-            <div class="hm-block" id="ldiffBox"><div class="hm-h">Bots</div><div class="seg" id="ldiff"></div></div>
-          </div>
-          <div class="hm-block mapblock" id="mapBlock">
-            <div class="hm-h">Map</div>
-            <div class="mapcar" id="mapCar" role="group" aria-label="Choose a map">
-              <button class="mc-arrow" id="mapPrev" aria-label="Previous map">&#8249;</button>
-              <div class="mc-view" id="mapView"><div class="mc-track" id="mapTrack"></div><i class="mc-sweep" id="mapSweep"></i></div>
-              <button class="mc-arrow" id="mapNext" aria-label="Next map">&#8250;</button>
+        <div class="hm home-v2">
+          <div class="home-launch">
+            <div class="home-hero" id="homeHero" aria-live="polite">
+              <div class="hero-art" aria-hidden="true"></div>
+              <div class="hero-content">
+                <span class="hero-kind" id="homeModeKind">VS BOTS</span>
+                <h1 id="homeModeName">Duel 1v1</h1>
+                <p id="homeModeDesc">You vs 1 bot.</p>
+                <div class="hero-meta" id="homeModeMeta"></div>
+              </div>
             </div>
-            <svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="mcBlur" x="-10%" y="-5%" width="120%" height="110%"><feGaussianBlur id="mcBlurStd" stdDeviation="0 0"/></filter></svg>
-          </div>
-          <div class="hm-block pkblock off" id="pkBlock"><div class="hm-h">Level</div><div class="pkgrid" id="pkGrid"></div><div class="pkinfo" id="pkInfo"></div></div>
-          <div class="hm-block online">
-            <div class="hm-h">Play online <small id="homeBackend"></small></div>
-            <div class="onhome">
-              <label class="nmf"><span>Name</span><input id="homeName" maxlength="16" spellcheck="false" autocomplete="off"></label>
-              <button id="homeQuick" class="ghostbtn hot">Quick match</button>
-              <button id="homeCreate" class="ghostbtn">Create room</button>
-              <div class="codef"><input id="homeCode" placeholder="ENTER CODE" maxlength="6" spellcheck="false" autocomplete="off"><button id="homeJoin" class="ghostbtn">Join</button></div>
+            <div class="home-config">
+              <div class="hm-block" id="ldiffBox"><div class="hm-h">Bot difficulty</div><div class="seg" id="ldiff" role="group" aria-label="Bot difficulty"></div></div>
+              <div class="hm-block mapblock" id="mapBlock">
+                <div class="hm-h">Map</div>
+                <div class="mapcar" id="mapCar" role="group" aria-label="Choose a map">
+                  <button class="mc-arrow" id="mapPrev" aria-label="Previous map">&#8249;</button>
+                  <div class="mc-view" id="mapView"><div class="mc-track" id="mapTrack"></div><i class="mc-sweep" id="mapSweep"></i></div>
+                  <button class="mc-arrow" id="mapNext" aria-label="Next map">&#8250;</button>
+                </div>
+                <svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="mcBlur" x="-10%" y="-5%" width="120%" height="110%"><feGaussianBlur id="mcBlurStd" stdDeviation="0 0"/></filter></svg>
+              </div>
+              <div class="hm-block pkblock off" id="pkBlock"><div class="hm-h">Level</div><div class="pkgrid" id="pkGrid"></div><div class="pkinfo" id="pkInfo"></div></div>
             </div>
+            <div class="home-action">
+              <button id="play" class="bigplay"><span>Play</span><span class="play-arrow" aria-hidden="true">›</span></button>
+              <button id="joinBtn" class="ghostbtn joinbtn hidden">Join with a code</button>
+            </div>
+            <div class="hm-block online">
+              <div class="online-heading"><h2>Online 1v1</h2><small id="homeBackend"></small></div>
+              <div class="onhome">
+                <label class="nmf"><span>Player name</span><input id="homeName" maxlength="16" spellcheck="false" autocomplete="off"></label>
+                <button id="homeQuick" class="ghostbtn">Quick match</button>
+                <button id="homeCreate" class="ghostbtn">Create room</button>
+                <div class="codef"><input id="homeCode" aria-label="Room code" placeholder="ROOM CODE" maxlength="6" spellcheck="false" autocomplete="off"><button id="homeJoin" class="ghostbtn">Join</button></div>
+              </div>
+            </div>
+          </div>
+          <div class="home-side">
+            <div class="home-modes">
+              <h2>Game modes</h2>
+              <div class="modegrid" id="lmodes" aria-label="Game modes"></div>
+            </div>
+            <div class="home-challenge-slot" id="homeChallengeSlot"><div class="home-extra"><h2>Daily challenges</h2><div id="dailyList" class="home-challenges"></div></div></div>
+            <div class="home-tutorial-slot" id="homeTutorialSlot"><div class="home-extra home-tutorial" id="tutBox"><p id="tutText"></p><button id="tutBtn" class="ghostbtn">Play tutorial</button><button id="tutSkip" class="ghostbtn hidden">Not now</button></div></div>
           </div>
         </div>
       </section>
@@ -97,6 +114,8 @@
           <div class="xrow"><span>Aim assist</span><div class="seg" id="sAssist"></div><small class="muted">Controller only. Strong locks on and lands ~90% of shots near a target.</small></div>
           <div class="sgroup">Graphics</div>
           <label class="chk"><span>Shadows</span><input id="sShadows" type="checkbox"><b>Real-time shadows</b></label>
+          <div class="xrow"><span>Quality</span><div class="seg" id="sGfx"></div><small class="muted" id="sGfxNote"></small></div>
+          <label><span>Motion blur</span><input id="sMBlur" type="range" min="0" max="1" step="0.1"><b id="vMBlur"></b></label>
           <label class="chk"><span>Performance mode</span><input id="sPerf" type="checkbox"><b>Lower resolution and no weapon glow, for weaker computers</b></label>
           <div class="xrow"><span>Enemy colour</span><div class="seg" id="sEnemy"></div><small class="muted">For telling enemies apart if red is hard to see. Applies from your next match.</small></div>
           <div class="xrow"><span>Crosshair</span><div class="seg" id="sXh"></div><div id="xhPrev"><div class="xhp" data-style="cross"><i></i><i></i><i></i><i></i><b></b><u></u></div></div></div>

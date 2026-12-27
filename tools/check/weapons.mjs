@@ -6,6 +6,7 @@
 //   npm run check -- --only scythe,knife   just these
 //   npm run check -- --skins            also every knife and scythe skin
 //   npm run check -- --accept           take this run as the new baseline
+//   npm run check -- --only a,b --part 1   its own latest-1/ and report-1.*, so several groups can run at the same time
 //
 // Output: .checks/latest/*.png, .checks/report.png (contact sheet, changed shots outlined in red),
 // .checks/report.txt. Baseline: .checks/baseline/. Exit code 1 when something changed or errored.
@@ -15,7 +16,8 @@ import { launch, openRange, equip, freeze, reset, settle, sync, weaponList, arg,
 
 const SIZE = +arg('size', 320);
 const only = arg('only') ? String(arg('only')).split(',') : null;
-const LATEST = mkdir(path.join(OUT, 'latest')), BASE = path.join(OUT, 'baseline');
+const PART = arg('part') ? '-' + arg('part') : '';
+const LATEST = mkdir(path.join(OUT, 'latest' + PART)), BASE = path.join(OUT, 'baseline');
 const THRESH = +arg('threshold', 0.5); // % of pixels that must differ before a shot counts as changed
 for (const f of fs.readdirSync(LATEST)) fs.unlinkSync(path.join(LATEST, f));
 
@@ -88,13 +90,13 @@ try {
   await cmp.setViewportSize({ width: 6 * 210 + 20, height: 400 });
   await cmp.setContent(`<style>body{margin:8px;background:#111;font:11px system-ui;color:#ddd;display:grid;grid-template-columns:repeat(6,200px);gap:10px}
     figure{margin:0;border:3px solid #333}figure.hot{border-color:#f33}img{width:194px;display:block}figcaption{padding:3px;white-space:nowrap;overflow:hidden}</style>${cells}`);
-  await cmp.screenshot({ path: path.join(OUT, 'report.png'), fullPage: true });
+  await cmp.screenshot({ path: path.join(OUT, `report${PART}.png`), fullPage: true });
 
   const changed = results.filter((r) => r.diff !== null && r.diff > THRESH), errd = results.filter((r) => r.errors.length), fresh = results.filter((r) => r.diff === null);
   const lines = [`${results.length} shots of ${jobs.length} items`, `changed: ${changed.length}`, ...changed.map((r) => `  ${r.file}  ${r.diff}%`),
     `new (no baseline): ${fresh.length}`, `with errors: ${errd.length}`, ...[...new Set(errd.map((r) => r.tag))].map((t) => `  ${t}: ${results.find((r) => r.tag === t).errors.join(' | ')}`)];
-  fs.writeFileSync(path.join(OUT, 'report.txt'), lines.join('\n') + '\n');
-  console.log(lines.join('\n') + `\nsheet: ${path.join(OUT, 'report.png')}`);
+  fs.writeFileSync(path.join(OUT, `report${PART}.txt`), lines.join('\n') + '\n');
+  console.log(lines.join('\n') + `\nsheet: ${path.join(OUT, `report${PART}.png`)}`);
 
   if (arg('accept')) {
     mkdir(BASE);

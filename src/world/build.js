@@ -4,6 +4,7 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import { isPillar, capBlock, pillarGeometry, hullBox, pillarMeshes, PLATFORM_KEYS, pillarSplit, pillarInset } from './pillars.js';
 import { TOON } from './toon.js';
 import { buildLava } from './lava.js';
+import { detailMaps, enhance, reliefOf } from '../fx/surface.js';
 
 // Turns a map's block list into colliders + merged meshes, one per surface type.
 // Each block gets world-scale UVs (box-projected, 1 texture tile = 2 m) so textures never stretch,
@@ -46,10 +47,13 @@ export function buildMap(scene, world, map) {
     } else (buckets[surf] || (buckets[surf] = [])).push(g);
   }
   for (const surf in buckets) { // ('gridwall': room walls and roofs, cast no shadow or they'd shade the whole room)
-    const mesh = new THREE.Mesh(mergeGeometries(buckets[surf].map((g) => (g.index ? g.toNonIndexed() : g))), surfaceMaterial(surf));
-    mesh.castShadow = surf !== 'ceiling' && surf !== 'gridwall' && surf !== 'glow' && surf !== 'beam'; mesh.receiveShadow = surf !== 'glow' && surf !== 'beam';
-    mesh.userData.surface = surf; // (map previews hide ceilings to show the layout from above)
-    group.add(mesh);
+    const mat = surfaceMaterial(surf, map.id === 'snowbridge' && surf === 'concrete' ? { sss: SNOW_SSS } : {});
+    for (const geo of mergeCells(buckets[surf])) {
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.castShadow = surf !== 'ceiling' && surf !== 'gridwall' && surf !== 'glow' && surf !== 'beam'; mesh.receiveShadow = surf !== 'glow' && surf !== 'beam';
+      mesh.userData.surface = surf; // (map previews hide ceilings to show the layout from above)
+      group.add(mesh);
+    }
   }
   if (pStone.length || pLine.length) group.add(...pillarMeshes(pStone, pLine, surfaceMaterial('plain')));
   // round things: pillars, cones, tree crowns, palm fronds (see util.js shape helpers)
@@ -98,6 +102,17 @@ export function buildMap(scene, world, map) {
   return group;
 }
 
+// Merge geometries into as few meshes as is useful: one when they're light, or one per 20 m cell when they're heavy, so
+// the parts of a detailed map behind you (or outside a reflection) are skipped instead of drawn.
+const CELL = 20, HEAVY = 9000; // metres; vertices
+function mergeCells(geos) {
+  const list = geos.map((g) => (g.index ? g.toNonIndexed() : g)), n = list.reduce((s, g) => s + g.attributes.position.count, 0);
+  if (n < HEAVY) return [mergeGeometries(list)];
+  const cells = new Map();
+  for (const g of list) { g.computeBoundingBox(); const b = g.boundingBox, k = Math.floor((b.min.x + b.max.x) / 2 / CELL) + ',' + Math.floor((b.min.z + b.max.z) / 2 / CELL); (cells.get(k) || cells.set(k, []).get(k)).push(g); }
+  return [...cells.values()].map((l) => mergeGeometries(l));
+}
+
 // One map block as a box geometry: world-scale UVs and the palette colour as vertex tint (with a contact shadow at the
 // base). `at` [x, y, z] builds it centred there instead of at the block's own place (parkour's moving platforms).
 export function surfaceOf(map, key) { return (map.surfaces && map.surfaces[key]) || SURFACE[key] || 'concrete'; }
@@ -105,7 +120,7 @@ export function blockGeometry(map, [x0, y0, z0, x1, y1, z1, key], at = null) {
   const surf = surfaceOf(map, key);
   const R = surf === 'soft' ? 0.35 : (map.round && map.round[key]) || 0; // map.round: a corner radius per block key
   const rad = R ? Math.min(R, (x1 - x0) / 2.2, (y1 - y0) / 2.2, (z1 - z0) / 2.2) : 0;
-  const g = rad > 0.02 ? new RoundedBoxGeometry(x1 - x0, y1 - y0, z1 - z0, surf === 'soft' ? 2 : 3, rad) : new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0);
+  const g = rad > 0.02 ? new RoundedBoxGeometry(x1 - x0, y1 - y0, z1 - z0, surf === 'soft' ? 2 : rad > 0.15 ? 3 : 1, rad) : new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0);
   g.translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
   paintBlock(map, g, [x0, y0, z0, x1, y1, z1, key]);
   if (at) g.translate(at[0] - (x0 + x1) / 2, at[1] - (y0 + y1) / 2, at[2] - (z0 + z1) / 2);
@@ -230,7 +245,7 @@ function buildShapes(map, world) {
   const out = [];
   for (const k in groups) {
     if (!groups[k].length) continue;
-    const mat = k === 'glow' ? new THREE.MeshBasicMaterial({ vertexColors: true }) : new THREE.MeshStandardMaterial({ vertexColors: true, roughness: k === 'gloss' ? 0.32 : 0.8, flatShading: true });
+    const mat = k === 'glow' ? new THREE.MeshBasicMaterial({ vertexColors: true }) : enhance(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: k === 'gloss' ? 0.32 : 0.8, flatShading: true }), { macro: 0.1 });
     const mesh = new THREE.Mesh(mergeGeometries(groups[k]), mat);
     mesh.castShadow = k !== 'glow'; mesh.receiveShadow = k !== 'glow';
     out.push(mesh);
@@ -258,9 +273,12 @@ function buildDetails(map) {
   }
   const out = [];
   for (const kind in byKind) {
-    const mesh = new THREE.Mesh(mergeGeometries(byKind[kind]), surfaceMaterial(kind));
-    mesh.castShadow = kind !== 'glow'; mesh.receiveShadow = kind !== 'glow'; mesh.userData.surface = kind;
-    out.push(mesh);
+    const mat = surfaceMaterial(kind);
+    for (const geo of mergeCells(byKind[kind])) {
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.castShadow = kind !== 'glow'; mesh.receiveShadow = kind !== 'glow'; mesh.userData.surface = kind;
+      out.push(mesh);
+    }
   }
   return out;
 }
@@ -338,8 +356,16 @@ function canvasTex(size, draw, srgb = true) {
 function noise(g, s, n, a, light = false) { for (let i = 0; i < n; i++) { const v = light ? 255 : 0; g.fillStyle = `rgba(${v},${v},${v},${Math.random() * a})`; const r = Math.random() * 2.5 + 0.5; g.fillRect(Math.random() * s, Math.random() * s, r, r); } }
 function stains(g, s, n) { for (let i = 0; i < n; i++) { const x = Math.random() * s, y = Math.random() * s, r = 20 + Math.random() * 60; const gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, `rgba(0,0,0,${0.04 + Math.random() * 0.06})`); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(x - r, y - r, r * 2, r * 2); } }
 
-export function surfaceMaterial(kind) {
-  if (CACHE[kind]) return CACHE[kind].clone();
+// soft things let light through: snow glows blue in its shadows, leaves and lawns glow green against the sun
+const SSS = { grass: { color: '#7fae3a', wrap: 0.35, through: 0.5 }, 'toon:grass': { color: '#7fae3a', wrap: 0.35, through: 0.5 }, 'toon:hedge': { color: '#86b83c', wrap: 0.4, through: 0.8 }, soft: { color: '#ffb0a0', wrap: 0.4, through: 0.6 } };
+export const SNOW_SSS = { color: '#9cc4ff', wrap: 0.5, through: 0.35 };
+// moving: parts that travel (parkour platforms) skip the world-space noise, or it would swim across them
+export function surfaceMaterial(kind, { moving = false, sss = SSS[kind] } = {}) {
+  const m = baseMaterial(kind).clone();
+  return m.isMeshStandardMaterial ? enhance(m, { macro: moving ? 0 : 0.07, sss }) : m;
+}
+function baseMaterial(kind) {
+  if (CACHE[kind]) return CACHE[kind];
   let map, bump = null, rough = 0.85, metal = 0;
   const toon = toonOf(kind);
   if (toon) {
@@ -362,7 +388,7 @@ export function surfaceMaterial(kind) {
   } else if (kind === 'concrete' || kind === 'floor') {
     map = canvasTex(256, (g, s) => {
       g.fillStyle = '#d8d8d8'; g.fillRect(0, 0, s, s);
-      stains(g, s, 10); noise(g, s, 4000, 0.08); noise(g, s, 1500, 0.08, true);
+      stains(g, s, 3); noise(g, s, 4000, 0.08); noise(g, s, 1500, 0.08, true); // (big blotches come from the world noise, which never repeats)
       if (kind === 'floor') { g.strokeStyle = 'rgba(0,0,0,.18)'; g.lineWidth = 2; g.strokeRect(0, 0, s, s); }
       else { g.fillStyle = 'rgba(0,0,0,.08)'; for (let i = 0; i < 4; i++) g.fillRect(Math.random() * s, 0, 1, s); g.fillStyle = 'rgba(0,0,0,.14)'; g.fillRect(0, s - 3, s, 3); }
     });
@@ -395,10 +421,10 @@ export function surfaceMaterial(kind) {
     map = canvasTex(64, (g, s) => { g.fillStyle = '#ffffff'; g.fillRect(0, 0, s, s); });
   } else if (kind === 'beam') { // see-through light (teleporter beams): no shadows, no depth write
     CACHE[kind] = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.35, depthWrite: false });
-    return CACHE[kind].clone();
+    return CACHE[kind];
   } else if (kind === 'glow') {
     CACHE[kind] = new THREE.MeshBasicMaterial({ vertexColors: true });
-    return CACHE[kind].clone();
+    return CACHE[kind];
   } else if (kind === 'plain' || kind === 'ceiling') {
     rough = 0.9;
     map = canvasTex(128, (g, s) => { g.fillStyle = '#ffffff'; g.fillRect(0, 0, s, s); noise(g, s, 500, 0.04); });
@@ -438,6 +464,10 @@ export function surfaceMaterial(kind) {
     rough = 0.45; metal = 0.8;
     map = canvasTex(256, (g, s) => { g.fillStyle = '#c4c6ca'; g.fillRect(0, 0, s, s); for (let i = 0; i < 300; i++) { g.fillStyle = `rgba(255,255,255,${Math.random() * 0.05})`; g.fillRect(0, Math.random() * s, s, 1); } noise(g, s, 1500, 0.07); stains(g, s, 6); });
   }
-  CACHE[kind] = new THREE.MeshStandardMaterial({ map, vertexColors: kind !== 'floor' && kind !== 'gridfloor', roughness: rough, metalness: metal, ...(bump ? { bumpMap: bump, bumpScale: 2 } : {}) });
-  return CACHE[kind].clone();
+  // relief, roughness and occlusion maps are worked out from the picture just drawn (pictures from files keep their own bump)
+  const look = !bump && !kind.startsWith('pic:') && kind !== 'soft' && reliefOf(kind), d = look ? detailMaps(map.image, look, kind.length + kind.charCodeAt(kind.length - 1)) : null;
+  if (look && look.rough) rough = look.rough;
+  CACHE[kind] = new THREE.MeshStandardMaterial({ map, vertexColors: kind !== 'floor' && kind !== 'gridfloor', roughness: rough, metalness: metal, ...(bump ? { bumpMap: bump, bumpScale: 2 } : {}),
+    ...(d ? { normalMap: d.normalMap, aoMap: d.orm, roughnessMap: d.orm, metalnessMap: metal ? d.orm : null } : {}) });
+  return CACHE[kind];
 }

@@ -222,7 +222,7 @@ class Pieces {
     this.live = live; this.box = box; this.c = [(x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2];
     this.whole = live.blockMesh(box); // the platform as it looks until it cracks
     const ck = crackGeometry(box, rad, net.cracks); this.cracks = new THREE.Mesh(ck.g, CRACK_MAT); this.crackN = ck.n; this.cracks.visible = false; this.whole.add(this.cracks);
-    this.mat = surfaceMaterial(surfaceOf(map, key));
+    this.mat = surfaceMaterial(surfaceOf(map, key), { moving: true });
     this.list = net.cells.map(({ poly, b: [bx0, bz0, bx1, bz1] }) => {
       const g = chunkGeometry(map, box, poly), at = new THREE.Vector3((bx0 + bx1) / 2, (y0 + y1) / 2, (bz0 + bz1) / 2);
       g.translate(-at.x, -at.y, -at.z);
@@ -291,7 +291,7 @@ export class ParkourLive {
     this.splash = group.userData.splash || null;
     const blockMesh = this.blockMesh = (b) => {
       const c = [(b[0] + b[3]) / 2, (b[1] + b[4]) / 2, (b[2] + b[5]) / 2];
-      const m = new THREE.Mesh(blockGeometry(map, b, [0, 0, 0]), surfaceMaterial(surfaceOf(map, b[6])));
+      const m = new THREE.Mesh(blockGeometry(map, b, [0, 0, 0]), surfaceMaterial(surfaceOf(map, b[6]), { moving: true }));
       m.position.set(...c); m.castShadow = m.receiveShadow = true; this.group.add(m);
       if (map.outlines) { const o = new THREE.Mesh(hullBox(b, map, [0, 0, 0]), OUTLINE_MAT); o.userData.outline = true; m.add(o); m.userData.outlineMesh = o; } // black outline
       return m;

@@ -15,14 +15,14 @@ export function detailKit(seed = 7) {
   // a bevelled bar from a to b (w wide, h tall): braces, rails, beams, cables
   const beam = (a, b, w, h, kind, color, r = 0.02) => {
     const A = new THREE.Vector3(...a), B = new THREE.Vector3(...b), L = A.distanceTo(B);
-    const g = r > 0.005 ? new RoundedBoxGeometry(w, h, L, 2, Math.min(r, w / 2.2, h / 2.2)) : new THREE.BoxGeometry(w, h, L);
+    const g = r > 0.005 ? new RoundedBoxGeometry(w, h, L, r > 0.06 ? 2 : 1, Math.min(r, w / 2.2, h / 2.2)) : new THREE.BoxGeometry(w, h, L);
     const m = new THREE.Matrix4().lookAt(A, B, Math.abs(B.y - A.y) > L * 0.99 ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 1, 0));
     g.applyMatrix4(m); g.translate((A.x + B.x) / 2, (A.y + B.y) / 2, (A.z + B.z) / 2);
     return push(g, kind, color);
   };
   // a bevelled block (not solid)
   const box = (x0, y0, z0, x1, y1, z1, kind, color, r = 0.04) => {
-    const g = new RoundedBoxGeometry(x1 - x0, y1 - y0, z1 - z0, 2, Math.min(r, (x1 - x0) / 2.2, (y1 - y0) / 2.2, (z1 - z0) / 2.2));
+    const g = new RoundedBoxGeometry(x1 - x0, y1 - y0, z1 - z0, r > 0.06 ? 2 : 1, /* small bevels don't show a second step */ Math.min(r, (x1 - x0) / 2.2, (y1 - y0) / 2.2, (z1 - z0) / 2.2));
     g.translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
     return push(g, kind, color);
   };
